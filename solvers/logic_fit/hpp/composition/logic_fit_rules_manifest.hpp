@@ -17,16 +17,16 @@
 #include "infrastructure/abs_binders.hpp"
 #include "infrastructure/abs_function_maker.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/logic_cover_solver.hpp"
 #include "infrastructure/logic_evaluator.hpp"
 #include "infrastructure/logic_parity_solver.hpp"
 #include "infrastructure/logic_table_reader.hpp"
 #include "infrastructure/poly_sample_converter.hpp"
-#include "infrastructure/proposer_union.hpp"
+#include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "rules/logic_formula_refitter.hpp"
 #include "rules/logic_simplifier.hpp"
 #include "value_objects/abs_symbols.hpp"
@@ -72,8 +72,8 @@ struct logic_fit_rules_manifest {
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
-    struct constants_t : pw_constant_hypotheses<expr_size> {
-        using pw_constant_hypotheses<expr_size>::pw_constant_hypotheses;
+    struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
+        using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
     struct parities_t : logic_parity_hypotheses<reader_t, logic_parity_solver, expr_pool> {
         using logic_parity_hypotheses<reader_t, logic_parity_solver, expr_pool>::logic_parity_hypotheses;
@@ -84,22 +84,22 @@ struct logic_fit_rules_manifest {
     struct primitives_t : logic_primitive_hypotheses<reader_t, expr_pool> {
         using logic_primitive_hypotheses<reader_t, expr_pool>::logic_primitive_hypotheses;
     };
-    struct inner_t : pw_hypotheses_union<parities_t, primitives_t> {
-        using pw_hypotheses_union<parities_t, primitives_t>::pw_hypotheses_union;
+    struct inner_t : pw_combined_proposer<parities_t, primitives_t> {
+        using pw_combined_proposer<parities_t, primitives_t>::pw_combined_proposer;
     };
     struct decompositions_t : logic_decomposition_hypotheses<reader_t, inner_t, kernel_t::literals_t, expr_pool> {
         using logic_decomposition_hypotheses<reader_t, inner_t, kernel_t::literals_t,
                                              expr_pool>::logic_decomposition_hypotheses;
     };
-    struct leaves_t : pw_hypotheses_union<parities_t, covers_t, primitives_t> {
-        using pw_hypotheses_union<parities_t, covers_t, primitives_t>::pw_hypotheses_union;
+    struct leaves_t : pw_combined_proposer<parities_t, covers_t, primitives_t> {
+        using pw_combined_proposer<parities_t, covers_t, primitives_t>::pw_combined_proposer;
     };
-    struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_size,
+    struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
                                                              kernel_t::literals_t, expr_pool> {
-        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_size, kernel_t::literals_t,
+        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer, kernel_t::literals_t,
                                                expr_pool>::logic_bidecomposition_hypotheses;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         constants_t,
         parities_t,
         covers_t,
@@ -115,12 +115,12 @@ struct logic_fit_rules_manifest {
         using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
                                     kernel_t::literals_t>::pw_fit_rules_manifest;
     };
-    struct refits_t : pw_hypotheses_union<leaves_t, compositions_t> {
-        using pw_hypotheses_union<leaves_t, compositions_t>::pw_hypotheses_union;
+    struct refits_t : pw_combined_proposer<leaves_t, compositions_t> {
+        using pw_combined_proposer<leaves_t, compositions_t>::pw_combined_proposer;
     };
-    struct refitter_t : logic_formula_refitter<expr_size, evaluator_t, refits_t, kernel_t::literals_t,
+    struct refitter_t : logic_formula_refitter<expr_cost_measurer, evaluator_t, refits_t, kernel_t::literals_t,
                                                kernel_t::literals_t, expr_pool> {
-        using logic_formula_refitter<expr_size, evaluator_t, refits_t, kernel_t::literals_t,
+        using logic_formula_refitter<expr_cost_measurer, evaluator_t, refits_t, kernel_t::literals_t,
                                      kernel_t::literals_t, expr_pool>::logic_formula_refitter;
     };
     struct simplifier_t : logic_simplifier<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
@@ -128,7 +128,7 @@ struct logic_fit_rules_manifest {
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         piecewise_t::binder_t,
         piecewise_t::absorber_t,
         simplifier_t,
@@ -136,14 +136,14 @@ struct logic_fit_rules_manifest {
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    struct root_rules_t : proposer_union<> {
-        using proposer_union<>::proposer_union;
+    struct root_rules_t : combined_detector<> {
+        using combined_detector<>::combined_detector;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     logic_fit_rules_manifest(kernel_t& kernel, size_t arity, const std::vector<poly_sample>& samples);

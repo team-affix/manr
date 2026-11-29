@@ -1,7 +1,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
-#include "infrastructure/detection_memo.hpp"
+#include "infrastructure/memoizing_detector.hpp"
 #include "infrastructure/expr_pool.hpp"
 
 using ::testing::_;
@@ -17,9 +17,9 @@ struct MockPerform {
     MOCK_METHOD(const expr*, perform, ());
 };
 
-struct DetectionMemoTest : ::testing::Test {
+struct MemoizingDetectorTest : ::testing::Test {
     StrictMock<MockDetector> detector;
-    detection_memo<StrictMock<MockDetector>> memo{detector};
+    memoizing_detector<StrictMock<MockDetector>> memo{detector};
     expr_pool pool{};
     const expr* first = pool.make_var(0);
     const expr* second = pool.make_var(1);
@@ -29,10 +29,10 @@ struct DetectionMemoTest : ::testing::Test {
 
 }
 
-TEST_F(DetectionMemoTest, AnExpressionIsDetectedOnceAndItsRewritesAreHandedOutEachTime) {
+TEST_F(MemoizingDetectorTest, AnExpressionIsDetectedOnceAndItsRewritesAreHandedOutEachTime) {
     EXPECT_CALL(detector, detect(first, _)).WillOnce(([this](const expr*, std::vector<rewrite>& found) {
-        found.push_back(ready(result));
-        found.push_back(ready(second));
+        found.push_back([result = result]() { return result; });
+        found.push_back([result = second]() { return result; });
     }));
     memo.detect(first, out);
     memo.detect(first, out);
@@ -41,9 +41,9 @@ TEST_F(DetectionMemoTest, AnExpressionIsDetectedOnceAndItsRewritesAreHandedOutEa
     EXPECT_EQ(out[3](), second);
 }
 
-TEST_F(DetectionMemoTest, DistinctExpressionsAreDetectedSeparately) {
+TEST_F(MemoizingDetectorTest, DistinctExpressionsAreDetectedSeparately) {
     EXPECT_CALL(detector, detect(first, _)).WillOnce(([this](const expr*, std::vector<rewrite>& found) {
-        found.push_back(ready(result));
+        found.push_back([result = result]() { return result; });
     }));
     EXPECT_CALL(detector, detect(second, _));
     memo.detect(first, out);
@@ -52,14 +52,14 @@ TEST_F(DetectionMemoTest, DistinctExpressionsAreDetectedSeparately) {
     EXPECT_EQ(out[0](), result);
 }
 
-TEST_F(DetectionMemoTest, AnExpressionWithNoRewritesIsAlsoRemembered) {
+TEST_F(MemoizingDetectorTest, AnExpressionWithNoRewritesIsAlsoRemembered) {
     EXPECT_CALL(detector, detect(first, _));
     memo.detect(first, out);
     memo.detect(first, out);
     EXPECT_TRUE(out.empty());
 }
 
-TEST_F(DetectionMemoTest, ARewriteIsPerformedOnceHoweverOftenItIsHandedOut) {
+TEST_F(MemoizingDetectorTest, ARewriteIsPerformedOnceHoweverOftenItIsHandedOut) {
     StrictMock<MockPerform> perform;
     EXPECT_CALL(detector, detect(first, _)).WillOnce(([&perform](const expr*, std::vector<rewrite>& found) {
         found.push_back([&perform]() { return perform.perform(); });

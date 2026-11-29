@@ -58,7 +58,7 @@ constexpr size_t k_pw_default_max_atom_depth = 2;
 // #0` at the multiples of 4 and `#0 + 1` elsewhere reads as those three branches. Only on data of at least three times
 // `min_guarded` points that no model, piecewise or not, reproduces.
 template<typename IProposeConditions, typename IProposeAtoms, typename IProposeValues,
-         typename IProposeAtomValues, typename IEvaluateAt, typename IFindCost, typename IMakeLiteral,
+         typename IProposeAtomValues, typename IEvaluateAt, typename IMeasureCost, typename IMakeLiteral,
          typename IMakeFunctor>
 struct pw_guarded_hypotheses {
     pw_guarded_hypotheses(IProposeConditions& propose_conditions,
@@ -66,7 +66,7 @@ struct pw_guarded_hypotheses {
                           IProposeValues& propose_values,
                           IProposeAtomValues& propose_atom_values,
                           IEvaluateAt& evaluate_at,
-                          IFindCost& find_cost,
+                          IMeasureCost& measure_cost,
                           IMakeLiteral& make_literal,
                           IMakeFunctor& make_functor,
                           pw_symbols symbols,
@@ -92,7 +92,7 @@ private:
     IProposeValues& propose_values_;
     IProposeAtomValues& propose_atom_values_;
     IEvaluateAt& evaluate_at_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
     pw_symbols symbols_;
@@ -108,18 +108,18 @@ private:
 
 #define PW_GUARDED_HYPOTHESES_TEMPLATE                                                                      \
     template<typename IProposeConditions, typename IProposeAtoms, typename IProposeValues,                    \
-             typename IProposeAtomValues, typename IEvaluateAt, typename IFindCost, typename IMakeLiteral,     \
+             typename IProposeAtomValues, typename IEvaluateAt, typename IMeasureCost, typename IMakeLiteral,     \
              typename IMakeFunctor>
 #define PW_GUARDED_HYPOTHESES                                                                                   \
     pw_guarded_hypotheses<IProposeConditions, IProposeAtoms, IProposeValues, IProposeAtomValues, IEvaluateAt,  \
-                          IFindCost, IMakeLiteral, IMakeFunctor>
+                          IMeasureCost, IMakeLiteral, IMakeFunctor>
 
 PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(IProposeConditions& propose_conditions,
                                                                             IProposeAtoms& propose_atoms,
                                                                             IProposeValues& propose_values,
                                                                             IProposeAtomValues& propose_atom_values,
                                                                             IEvaluateAt& evaluate_at,
-                                                                            IFindCost& find_cost,
+                                                                            IMeasureCost& measure_cost,
                                                                             IMakeLiteral& make_literal,
                                                                             IMakeFunctor& make_functor,
                                                                             pw_symbols symbols,
@@ -134,7 +134,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(IPro
     , propose_values_(propose_values)
     , propose_atom_values_(propose_atom_values)
     , evaluate_at_(evaluate_at)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
     , symbols_(symbols)
@@ -157,7 +157,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_hypotheses(co
         propose_fresh(points, models, fresh);
         std::vector<std::pair<size_t, const expr*>> ranked;
         for (const expr* reading : fresh)
-            ranked.emplace_back(find_cost_.cost(reading), reading);
+            ranked.emplace_back(measure_cost_.measure_cost(reading), reading);
         std::sort(ranked.begin(), ranked.end());
         std::vector<const expr*> smallest = models;
         const size_t limit = models.size() + max_proposals_;
@@ -342,7 +342,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_atom_peeled(c
         propose_atom_values_.propose_hypotheses(held, values);
         const expr* model = nullptr;
         for (const expr* value : values) {
-            const bool smaller = model == nullptr || find_cost_.cost(value) < find_cost_.cost(model);
+            const bool smaller = model == nullptr || measure_cost_.measure_cost(value) < measure_cost_.measure_cost(model);
             if (smaller && reproduces(value, held))
                 model = value;
         }

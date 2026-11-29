@@ -40,7 +40,7 @@
 // Nothing for an expression without holes, outside polynomial algebra, or holding a hole past `hole_symbols`.
 template<typename IFindPolynomial, typename IRender, typename IFindRenderCost, typename IAddPolynomials,
          typename IMultiplyPolynomials, typename IPowerPolynomial, typename IFindQuotient, typename IFindRoots,
-         typename IMakeFunctor, typename IMakeVar, typename IFindCost, typename ISolveLinearSystem>
+         typename IMakeFunctor, typename IMakeVar, typename IMeasureCost, typename ISolveLinearSystem>
 struct poly_hole_binder {
     poly_hole_binder(IFindPolynomial& find_polynomial,
                      IRender& render,
@@ -52,7 +52,7 @@ struct poly_hole_binder {
                      IFindRoots& find_roots,
                      IMakeFunctor& make_functor,
                      IMakeVar& make_var,
-                     IFindCost& find_cost,
+                     IMeasureCost& measure_cost,
                      ISolveLinearSystem& solve_linear_system,
                      std::vector<uint32_t> hole_symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
@@ -81,7 +81,7 @@ private:
     IFindRoots& find_roots_;
     IMakeFunctor& make_functor_;
     IMakeVar& make_var_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     ISolveLinearSystem& solve_linear_system_;
     std::vector<uint32_t> hole_symbols_;
 };
@@ -89,10 +89,10 @@ private:
 #define POLY_HOLE_BINDER_TEMPLATE                                                                                 \
     template<typename IFindPolynomial, typename IRender, typename IFindRenderCost, typename IAddPolynomials,      \
              typename IMultiplyPolynomials, typename IPowerPolynomial, typename IFindQuotient, typename IFindRoots, \
-             typename IMakeFunctor, typename IMakeVar, typename IFindCost, typename ISolveLinearSystem>
+             typename IMakeFunctor, typename IMakeVar, typename IMeasureCost, typename ISolveLinearSystem>
 #define POLY_HOLE_BINDER                                                                                         \
     poly_hole_binder<IFindPolynomial, IRender, IFindRenderCost, IAddPolynomials, IMultiplyPolynomials,           \
-                     IPowerPolynomial, IFindQuotient, IFindRoots, IMakeFunctor, IMakeVar, IFindCost,           \
+                     IPowerPolynomial, IFindQuotient, IFindRoots, IMakeFunctor, IMakeVar, IMeasureCost,           \
                      ISolveLinearSystem>
 
 POLY_HOLE_BINDER_TEMPLATE POLY_HOLE_BINDER::poly_hole_binder(IFindPolynomial& find_polynomial,
@@ -105,7 +105,7 @@ POLY_HOLE_BINDER_TEMPLATE POLY_HOLE_BINDER::poly_hole_binder(IFindPolynomial& fi
                                                              IFindRoots& find_roots,
                                                              IMakeFunctor& make_functor,
                                                              IMakeVar& make_var,
-                                                             IFindCost& find_cost,
+                                                             IMeasureCost& measure_cost,
                                                              ISolveLinearSystem& solve_linear_system,
                                                              std::vector<uint32_t> hole_symbols)
     : find_polynomial_(find_polynomial)
@@ -118,7 +118,7 @@ POLY_HOLE_BINDER_TEMPLATE POLY_HOLE_BINDER::poly_hole_binder(IFindPolynomial& fi
     , find_roots_(find_roots)
     , make_functor_(make_functor)
     , make_var_(make_var)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , solve_linear_system_(solve_linear_system)
     , hole_symbols_(std::move(hole_symbols)) {}
 
@@ -133,7 +133,7 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::detect(const expr* e, std::vect
     const std::optional<poly_polynomial> polynomial = find_polynomial_.find_polynomial(filled);
     if (!polynomial.has_value())
         return;
-    const size_t cost = find_cost_.cost(e);
+    const size_t cost = measure_cost_.measure_cost(e);
     std::set<poly_polynomial> proposed;
     for (const uint32_t hole : holes) {
         const std::vector<poly_polynomial> by_degree = split_by_degree(polynomial.value(), hole_symbols_[hole]);

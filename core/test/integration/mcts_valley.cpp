@@ -6,7 +6,7 @@
 #include <gtest/gtest.h>
 #include "infrastructure/best_first_search.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/mcts_path_walker.hpp"
 #include "infrastructure/mcts_search.hpp"
 #include "infrastructure/uct_value_manifest.hpp"
@@ -39,12 +39,12 @@ struct valley_rules {
         if (leaf_id == k_w)
             return;
         if (depth == collapse_depth_)
-            out.push_back(ready(pool_.make_functor(k_w, {})));
-        out.push_back(ready(pool_.make_functor(k_g, {e})));
+            out.push_back([result = pool_.make_functor(k_w, {})]() { return result; });
+        out.push_back([result = pool_.make_functor(k_g, {e})]() { return result; });
         const expr* stepped = pool_.make_functor(k_first_leaf + (leaf_id - k_first_leaf + 1) % plateau_, {});
         for (size_t level = 0; level < depth; ++level)
             stepped = pool_.make_functor(k_g, {stepped});
-        out.push_back(ready(stepped));
+        out.push_back([stepped]() { return stepped; });
     }
 
     expr_pool& pool_;
@@ -57,11 +57,11 @@ using values_t = monte_carlo::value_table<uint64_t, double, std::unordered_map>;
 using uct_t = monte_carlo::uct_value_manifest<
     uint64_t, size_t, double, visits_t, visits_t, values_t, values_t, mcts_path_walker,
     std::vector<size_t>, std::vector<size_t>, std::mt19937>;
-using mcts_t = mcts_search<valley_rules, expr_size, uct_t::chooser_t, uct_t::delta_t, uct_t::terminator_t>;
+using mcts_t = mcts_search<valley_rules, expr_cost_measurer, uct_t::chooser_t, uct_t::delta_t, uct_t::terminator_t>;
 
 struct MctsValleyIntegrationTest : ::testing::Test {
     expr_pool pool{};
-    expr_size sizes{};
+    expr_cost_measurer cost_measurer{};
     valley_rules rules{pool, 10000, 4};
     const expr* initial = pool.make_functor(k_g, {pool.make_functor(k_first_leaf, {})});
     visits_t visits{};
@@ -73,7 +73,7 @@ struct MctsValleyIntegrationTest : ::testing::Test {
 }
 
 TEST_F(MctsValleyIntegrationTest, ProbingSimulationsFindTheCollapseBehindTheExpansions) {
-    mcts_t search{rules, sizes, uct.chooser, uct.delta, uct.terminator, initial, 20, 200};
+    mcts_t search{rules, cost_measurer, uct.chooser, uct.delta, uct.terminator, initial, 20, 200};
     while (search.next()) {}
     EXPECT_EQ(search.best(), pool.make_functor(k_w, {}));
     EXPECT_EQ(search.derivation().front(), initial);
@@ -82,7 +82,7 @@ TEST_F(MctsValleyIntegrationTest, ProbingSimulationsFindTheCollapseBehindTheExpa
 
 // 200 simulations of at most 20 rewrites perform at most 4000 rewrites; best-first gets as many.
 TEST_F(MctsValleyIntegrationTest, BestFirstSpendsTheSameBudgetOnThePlateau) {
-    best_first_search<valley_rules, expr_size> search{rules, sizes, initial, 1000000};
+    best_first_search<valley_rules, expr_cost_measurer> search{rules, cost_measurer, initial, 1000000};
     for (size_t expansion = 0; expansion < 200 * 20; ++expansion)
         search.next();
     EXPECT_EQ(search.best(), initial);

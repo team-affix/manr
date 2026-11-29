@@ -31,15 +31,15 @@ constexpr size_t k_logic_default_max_refit_width = 8;
 // does. The table has a row per input assignment, so this is a bounded rule, one among the structural ones: nothing
 // over more than `max_width` inputs (2^width rows) or `max_holes` holes, for a subformula smaller than 3, or for
 // anything outside the vocabulary.
-template<typename IFindCost,
-         typename IHoldsAt,
+template<typename IMeasureCost,
+         typename IEvaluateConditionAt,
          typename IProposeHypotheses,
          typename IFindLiteralValue,
          typename IMakeLiteral,
          typename IMakeFunctor>
 struct logic_formula_refitter {
-    logic_formula_refitter(IFindCost& find_cost,
-                           IHoldsAt& holds_at,
+    logic_formula_refitter(IMeasureCost& measure_cost,
+                           IEvaluateConditionAt& evaluate_condition_at,
                            IProposeHypotheses& propose_hypotheses,
                            IFindLiteralValue& find_literal_value,
                            IMakeLiteral& make_literal,
@@ -56,8 +56,8 @@ private:
     const expr* substitute(const expr* e, const std::vector<uint32_t>& holes, uint64_t assignment);
     std::optional<bool> find_constant(const std::vector<pw_data_point>& points);
 
-    IFindCost& find_cost_;
-    IHoldsAt& holds_at_;
+    IMeasureCost& measure_cost_;
+    IEvaluateConditionAt& evaluate_condition_at_;
     IProposeHypotheses& propose_hypotheses_;
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
@@ -72,14 +72,14 @@ private:
 };
 
 #define LOGIC_FORMULA_REFITTER_TEMPLATE                                                                 \
-    template<typename IFindCost, typename IHoldsAt, typename IProposeHypotheses, typename IFindLiteralValue, \
+    template<typename IMeasureCost, typename IEvaluateConditionAt, typename IProposeHypotheses, typename IFindLiteralValue, \
              typename IMakeLiteral, typename IMakeFunctor>
 #define LOGIC_FORMULA_REFITTER                                                                              \
-    logic_formula_refitter<IFindCost, IHoldsAt, IProposeHypotheses, IFindLiteralValue, IMakeLiteral, \
+    logic_formula_refitter<IMeasureCost, IEvaluateConditionAt, IProposeHypotheses, IFindLiteralValue, IMakeLiteral, \
                            IMakeFunctor>
 
-LOGIC_FORMULA_REFITTER_TEMPLATE LOGIC_FORMULA_REFITTER::logic_formula_refitter(IFindCost& find_cost,
-                                                                               IHoldsAt& holds_at,
+LOGIC_FORMULA_REFITTER_TEMPLATE LOGIC_FORMULA_REFITTER::logic_formula_refitter(IMeasureCost& measure_cost,
+                                                                               IEvaluateConditionAt& evaluate_condition_at,
                                                                                IProposeHypotheses& propose_hypotheses,
                                                                                IFindLiteralValue& find_literal_value,
                                                                                IMakeLiteral& make_literal,
@@ -89,8 +89,8 @@ LOGIC_FORMULA_REFITTER_TEMPLATE LOGIC_FORMULA_REFITTER::logic_formula_refitter(I
                                                                                uint32_t point_symbol,
                                                                                size_t max_width,
                                                                                size_t max_holes)
-    : find_cost_(find_cost)
-    , holds_at_(holds_at)
+    : measure_cost_(measure_cost)
+    , evaluate_condition_at_(evaluate_condition_at)
     , propose_hypotheses_(propose_hypotheses)
     , find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
@@ -107,7 +107,7 @@ LOGIC_FORMULA_REFITTER_TEMPLATE void LOGIC_FORMULA_REFITTER::detect(const expr* 
     const expr::functor* f = std::get_if<expr::functor>(&e->content);
     if (f == nullptr || f->args.empty() || variables_.size() > max_width_)
         return;
-    if (find_cost_.cost(e) < 3)
+    if (measure_cost_.measure_cost(e) < 3)
         return;
     const auto known = refits_.find(e);
     const expr* refit = known != refits_.end() ? known->second : find_refit(e);
@@ -138,7 +138,7 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(c
         bool seen_true = false;
         bool seen_false = false;
         for (const expr* formula : filled) {
-            const std::optional<bool> truth = holds_at_.holds_at(formula, input);
+            const std::optional<bool> truth = evaluate_condition_at_.evaluate_condition_at(formula, input);
             if (!truth.has_value())
                 return nullptr;
             seen_true = seen_true || truth.value();
@@ -149,7 +149,7 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(c
         const expr* output = make_literal_.make_literal(integer(seen_true ? 1 : 0));
         points.push_back(pw_data_point{.input = input, .output = output});
     }
-    const size_t limit = find_cost_.cost(e);
+    const size_t limit = measure_cost_.measure_cost(e);
     const std::optional<bool> constant = find_constant(points);
     if (constant.has_value())
         return make_literal_.make_literal(integer(constant.value() ? 1 : 0));
@@ -158,12 +158,12 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(c
     const expr* best = nullptr;
     size_t best_cost = limit;
     for (const expr* candidate : hypotheses_) {
-        const size_t cost = find_cost_.cost(candidate);
+        const size_t cost = measure_cost_.measure_cost(candidate);
         if (cost >= best_cost)
             continue;
         bool exact = true;
         for (const pw_data_point& point : points) {
-            const std::optional<bool> truth = holds_at_.holds_at(candidate, point.input);
+            const std::optional<bool> truth = evaluate_condition_at_.evaluate_condition_at(candidate, point.input);
             const integer expected = find_literal_value_.find_value(point.output).value();
             exact = exact && truth.has_value() && (truth.value() ? 1 : 0) == expected;
             if (!exact)

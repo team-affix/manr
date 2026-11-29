@@ -6,7 +6,7 @@
 #include "composition/list_fit_rules_manifest.hpp"
 #include "composition/poly_kernel_manifest.hpp"
 #include "infrastructure/best_first_search.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "value_objects/list_sample.hpp"
 #include "value_objects/poly_fit_limits.hpp"
 #include "value_objects/poly_limits.hpp"
@@ -14,8 +14,8 @@
 // Fits list programs to data under best-first search.
 struct list_fit_manifest {
     using rule_set_t = list_fit_rules_manifest;
-    struct search_t : best_first_search<rule_set_t::rules_t, expr_size> {
-        using best_first_search<rule_set_t::rules_t, expr_size>::best_first_search;
+    struct search_t : best_first_search<rule_set_t::rules_t, expr_cost_measurer> {
+        using best_first_search<rule_set_t::rules_t, expr_cost_measurer>::best_first_search;
     };
 
     list_fit_manifest(const std::vector<list_sample>& samples,

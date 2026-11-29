@@ -25,7 +25,7 @@ template<typename IFindElements,
          typename IMakeFunctor,
          typename IFindLiteralValue,
          typename IEvaluateElementAt,
-         typename IHoldsAtElement,
+         typename IEvaluateConditionAtElement,
          typename IEvaluateStepAt,
          typename IFindBody,
          typename ICountBinders>
@@ -35,7 +35,7 @@ struct list_evaluator {
                    IMakeFunctor& make_functor,
                    IFindLiteralValue& find_literal_value,
                    IEvaluateElementAt& evaluate_element_at,
-                   IHoldsAtElement& holds_at_element,
+                   IEvaluateConditionAtElement& evaluate_condition_at_element,
                    IEvaluateStepAt& evaluate_step_at,
                    IFindBody& find_body,
                    ICountBinders& count_binders,
@@ -43,7 +43,7 @@ struct list_evaluator {
                    uint32_t point_symbol,
                    uint32_t less_symbol);
     std::optional<const expr*> evaluate_at(const expr* e, const expr* input);
-    std::optional<bool> holds_at(const expr* condition, const expr* input);
+    std::optional<bool> evaluate_condition_at(const expr* condition, const expr* input);
 private:
     std::optional<const expr*> evaluate_map(const expr* body, const std::vector<const expr*>& elements);
     std::optional<const expr*> evaluate_filter(const expr* condition, const std::vector<const expr*>& elements);
@@ -56,7 +56,7 @@ private:
     IMakeFunctor& make_functor_;
     IFindLiteralValue& find_literal_value_;
     IEvaluateElementAt& evaluate_element_at_;
-    IHoldsAtElement& holds_at_element_;
+    IEvaluateConditionAtElement& evaluate_condition_at_element_;
     IEvaluateStepAt& evaluate_step_at_;
     IFindBody& find_body_;
     ICountBinders& count_binders_;
@@ -67,10 +67,10 @@ private:
 
 #define LIST_EVALUATOR_TEMPLATE                                                                               \
     template<typename IFindElements, typename IMakeList, typename IMakeFunctor, typename IFindLiteralValue, \
-             typename IEvaluateElementAt, typename IHoldsAtElement, typename IEvaluateStepAt, typename IFindBody, \
+             typename IEvaluateElementAt, typename IEvaluateConditionAtElement, typename IEvaluateStepAt, typename IFindBody, \
              typename ICountBinders>
 #define LIST_EVALUATOR                                                                                       \
-    list_evaluator<IFindElements, IMakeList, IMakeFunctor, IFindLiteralValue, IEvaluateElementAt, IHoldsAtElement, \
+    list_evaluator<IFindElements, IMakeList, IMakeFunctor, IFindLiteralValue, IEvaluateElementAt, IEvaluateConditionAtElement, \
                    IEvaluateStepAt, IFindBody, ICountBinders>
 
 LIST_EVALUATOR_TEMPLATE LIST_EVALUATOR::list_evaluator(
@@ -79,7 +79,7 @@ LIST_EVALUATOR_TEMPLATE LIST_EVALUATOR::list_evaluator(
     IMakeFunctor& make_functor,
     IFindLiteralValue& find_literal_value,
     IEvaluateElementAt& evaluate_element_at,
-    IHoldsAtElement& holds_at_element,
+    IEvaluateConditionAtElement& evaluate_condition_at_element,
     IEvaluateStepAt& evaluate_step_at,
     IFindBody& find_body,
     ICountBinders& count_binders,
@@ -91,7 +91,7 @@ LIST_EVALUATOR_TEMPLATE LIST_EVALUATOR::list_evaluator(
     , make_functor_(make_functor)
     , find_literal_value_(find_literal_value)
     , evaluate_element_at_(evaluate_element_at)
-    , holds_at_element_(holds_at_element)
+    , evaluate_condition_at_element_(evaluate_condition_at_element)
     , evaluate_step_at_(evaluate_step_at)
     , find_body_(find_body)
     , count_binders_(count_binders)
@@ -170,7 +170,7 @@ LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_at(c
     return evaluate_fold(body, base.value(), elements.value(), input);
 }
 
-LIST_EVALUATOR_TEMPLATE std::optional<bool> LIST_EVALUATOR::holds_at(const expr* condition, const expr* input) {
+LIST_EVALUATOR_TEMPLATE std::optional<bool> LIST_EVALUATOR::evaluate_condition_at(const expr* condition, const expr* input) {
     const expr::functor* f = std::get_if<expr::functor>(&condition->content);
     if (f == nullptr || f->id != less_symbol_ || f->args.size() != 2)
         return std::nullopt;
@@ -206,7 +206,7 @@ LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_filt
     std::vector<const expr*> kept;
     for (const expr* element : elements) {
         const std::optional<bool> holds =
-            holds_at_element_.holds_at(condition, make_functor_.make_functor(point_symbol_, {element}));
+            evaluate_condition_at_element_.evaluate_condition_at(condition, make_functor_.make_functor(point_symbol_, {element}));
         if (!holds.has_value())
             return std::nullopt;
         if (!holds.value())

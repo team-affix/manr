@@ -32,7 +32,7 @@ constexpr size_t k_poly_default_max_constant_divisors = 16;
 constexpr uint64_t k_poly_default_max_constant_divisor = 1000;
 
 template<typename IFindPolynomial, typename IMayDivide, typename IFindQuotient, typename IFindLinearFactors,
-         typename IRender, typename IFindRenderCost, typename IMakeFunctor, typename IGetCost>
+         typename IRender, typename IFindRenderCost, typename IMakeFunctor, typename IMeasureCost>
 struct poly_factor_detector {
     poly_factor_detector(IFindPolynomial& find_polynomial,
                          IMayDivide& may_divide,
@@ -41,7 +41,7 @@ struct poly_factor_detector {
                          IRender& render,
                          IFindRenderCost& find_render_cost,
                          IMakeFunctor& make_functor,
-                         IGetCost& get_cost,
+                         IMeasureCost& measure_cost,
                          poly_symbols symbols,
                          size_t max_candidates = k_poly_default_max_factor_candidates,
                          size_t max_constant_divisors = k_poly_default_max_constant_divisors,
@@ -58,7 +58,7 @@ private:
     IRender& render_;
     IFindRenderCost& find_render_cost_;
     IMakeFunctor& make_functor_;
-    IGetCost& get_cost_;
+    IMeasureCost& measure_cost_;
     poly_symbols symbols_;
     size_t max_candidates_;
     size_t max_constant_divisors_;
@@ -67,10 +67,10 @@ private:
 
 #define POLY_FACTOR_DETECTOR_TEMPLATE                                                                         \
     template<typename IFindPolynomial, typename IMayDivide, typename IFindQuotient, typename IFindLinearFactors, \
-             typename IRender, typename IFindRenderCost, typename IMakeFunctor, typename IGetCost>
+             typename IRender, typename IFindRenderCost, typename IMakeFunctor, typename IMeasureCost>
 #define POLY_FACTOR_DETECTOR                                                                                \
     poly_factor_detector<IFindPolynomial, IMayDivide, IFindQuotient, IFindLinearFactors, IRender, IFindRenderCost, \
-                         IMakeFunctor, IGetCost>
+                         IMakeFunctor, IMeasureCost>
 
 POLY_FACTOR_DETECTOR_TEMPLATE POLY_FACTOR_DETECTOR::poly_factor_detector(
     IFindPolynomial& find_polynomial,
@@ -80,7 +80,7 @@ POLY_FACTOR_DETECTOR_TEMPLATE POLY_FACTOR_DETECTOR::poly_factor_detector(
     IRender& render,
     IFindRenderCost& find_render_cost,
     IMakeFunctor& make_functor,
-    IGetCost& get_cost,
+    IMeasureCost& measure_cost,
     poly_symbols symbols,
     size_t max_candidates,
     size_t max_constant_divisors,
@@ -92,7 +92,7 @@ POLY_FACTOR_DETECTOR_TEMPLATE POLY_FACTOR_DETECTOR::poly_factor_detector(
     , render_(render)
     , find_render_cost_(find_render_cost)
     , make_functor_(make_functor)
-    , get_cost_(get_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols)
     , max_candidates_(max_candidates)
     , max_constant_divisors_(max_constant_divisors)
@@ -166,7 +166,7 @@ POLY_FACTOR_DETECTOR_TEMPLATE void POLY_FACTOR_DETECTOR::detect(const expr* e, s
     collect_subterm_candidates(e, candidates);
     candidates.erase(polynomial);
 
-    const size_t cost = get_cost_.cost(e);
+    const size_t cost = measure_cost_.measure_cost(e);
     size_t examined = 0;
     for (const poly_polynomial& candidate : candidates) {
         if (examined == max_candidates_)

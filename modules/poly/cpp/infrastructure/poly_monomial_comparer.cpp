@@ -1,8 +1,8 @@
-#include "value_objects/poly_monomial_order.hpp"
+#include "infrastructure/poly_monomial_comparer.hpp"
 #include <cstddef>
 #include <cstdint>
 
-bool poly_monomial_order::operator()(const poly_monomial& lhs, const poly_monomial& rhs) const {
+bool poly_monomial_comparer::operator()(const poly_monomial& lhs, const poly_monomial& rhs) const {
     uint64_t lhs_degree = 0;
     uint64_t rhs_degree = 0;
     for (const poly_power& power : lhs.powers)

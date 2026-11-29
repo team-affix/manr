@@ -10,13 +10,13 @@
 #include "hypotheses/poly_split_hypotheses.hpp"
 #include "hypotheses/pw_constant_hypotheses.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/poly_condition_evaluator.hpp"
 #include "infrastructure/poly_interpolator.hpp"
 #include "infrastructure/poly_point_evaluator.hpp"
 #include "infrastructure/poly_sample_converter.hpp"
 #include "infrastructure/pw_evaluator.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
 #include "value_objects/poly_fit_limits.hpp"
 #include "value_objects/pw_symbols.hpp"
 
@@ -51,19 +51,19 @@ struct poly_fit_hypotheses_manifest {
             poly_interpolation_hypotheses;
     };
     struct splits_t : poly_split_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                            expr_size, kernel_t::literals_t, expr_pool> {
+                                            expr_cost_measurer, kernel_t::literals_t, expr_pool> {
         using poly_split_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                    expr_size, kernel_t::literals_t, expr_pool>::poly_split_hypotheses;
+                                    expr_cost_measurer, kernel_t::literals_t, expr_pool>::poly_split_hypotheses;
     };
     struct residues_t : poly_residue_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
                                                 kernel_t::literals_t, expr_pool> {
         using poly_residue_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
                                       kernel_t::literals_t, expr_pool>::poly_residue_hypotheses;
     };
-    struct constants_t : pw_constant_hypotheses<expr_size> {
-        using pw_constant_hypotheses<expr_size>::pw_constant_hypotheses;
+    struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
+        using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         constants_t,
         interpolations_t,
         splits_t,

@@ -15,10 +15,10 @@ poly_fit_hypotheses_manifest::poly_fit_hypotheses_manifest(
     , evaluator_(kernel.expander_, kernel.literals_, kernel.literals_, kernel.exprs_, kernel.poly_symbols_, variables_)
     , conditions_(evaluator_, kernel.literals_, less_symbol, equal_symbol_, modulo_symbol_)
     , pw_evaluator_(evaluator_, conditions_, symbols)
-    , constants_(kernel.sizes_)
+    , constants_(kernel.cost_measurer_)
     , interpolations_(converter_, interpolator_, interpolator_, kernel.renderer_, fit_limits.max_degree,
                       fit_limits.max_starts)
-    , splits_(converter_, interpolator_, interpolator_, kernel.renderer_, kernel.sizes_, kernel.literals_, kernel.exprs_,
+    , splits_(converter_, interpolator_, interpolator_, kernel.renderer_, kernel.cost_measurer_, kernel.literals_, kernel.exprs_,
               variables_, symbols, less_symbol, fit_limits.max_degree, fit_limits.max_starts)
     , residues_(converter_, interpolator_, interpolator_, kernel.renderer_, kernel.literals_, kernel.exprs_,
                 variables_[0], symbols, equal_symbol_, modulo_symbol_, fit_limits.max_degree)

@@ -71,7 +71,7 @@ regions can compare recurrences.
   when smaller: `exp(a, n) * exp(b, n)` is `exp(a * b, n)`, `exp(a, m) * exp(a, n)` is `exp(a, m + n)`, and
   `exp(a, n)^k` is `exp(a^k, n)` for literal a and k, so `2^n * 2^n - 4^n` cancels to 0 (#48).
 - **`poly_atom_unifier`** (polynomial module, at the root of every subterm holding all of its holes, through
-  `hole_scope_proposer`): binds the holes of an atom (a term outside polynomial algebra) so it becomes another atom
+  `hole_scope_detector`): binds the holes of an atom (a term outside polynomial algebra) so it becomes another atom
   with the same head, when the whole then shrinks as a polynomial over its atoms: `exp(2, n) - exp(?0, n)` is 0 with
   `?0 = 2` (#49), `prime(n + ?0) - prime(n)` is 0 with `?0 = 0`. With the hole ratio above,
   `rec(lam(lam(?0 * #1)), 3, n) - 3 * exp(2, n)` is 0 with `?0 = 2` (#50).

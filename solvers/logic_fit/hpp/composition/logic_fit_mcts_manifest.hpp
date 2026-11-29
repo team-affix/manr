@@ -9,8 +9,8 @@
 #include <vector>
 #include "composition/logic_fit_rules_manifest.hpp"
 #include "composition/poly_kernel_manifest.hpp"
-#include "infrastructure/detection_memo.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/memoizing_detector.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/mcts_path_walker.hpp"
 #include "infrastructure/mcts_search.hpp"
 #include "infrastructure/uct_value_manifest.hpp"
@@ -31,10 +31,10 @@ struct logic_fit_mcts_manifest {
     struct uct_t : uct_base_t {
         using uct_base_t::uct_base_t;
     };
-    struct memo_t : detection_memo<rule_set_t::rules_t> {
-        using detection_memo<rule_set_t::rules_t>::detection_memo;
+    struct memo_t : memoizing_detector<rule_set_t::rules_t> {
+        using memoizing_detector<rule_set_t::rules_t>::memoizing_detector;
     };
-    using search_base_t = mcts_search<memo_t, expr_size, uct_base_t::chooser_t, uct_base_t::delta_t,
+    using search_base_t = mcts_search<memo_t, expr_cost_measurer, uct_base_t::chooser_t, uct_base_t::delta_t,
                                       uct_base_t::terminator_t>;
     struct search_t : search_base_t {
         using search_base_t::search_base_t;

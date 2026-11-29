@@ -13,19 +13,19 @@
 // nothing further to reduce, so the constant that saves the most nodes (branches dropped, less its own size)
 // dominates every other one, and proposing the others would only dilute the search. Ties go to the first seen.
 // Assumes outputs are already in their smallest form, as data is.
-template<typename IGetCost>
+template<typename IMeasureCost>
 struct pw_constant_hypotheses {
-    pw_constant_hypotheses(IGetCost& get_cost);
+    pw_constant_hypotheses(IMeasureCost& measure_cost);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
-    IGetCost& get_cost_;
+    IMeasureCost& measure_cost_;
 };
 
-#define PW_CONSTANT_HYPOTHESES_TEMPLATE template<typename IGetCost>
-#define PW_CONSTANT_HYPOTHESES          pw_constant_hypotheses<IGetCost>
+#define PW_CONSTANT_HYPOTHESES_TEMPLATE template<typename IMeasureCost>
+#define PW_CONSTANT_HYPOTHESES          pw_constant_hypotheses<IMeasureCost>
 
-PW_CONSTANT_HYPOTHESES_TEMPLATE PW_CONSTANT_HYPOTHESES::pw_constant_hypotheses(IGetCost& get_cost)
-    : get_cost_(get_cost) {}
+PW_CONSTANT_HYPOTHESES_TEMPLATE PW_CONSTANT_HYPOTHESES::pw_constant_hypotheses(IMeasureCost& measure_cost)
+    : measure_cost_(measure_cost) {}
 
 PW_CONSTANT_HYPOTHESES_TEMPLATE void PW_CONSTANT_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -36,13 +36,13 @@ PW_CONSTANT_HYPOTHESES_TEMPLATE void PW_CONSTANT_HYPOTHESES::propose_hypotheses(
         if (fresh)
             outputs.push_back(point.output);
         // the branch `case(input, output)`
-        entry->second += 1 + get_cost_.cost(point.input) + get_cost_.cost(point.output);
+        entry->second += 1 + measure_cost_.measure_cost(point.input) + measure_cost_.measure_cost(point.output);
     }
     const expr* best = nullptr;
     int64_t best_saving = 0;
     for (const expr* output : outputs) {
         const int64_t saving =
-            static_cast<int64_t>(dropped.at(output)) - static_cast<int64_t>(get_cost_.cost(output));
+            static_cast<int64_t>(dropped.at(output)) - static_cast<int64_t>(measure_cost_.measure_cost(output));
         if (best != nullptr && saving <= best_saving)
             continue;
         best = output;

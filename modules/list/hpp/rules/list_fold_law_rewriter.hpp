@@ -41,9 +41,9 @@ LIST_FOLD_LAW_REWRITER_TEMPLATE void LIST_FOLD_LAW_REWRITER::detect(const expr* 
         return;
     if (f->id == symbols_.append && f->args.size() == 2) {
         if (is_symbol(f->args[1], symbols_.nil))
-            out.push_back(ready(f->args[0]));
+            out.push_back([result = f->args[0]]() { return result; });
         if (is_symbol(f->args[0], symbols_.nil))
-            out.push_back(ready(f->args[1]));
+            out.push_back([result = f->args[1]]() { return result; });
         return;
     }
     if (f->id != symbols_.fold || f->args.size() != 3)

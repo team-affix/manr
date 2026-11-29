@@ -43,7 +43,7 @@ struct ListLawsIntegrationTest : ::testing::Test {
         return texts;
     }
     std::string reduced(const expr* e) {
-        list_fit_manifest::search_t search{rules.rules_, manifest.kernel_.sizes_, e, 20000};
+        list_fit_manifest::search_t search{rules.rules_, manifest.kernel_.cost_measurer_, e, 20000};
         while (search.rewrites() < 2000 && search.next()) {}
         return print(search.best());
     }

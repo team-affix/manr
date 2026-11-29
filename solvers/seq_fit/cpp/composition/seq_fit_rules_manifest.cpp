@@ -60,15 +60,15 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
               kernel.poly_symbols_)
     , linear_solver_()
     , linear_closer_(binders_, kernel.expander_, kernel.literals_, kernel.literals_, kernel.exprs_, linear_solver_,
-                     kernel.sizes_, seq_symbols_, kernel.poly_symbols_)
+                     kernel.cost_measurer_, seq_symbols_, kernel.poly_symbols_)
     , unfolder_(binders_, kernel.exprs_, seq_symbols_)
     , merger_(binders_, kernel.literals_, kernel.exprs_, abs_symbols_)
     , open_lists_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.symbols_.intern_symbol("cons"),
                   point_symbol_, seq_symbols_.tabulation, pw_symbols_)
-    , power_merger_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.sizes_, seq_symbols_,
+    , power_merger_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.cost_measurer_, seq_symbols_,
                     kernel.poly_symbols_)
     , atoms_(kernel.expander_, kernel.arithmetic_, kernel.arithmetic_, kernel.renderer_, kernel.exprs_, kernel.exprs_,
-             kernel.sizes_, kernel.poly_symbols_, intern_numbered(kernel, "hole_", 8),
+             kernel.cost_measurer_, kernel.poly_symbols_, intern_numbered(kernel, "hole_", 8),
              intern_numbered(kernel, "%term", 8))
     , atom_scopes_(atoms_, kernel.exprs_)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, closer_, linear_closer_, unfolder_, merger_,

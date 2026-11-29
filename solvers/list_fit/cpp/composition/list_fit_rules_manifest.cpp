@@ -56,16 +56,16 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , plain_evaluator_(applying_, evaluator_, pw_symbols_)
     , pw_evaluator_(reducer_, plain_evaluator_)
     , converter_(values_, kernel.literals_)
-    , constants_(kernel.sizes_)
+    , constants_(kernel.cost_measurer_)
     , primes_(kernel.literals_, prime_table_, prime_table_, kernel.exprs_, num_symbols_, list_symbols_.element)
     , atoms_(kernel.literals_, kernel.literals_, kernel.exprs_, list_symbols_.element, less_symbol_,
              element_fit_.equal_symbol_, element_fit_.modulo_symbol_, num_symbols_.is_prime)
     , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)
-    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.sizes_, kernel.literals_,
+    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literals_,
                     kernel.literals_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
     , conditions_union_(primes_, combinations_)
     , guarded_(conditions_union_, atoms_, element_fit_.hypotheses_, element_fit_.interpolations_, element_values_,
-               kernel.sizes_, kernel.literals_, kernel.exprs_, pw_symbols_)
+               kernel.cost_measurer_, kernel.literals_, kernel.exprs_, pw_symbols_)
     , integer_maps_(values_, kernel.literals_, element_fit_.converter_, guarded_, kernel.exprs_,
                     list_symbols_)
     , integer_folds_(kernel.literals_, step_fit_.converter_, step_fit_.hypotheses_, kernel.exprs_, list_symbols_)
@@ -104,16 +104,16 @@ list_fit_rules_manifest::list_fit_rules_manifest(
                  kernel.poly_symbols_.pow)
     , indices_(kernel.symbols_, kernel.exprs_, k_abs_default_indices)
     , reducer_(indices_, indices_, binders_, kernel.literals_, kernel.exprs_, abs_symbols_)
-    , map_fuser_(reducer_, kernel.sizes_, kernel.exprs_, list_symbols_)
+    , map_fuser_(reducer_, kernel.cost_measurer_, kernel.exprs_, list_symbols_)
     , identity_maps_(list_symbols_)
     , filter_fuser_(kernel.exprs_, list_symbols_, logic_symbols_.conjunction)
     , reverse_canceller_(kernel.exprs_, list_symbols_)
     , holes_(poly_rules_.holes_, kernel.exprs_)
     , fold_laws_(kernel.exprs_, list_symbols_)
-    , fold_map_fuser_(reducer_, reducer_, kernel.sizes_, kernel.exprs_, list_symbols_)
+    , fold_map_fuser_(reducer_, reducer_, kernel.cost_measurer_, kernel.exprs_, list_symbols_)
     , nil_binder_(kernel.exprs_, list_symbols_)
     , nil_scopes_(nil_binder_, kernel.exprs_)
-    , helpers_(reducer_, indices_, indices_, binders_, kernel.exprs_, kernel.exprs_, kernel.sizes_, abs_symbols_)
+    , helpers_(reducer_, indices_, indices_, binders_, kernel.exprs_, kernel.exprs_, kernel.cost_measurer_, abs_symbols_)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, poly_rules_.local_rules_, map_fuser_, identity_maps_,
                    filter_fuser_, reverse_canceller_, fold_laws_, fold_map_fuser_, helpers_)
     , root_rules_(holes_, nil_scopes_)

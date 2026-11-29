@@ -100,7 +100,7 @@ POLY_ROOT_EXTRACTOR_TEMPLATE std::optional<poly_root> POLY_ROOT_EXTRACTOR::find_
         return std::nullopt;
     poly_polynomial root = start;
     poly_monomial last = start.terms.begin()->first;
-    const poly_monomial_order order;
+    const poly_monomial_comparer order;
     std::optional<poly_polynomial> remainder = std::nullopt;
     for (size_t step = 0; step <= polynomial.terms.size(); ++step) {
         const std::optional<poly_polynomial> raised = power_polynomial_.power(root, degree);

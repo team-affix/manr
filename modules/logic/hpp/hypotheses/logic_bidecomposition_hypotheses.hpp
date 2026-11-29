@@ -45,13 +45,13 @@ constexpr size_t k_logic_default_max_shared_inputs = 2;
 // (compatible on the rows both know), s says which, and the two classes are the branches (Ashenhurst's decomposition
 // with one intermediate). Each group of at least two inputs, not all of the support, is one table pass; s, and the
 // branches, are decomposed in turn, with s in both polarities.
-template<typename IProposeLeaves, typename IFindTable, typename IHoldsAt, typename IFindCost, typename IMakeLiteral,
+template<typename IProposeLeaves, typename IFindTable, typename IEvaluateConditionAt, typename IMeasureCost, typename IMakeLiteral,
          typename IMakeFunctor>
 struct logic_bidecomposition_hypotheses {
     logic_bidecomposition_hypotheses(IProposeLeaves& propose_leaves,
                                      IFindTable& find_table,
-                                     IHoldsAt& holds_at,
-                                     IFindCost& find_cost,
+                                     IEvaluateConditionAt& evaluate_condition_at,
+                                     IMeasureCost& measure_cost,
                                      IMakeLiteral& make_literal,
                                      IMakeFunctor& make_functor,
                                      logic_symbols symbols,
@@ -84,8 +84,8 @@ private:
 
     IProposeLeaves& propose_leaves_;
     IFindTable& find_table_;
-    IHoldsAt& holds_at_;
-    IFindCost& find_cost_;
+    IEvaluateConditionAt& evaluate_condition_at_;
+    IMeasureCost& measure_cost_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
@@ -99,17 +99,17 @@ private:
 };
 
 #define LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE                                                         \
-    template<typename IProposeLeaves, typename IFindTable, typename IHoldsAt, typename IFindCost, \
+    template<typename IProposeLeaves, typename IFindTable, typename IEvaluateConditionAt, typename IMeasureCost, \
              typename IMakeLiteral, typename IMakeFunctor>
 #define LOGIC_BIDECOMPOSITION_HYPOTHESES                                                                    \
-    logic_bidecomposition_hypotheses<IProposeLeaves, IFindTable, IHoldsAt, IFindCost, IMakeLiteral, \
+    logic_bidecomposition_hypotheses<IProposeLeaves, IFindTable, IEvaluateConditionAt, IMeasureCost, IMakeLiteral, \
                                      IMakeFunctor>
 
 LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_BIDECOMPOSITION_HYPOTHESES::logic_bidecomposition_hypotheses(
     IProposeLeaves& propose_leaves,
     IFindTable& find_table,
-    IHoldsAt& holds_at,
-    IFindCost& find_cost,
+    IEvaluateConditionAt& evaluate_condition_at,
+    IMeasureCost& measure_cost,
     IMakeLiteral& make_literal,
     IMakeFunctor& make_functor,
     logic_symbols symbols,
@@ -119,8 +119,8 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_BIDECOMPOSITION_HYPOTHESES::logi
     size_t max_shared)
     : propose_leaves_(propose_leaves)
     , find_table_(find_table)
-    , holds_at_(holds_at)
-    , find_cost_(find_cost)
+    , evaluate_condition_at_(evaluate_condition_at)
+    , measure_cost_(measure_cost)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
     , symbols_(symbols)
@@ -152,7 +152,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
         return known->second;
     ++decompositions_;
     const expr* best = find_leaf(table);
-    size_t best_cost = best == nullptr ? SIZE_MAX : find_cost_.cost(best);
+    size_t best_cost = best == nullptr ? SIZE_MAX : measure_cost_.measure_cost(best);
     const uint64_t support = find_support(table);
     bool composed = false;
     const uint64_t all = (uint64_t(1) << width_) - 1;
@@ -193,7 +193,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
                     continue;
                 const expr* composition = make_functor_.make_functor(combiner, {left, right});
                 composed = true;
-                const size_t cost = find_cost_.cost(composition);
+                const size_t cost = measure_cost_.measure_cost(composition);
                 if (cost >= best_cost)
                     continue;
                 best = composition;
@@ -218,7 +218,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
             if (left != nullptr && right != nullptr) {
                 const expr* select = make_functor_.make_functor(variables_[position], {});
                 const expr* composition = make_functor_.make_functor(symbols_.multiplexer, {select, left, right});
-                const size_t cost = find_cost_.cost(composition);
+                const size_t cost = measure_cost_.measure_cost(composition);
                 if (cost < best_cost) {
                     best = composition;
                     best_cost = cost;
@@ -240,7 +240,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
                     const expr* composition = make_functor_.make_functor(
                         symbols_.majority,
                         {make_literal_input(position, first_plain), make_literal_input(other, second_plain), third});
-                    const size_t cost = find_cost_.cost(composition);
+                    const size_t cost = measure_cost_.measure_cost(composition);
                     if (cost >= best_cost)
                         continue;
                     best = composition;
@@ -265,7 +265,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
             if (select == nullptr || then == nullptr || otherwise == nullptr)
                 continue;
             const expr* composition = make_functor_.make_functor(symbols_.multiplexer, {select, then, otherwise});
-            const size_t cost = find_cost_.cost(composition);
+            const size_t cost = measure_cost_.measure_cost(composition);
             if (cost >= best_cost)
                 continue;
             best = composition;
@@ -293,13 +293,13 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
     const expr* best = nullptr;
     size_t best_cost = SIZE_MAX;
     for (const expr* leaf : leaves) {
-        const size_t cost = find_cost_.cost(leaf);
+        const size_t cost = measure_cost_.measure_cost(leaf);
         if (cost >= best_cost)
             continue;
         bool exact = true;
         size_t index = 0;
         for (const auto& [row, output] : table.rows) {
-            const std::optional<bool> truth = holds_at_.holds_at(leaf, points[index].input);
+            const std::optional<bool> truth = evaluate_condition_at_.evaluate_condition_at(leaf, points[index].input);
             exact = exact && truth.has_value() && truth.value() == output;
             ++index;
             if (!exact)

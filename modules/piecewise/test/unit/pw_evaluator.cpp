@@ -13,15 +13,15 @@ struct MockEvaluateAt {
     MOCK_METHOD(std::optional<const expr*>, evaluate_at, (const expr*, const expr*));
 };
 
-struct MockHoldsAt {
-    MOCK_METHOD(std::optional<bool>, holds_at, (const expr*, const expr*));
+struct MockEvaluateConditionAt {
+    MOCK_METHOD(std::optional<bool>, evaluate_condition_at, (const expr*, const expr*));
 };
 
 struct PwEvaluatorTest : ::testing::Test {
     StrictMock<MockEvaluateAt> evaluate_at;
-    StrictMock<MockHoldsAt> holds_at;
-    pw_evaluator<MockEvaluateAt, MockHoldsAt> evaluator{
-        evaluate_at, holds_at, pw_symbols{.piecewise = 7, .branch = 8, .region = 9}};
+    StrictMock<MockEvaluateConditionAt> evaluate_condition_at;
+    pw_evaluator<MockEvaluateAt, MockEvaluateConditionAt> evaluator{
+        evaluate_at, evaluate_condition_at, pw_symbols{.piecewise = 7, .branch = 8, .region = 9}};
     expr_pool pool{};
     const expr* input = pool.make_functor(1, {});
     const expr* other_input = pool.make_functor(2, {});
@@ -47,19 +47,19 @@ TEST_F(PwEvaluatorTest, ACaseWhoseKeyIsTheInputGivesTheValue) {
 }
 
 TEST_F(PwEvaluatorTest, ARegionWhoseConditionHoldsGivesTheValue) {
-    EXPECT_CALL(holds_at, holds_at(condition, other_input)).WillOnce(Return(true));
+    EXPECT_CALL(evaluate_condition_at, evaluate_condition_at(condition, other_input)).WillOnce(Return(true));
     EXPECT_CALL(evaluate_at, evaluate_at(region_value, other_input)).WillOnce(Return(result));
     EXPECT_EQ(evaluator.evaluate_at(piecewise, other_input), std::optional<const expr*>{result});
 }
 
 TEST_F(PwEvaluatorTest, WhenNoBranchAppliesTheOtherwiseGivesTheValue) {
-    EXPECT_CALL(holds_at, holds_at(condition, other_input)).WillOnce(Return(false));
+    EXPECT_CALL(evaluate_condition_at, evaluate_condition_at(condition, other_input)).WillOnce(Return(false));
     EXPECT_CALL(evaluate_at, evaluate_at(otherwise, other_input)).WillOnce(Return(result));
     EXPECT_EQ(evaluator.evaluate_at(piecewise, other_input), std::optional<const expr*>{result});
 }
 
 TEST_F(PwEvaluatorTest, AnUndecidedConditionGivesNoValue) {
-    EXPECT_CALL(holds_at, holds_at(condition, other_input)).WillOnce(Return(std::nullopt));
+    EXPECT_CALL(evaluate_condition_at, evaluate_condition_at(condition, other_input)).WillOnce(Return(std::nullopt));
     EXPECT_EQ(evaluator.evaluate_at(piecewise, other_input), std::nullopt);
 }
 

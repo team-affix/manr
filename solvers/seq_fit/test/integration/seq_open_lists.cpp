@@ -35,7 +35,7 @@ struct SeqOpenListsIntegrationTest : ::testing::Test {
         return os.str();
     }
     std::string reduced(const expr* start) {
-        seq_fit_manifest::search_t search{rules.rules_, kernel.sizes_, start, 20000};
+        seq_fit_manifest::search_t search{rules.rules_, kernel.cost_measurer_, start, 20000};
         while (search.rewrites() < 3000 && search.next()) {}
         return print(search.best());
     }

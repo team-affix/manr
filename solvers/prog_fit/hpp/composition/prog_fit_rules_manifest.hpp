@@ -13,15 +13,15 @@
 #include "infrastructure/abs_function_maker.hpp"
 #include "infrastructure/abs_indices.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/abs_reducer.hpp"
 #include "infrastructure/prog_interpreter.hpp"
 #include "infrastructure/prog_relation_matcher.hpp"
 #include "infrastructure/prog_value_parser.hpp"
-#include "infrastructure/proposer_union.hpp"
+#include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "infrastructure/symbol_table.hpp"
 #include "rules/abs_helper_abstractor.hpp"
 #include "value_objects/abs_symbols.hpp"
@@ -65,8 +65,8 @@ struct prog_fit_rules_manifest {
         using abs_reducer<indices_t, indices_t, binders_t, kernel_t::literals_t, expr_pool>::abs_reducer;
     };
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
-    struct constants_t : pw_constant_hypotheses<expr_size> {
-        using pw_constant_hypotheses<expr_size>::pw_constant_hypotheses;
+    struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
+        using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
     using programs_base_t = prog_enumerative_hypotheses<interpreter_t, matcher_t, kernel_t::literals_t,
                                                         kernel_t::literals_t, indices_t, expr_pool>;
@@ -79,7 +79,7 @@ struct prog_fit_rules_manifest {
     struct compositions_t : compositions_base_t {
         using compositions_base_t::compositions_base_t;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         constants_t,
         compositions_t>;
     struct hypotheses_t : hypotheses_base_t {
@@ -94,13 +94,13 @@ struct prog_fit_rules_manifest {
 
     // a fragment that recurs around different arguments, named once as a helper (`let` and `app`)
     using helpers_base_t = abs_helper_abstractor<reducer_t, indices_t, indices_t, binders_t, expr_pool, expr_pool,
-                                                 expr_size>;
+                                                 expr_cost_measurer>;
     struct helpers_t : helpers_base_t {
         using helpers_base_t::helpers_base_t;
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         piecewise_t::binder_t,
         piecewise_t::absorber_t,
         poly_rules_manifest::local_rules_t,
@@ -108,15 +108,15 @@ struct prog_fit_rules_manifest {
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    using root_rules_base_t = proposer_union<>;
+    using root_rules_base_t = combined_detector<>;
     struct root_rules_t : root_rules_base_t {
         using root_rules_base_t::root_rules_base_t;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     prog_fit_rules_manifest(kernel_t& kernel, const std::vector<prog_sample>& samples);

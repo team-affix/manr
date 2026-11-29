@@ -3,8 +3,8 @@
 
 #include "composition/poly_kernel_manifest.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/proposer_union.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/combined_detector.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "rules/poly_local_rules.hpp"
 
 // The baseline rule set: only the low-level local rules, applied at every position. No detectors.
@@ -17,19 +17,19 @@ struct poly_local_rules_manifest {
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         low_level_t>;
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    struct root_rules_t : proposer_union<> {
-        using proposer_union<>::proposer_union;
+    struct root_rules_t : combined_detector<> {
+        using combined_detector<>::combined_detector;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     poly_local_rules_manifest(kernel_t& kernel);

@@ -12,22 +12,22 @@
 // holds there), else the otherwise. Anything that is not a piecewise is evaluated by the domain. A case's label the
 // domain cannot evaluate (one holding holes) is its own value. No value when the domain cannot evaluate a model, or
 // cannot decide a condition it reaches.
-template<typename IEvaluateAt, typename IHoldsAt>
+template<typename IEvaluateAt, typename IEvaluateConditionAt>
 struct pw_evaluator {
-    pw_evaluator(IEvaluateAt& evaluate_at, IHoldsAt& holds_at, pw_symbols symbols);
+    pw_evaluator(IEvaluateAt& evaluate_at, IEvaluateConditionAt& evaluate_condition_at, pw_symbols symbols);
     std::optional<const expr*> evaluate_at(const expr* e, const expr* input);
 private:
     IEvaluateAt& evaluate_at_;
-    IHoldsAt& holds_at_;
+    IEvaluateConditionAt& evaluate_condition_at_;
     pw_symbols symbols_;
 };
 
-#define PW_EVALUATOR_TEMPLATE template<typename IEvaluateAt, typename IHoldsAt>
-#define PW_EVALUATOR          pw_evaluator<IEvaluateAt, IHoldsAt>
+#define PW_EVALUATOR_TEMPLATE template<typename IEvaluateAt, typename IEvaluateConditionAt>
+#define PW_EVALUATOR          pw_evaluator<IEvaluateAt, IEvaluateConditionAt>
 
-PW_EVALUATOR_TEMPLATE PW_EVALUATOR::pw_evaluator(IEvaluateAt& evaluate_at, IHoldsAt& holds_at, pw_symbols symbols)
+PW_EVALUATOR_TEMPLATE PW_EVALUATOR::pw_evaluator(IEvaluateAt& evaluate_at, IEvaluateConditionAt& evaluate_condition_at, pw_symbols symbols)
     : evaluate_at_(evaluate_at)
-    , holds_at_(holds_at)
+    , evaluate_condition_at_(evaluate_condition_at)
     , symbols_(symbols) {}
 
 PW_EVALUATOR_TEMPLATE std::optional<const expr*> PW_EVALUATOR::evaluate_at(const expr* e, const expr* input) {
@@ -46,7 +46,7 @@ PW_EVALUATOR_TEMPLATE std::optional<const expr*> PW_EVALUATOR::evaluate_at(const
         }
         if (branch.id != symbols_.region)
             return std::nullopt;
-        const std::optional<bool> holds = holds_at_.holds_at(branch.args[0], input);
+        const std::optional<bool> holds = evaluate_condition_at_.evaluate_condition_at(branch.args[0], input);
         if (!holds.has_value())
             return std::nullopt;
         if (!holds.value())

@@ -26,7 +26,7 @@ polynomials over the integers. This is its first piece.
   (`(x^2 + 1) / (x + 1) * (x + 1)` is `x^2 + 1`, #42), and the result loses its common factor and integer content,
   with a positive leading coefficient below. Fires only when smaller (`1 / x + 1 / y` stays), and leaves a lone
   quotient to the canceller.
-- **`rat_hole_binder`** (root rule, through `hole_scope_proposer`, so also inside a sum): binds holes so that a
+- **`rat_hole_binder`** (root rule, through `hole_scope_detector`, so also inside a sum): binds holes so that a
   quotient in one variable divides exactly. Holes in the numerator: each integer root of the denominator gives a linear
   equation, solved together (`(x^2 - ?0) / (x - 1)` is `x + 1` with `?0 = 1`, #43); one hole in the denominator: each
   integer root of the numerator pins it (`(x^2 - 4) / (x - ?0)` is `x + 2` with `?0 = 2`, #44). Every binding is checked

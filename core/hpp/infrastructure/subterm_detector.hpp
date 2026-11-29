@@ -1,5 +1,5 @@
-#ifndef SUBTERM_PROPOSER_HPP
-#define SUBTERM_PROPOSER_HPP
+#ifndef SUBTERM_DETECTOR_HPP
+#define SUBTERM_DETECTOR_HPP
 
 #include <variant>
 #include <vector>
@@ -11,22 +11,22 @@
 // path from that subterm back up to the expression it was handed, through the pool. Nothing is rebuilt until a rewrite
 // is taken.
 template<typename IDetectLocal, typename IMakeFunctor>
-struct subterm_proposer {
-    subterm_proposer(IDetectLocal& detect_local, IMakeFunctor& make_functor);
+struct subterm_detector {
+    subterm_detector(IDetectLocal& detect_local, IMakeFunctor& make_functor);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     IDetectLocal& detect_local_;
     IMakeFunctor& make_functor_;
 };
 
-#define SUBTERM_PROPOSER_TEMPLATE template<typename IDetectLocal, typename IMakeFunctor>
-#define SUBTERM_PROPOSER          subterm_proposer<IDetectLocal, IMakeFunctor>
+#define SUBTERM_DETECTOR_TEMPLATE template<typename IDetectLocal, typename IMakeFunctor>
+#define SUBTERM_DETECTOR          subterm_detector<IDetectLocal, IMakeFunctor>
 
-SUBTERM_PROPOSER_TEMPLATE SUBTERM_PROPOSER::subterm_proposer(IDetectLocal& detect_local, IMakeFunctor& make_functor)
+SUBTERM_DETECTOR_TEMPLATE SUBTERM_DETECTOR::subterm_detector(IDetectLocal& detect_local, IMakeFunctor& make_functor)
     : detect_local_(detect_local)
     , make_functor_(make_functor) {}
 
-SUBTERM_PROPOSER_TEMPLATE void SUBTERM_PROPOSER::detect(const expr* e, std::vector<rewrite>& out) {
+SUBTERM_DETECTOR_TEMPLATE void SUBTERM_DETECTOR::detect(const expr* e, std::vector<rewrite>& out) {
     detect_local_.detect(e, out);
     const expr::functor* f = std::get_if<expr::functor>(&e->content);
     if (f == nullptr)
@@ -44,7 +44,7 @@ SUBTERM_PROPOSER_TEMPLATE void SUBTERM_PROPOSER::detect(const expr* e, std::vect
     }
 }
 
-#undef SUBTERM_PROPOSER
-#undef SUBTERM_PROPOSER_TEMPLATE
+#undef SUBTERM_DETECTOR
+#undef SUBTERM_DETECTOR_TEMPLATE
 
 #endif

@@ -51,7 +51,7 @@ struct LogicFormulasIntegrationTest : ::testing::Test {
         return texts;
     }
     std::string reduced(const expr* e) {
-        best_first_search<logic_fit_rules_manifest::rules_t, expr_size> search(rules.rules_, kernel.sizes_, e, 20000);
+        best_first_search<logic_fit_rules_manifest::rules_t, expr_cost_measurer> search(rules.rules_, kernel.cost_measurer_, e, 20000);
         while (search.rewrites() < 500 && search.next()) {}
         return print(search.best());
     }
@@ -62,7 +62,7 @@ struct LogicFormulasIntegrationTest : ::testing::Test {
             const expr* input = op(rules.point_symbol_, {kernel.literals_.make_literal(row & 1),
                                                          kernel.literals_.make_literal((row >> 1) & 1),
                                                          kernel.literals_.make_literal((row >> 2) & 1)});
-            rows.push_back(rules.evaluator_.holds_at(e, input).value());
+            rows.push_back(rules.evaluator_.evaluate_condition_at(e, input).value());
         }
         return rows;
     }
@@ -128,7 +128,7 @@ TEST_F(LogicFormulasIntegrationTest, EverySimplificationKeepsTheTruthTableAndShr
         for (const rewrite& r : out) {
             const expr* simpler = r();
             EXPECT_EQ(table(simpler), table(formula)) << print(formula) << " -> " << print(simpler);
-            EXPECT_LT(kernel.sizes_.cost(simpler), kernel.sizes_.cost(formula)) << print(formula);
+            EXPECT_LT(kernel.cost_measurer_.measure_cost(simpler), kernel.cost_measurer_.measure_cost(formula)) << print(formula);
             ++checked;
         }
     }

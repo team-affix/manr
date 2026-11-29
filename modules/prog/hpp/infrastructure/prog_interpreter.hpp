@@ -33,7 +33,7 @@ struct prog_interpreter {
                      prog_symbols symbols,
                      size_t max_steps = k_prog_default_max_steps);
     std::optional<const expr*> evaluate_at(const expr* model, const expr* input);
-    std::optional<bool> holds_at(const expr* condition, const expr* input);
+    std::optional<bool> evaluate_condition_at(const expr* condition, const expr* input);
     // the data value of e with these values for its indices, the innermost (`#0`) last
     std::optional<const expr*> evaluate_with(const expr* e, const std::vector<const expr*>& env);
 private:
@@ -95,7 +95,7 @@ PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_
     return apply_data(value.value(), spread ? tuple->args : values_t{input}, steps);
 }
 
-PROG_INTERPRETER_TEMPLATE std::optional<bool> PROG_INTERPRETER::holds_at(const expr* condition, const expr* input) {
+PROG_INTERPRETER_TEMPLATE std::optional<bool> PROG_INTERPRETER::evaluate_condition_at(const expr* condition, const expr* input) {
     size_t steps = max_steps_;
     const expr::functor* f = std::get_if<expr::functor>(&input->content);
     const size_t arity = f != nullptr && f->id == symbols_.point ? f->args.size() : 1;

@@ -18,13 +18,13 @@
 // It is the collector for terms too big to expand profitably:
 // `3 * (a + b + c)^9 - (a + b + c)^9 * 2` -> `(a + b + c)^9`.
 template<typename IFindPolynomial, typename IFindLiteralValue, typename IMakeFunctor, typename IMakeLiteral,
-         typename IGetCost>
+         typename IMeasureCost>
 struct poly_like_terms {
     poly_like_terms(IFindPolynomial& find_polynomial,
                     IFindLiteralValue& find_literal_value,
                     IMakeFunctor& make_functor,
                     IMakeLiteral& make_literal,
-                    IGetCost& get_cost,
+                    IMeasureCost& measure_cost,
                     poly_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
@@ -41,27 +41,27 @@ private:
     IFindLiteralValue& find_literal_value_;
     IMakeFunctor& make_functor_;
     IMakeLiteral& make_literal_;
-    IGetCost& get_cost_;
+    IMeasureCost& measure_cost_;
     poly_symbols symbols_;
 };
 
 #define POLY_LIKE_TERMS_TEMPLATE                                                                      \
     template<typename IFindPolynomial, typename IFindLiteralValue, typename IMakeFunctor, typename IMakeLiteral, \
-             typename IGetCost>
-#define POLY_LIKE_TERMS poly_like_terms<IFindPolynomial, IFindLiteralValue, IMakeFunctor, IMakeLiteral, IGetCost>
+             typename IMeasureCost>
+#define POLY_LIKE_TERMS poly_like_terms<IFindPolynomial, IFindLiteralValue, IMakeFunctor, IMakeLiteral, IMeasureCost>
 
 POLY_LIKE_TERMS_TEMPLATE POLY_LIKE_TERMS::poly_like_terms(
     IFindPolynomial& find_polynomial,
     IFindLiteralValue& find_literal_value,
     IMakeFunctor& make_functor,
     IMakeLiteral& make_literal,
-    IGetCost& get_cost,
+    IMeasureCost& measure_cost,
     poly_symbols symbols)
     : find_polynomial_(find_polynomial)
     , find_literal_value_(find_literal_value)
     , make_functor_(make_functor)
     , make_literal_(make_literal)
-    , get_cost_(get_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols) {}
 
 POLY_LIKE_TERMS_TEMPLATE void POLY_LIKE_TERMS::detect(const expr* e, std::vector<rewrite>& out) {
@@ -71,7 +71,7 @@ POLY_LIKE_TERMS_TEMPLATE void POLY_LIKE_TERMS::detect(const expr* e, std::vector
     const expr* collected = collect(e);
     if (collected == nullptr)
         return;
-    out.push_back(ready(collected));
+    out.push_back([collected]() { return collected; });
 }
 
 // The sum with like terms merged, or nullptr if nothing merges or the result is not smaller.
@@ -108,7 +108,7 @@ POLY_LIKE_TERMS_TEMPLATE const expr* POLY_LIKE_TERMS::collect(const expr* e) {
             continue;
         }
         match->coefficient += coefficient;
-        if (get_cost_.cost(term) < get_cost_.cost(match->representative))
+        if (measure_cost_.measure_cost(term) < measure_cost_.measure_cost(match->representative))
             match->representative = term;
     }
     const bool merged = groups.size() + literals < summands.size() || literals > 1 || (literals == 1 && constant == 0);
@@ -130,7 +130,7 @@ POLY_LIKE_TERMS_TEMPLATE const expr* POLY_LIKE_TERMS::collect(const expr* e) {
     else if (constant != 0)
         sum = make_functor_.make_functor(
             constant < 0 ? symbols_.sub : symbols_.add, {sum, make_literal_.make_literal(constant < 0 ? integer(-constant) : constant)});
-    if (get_cost_.cost(sum) >= get_cost_.cost(e))
+    if (measure_cost_.measure_cost(sum) >= measure_cost_.measure_cost(e))
         return nullptr;
     return sum;
 }

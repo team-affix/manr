@@ -26,7 +26,7 @@ constexpr uint32_t k_rat_default_max_exponent = 16;
 // smaller, on an expression holding a quotient below its root (a lone quotient is the canceller's).
 template<typename IFindPolynomial, typename IAddPolynomials, typename ISubtractPolynomials,
          typename IMultiplyPolynomials, typename IPowerPolynomial, typename IFindQuotient, typename IFindGcd,
-         typename IFindLiteralValue, typename IRender, typename IMakeFunctor, typename IFindCost>
+         typename IFindLiteralValue, typename IRender, typename IMakeFunctor, typename IMeasureCost>
 struct rat_fraction_combiner {
     rat_fraction_combiner(IFindPolynomial& find_polynomial,
                           IAddPolynomials& add_polynomials,
@@ -38,7 +38,7 @@ struct rat_fraction_combiner {
                           IFindLiteralValue& find_literal_value,
                           IRender& render,
                           IMakeFunctor& make_functor,
-                          IFindCost& find_cost,
+                          IMeasureCost& measure_cost,
                           rat_symbols symbols,
                           poly_symbols polynomial_symbols,
                           uint32_t max_exponent = k_rat_default_max_exponent);
@@ -60,7 +60,7 @@ private:
     IFindLiteralValue& find_literal_value_;
     IRender& render_;
     IMakeFunctor& make_functor_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     rat_symbols symbols_;
     poly_symbols polynomial_symbols_;
     uint32_t max_exponent_;
@@ -70,11 +70,11 @@ private:
 #define RAT_FRACTION_COMBINER_TEMPLATE                                                                          \
     template<typename IFindPolynomial, typename IAddPolynomials, typename ISubtractPolynomials,                \
              typename IMultiplyPolynomials, typename IPowerPolynomial, typename IFindQuotient, typename IFindGcd, \
-             typename IFindLiteralValue, typename IRender, typename IMakeFunctor, typename IFindCost>
+             typename IFindLiteralValue, typename IRender, typename IMakeFunctor, typename IMeasureCost>
 #define RAT_FRACTION_COMBINER                                                                                  \
     rat_fraction_combiner<IFindPolynomial, IAddPolynomials, ISubtractPolynomials, IMultiplyPolynomials,        \
                           IPowerPolynomial, IFindQuotient, IFindGcd, IFindLiteralValue, IRender, IMakeFunctor, \
-                          IFindCost>
+                          IMeasureCost>
 
 RAT_FRACTION_COMBINER_TEMPLATE RAT_FRACTION_COMBINER::rat_fraction_combiner(
     IFindPolynomial& find_polynomial,
@@ -87,7 +87,7 @@ RAT_FRACTION_COMBINER_TEMPLATE RAT_FRACTION_COMBINER::rat_fraction_combiner(
     IFindLiteralValue& find_literal_value,
     IRender& render,
     IMakeFunctor& make_functor,
-    IFindCost& find_cost,
+    IMeasureCost& measure_cost,
     rat_symbols symbols,
     poly_symbols polynomial_symbols,
     uint32_t max_exponent)
@@ -101,7 +101,7 @@ RAT_FRACTION_COMBINER_TEMPLATE RAT_FRACTION_COMBINER::rat_fraction_combiner(
     , find_literal_value_(find_literal_value)
     , render_(render)
     , make_functor_(make_functor)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols)
     , polynomial_symbols_(polynomial_symbols)
     , max_exponent_(max_exponent)
@@ -122,9 +122,9 @@ RAT_FRACTION_COMBINER_TEMPLATE void RAT_FRACTION_COMBINER::detect(const expr* e,
     if (!fraction.has_value() || quotients == 0 || lone)
         return;
     const expr* combined = render_cancelled(fraction.value());
-    if (combined == nullptr || find_cost_.cost(combined) >= find_cost_.cost(e))
+    if (combined == nullptr || measure_cost_.measure_cost(combined) >= measure_cost_.measure_cost(e))
         return;
-    out.push_back(ready(combined));
+    out.push_back([combined]() { return combined; });
 }
 
 // whether a quotient occurs in e: the cheap refutation before any polynomial work, memoized (expressions are interned)

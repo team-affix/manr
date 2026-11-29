@@ -15,16 +15,16 @@
 #include "infrastructure/abs_binders.hpp"
 #include "infrastructure/abs_function_maker.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
-#include "infrastructure/hole_scope_proposer.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
+#include "infrastructure/hole_scope_detector.hpp"
 #include "infrastructure/num_evaluator.hpp"
 #include "infrastructure/num_prime_table.hpp"
 #include "infrastructure/poly_condition_evaluator.hpp"
-#include "infrastructure/proposer_union.hpp"
+#include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
 #include "infrastructure/seq_evaluator.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "rules/abs_binder_merger.hpp"
 #include "rules/poly_atom_unifier.hpp"
 #include "rules/seq_open_list_reader.hpp"
@@ -94,7 +94,7 @@ struct seq_fit_rules_manifest {
     struct primes_t : num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool> {
         using num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool>::num_prime_hypotheses;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         fit_t::hypotheses_t,
         recurrences_t,
         recurrences_t,
@@ -115,7 +115,7 @@ struct seq_fit_rules_manifest {
                                expr_pool>::seq_power_closer;
     };
     using linear_closer_base_t = seq_linear_closer<binders_t, kernel_t::expander_t, kernel_t::literals_t,
-                                                   kernel_t::literals_t, expr_pool, arith_linear_solver, expr_size>;
+                                                   kernel_t::literals_t, expr_pool, arith_linear_solver, expr_cost_measurer>;
     struct linear_closer_t : linear_closer_base_t {
         using linear_closer_base_t::linear_closer_base_t;
     };
@@ -128,21 +128,21 @@ struct seq_fit_rules_manifest {
     struct open_lists_t : seq_open_list_reader<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
         using seq_open_list_reader<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::seq_open_list_reader;
     };
-    struct power_merger_t : seq_power_merger<kernel_t::literals_t, kernel_t::literals_t, expr_pool, expr_size> {
-        using seq_power_merger<kernel_t::literals_t, kernel_t::literals_t, expr_pool, expr_size>::seq_power_merger;
+    struct power_merger_t : seq_power_merger<kernel_t::literals_t, kernel_t::literals_t, expr_pool, expr_cost_measurer> {
+        using seq_power_merger<kernel_t::literals_t, kernel_t::literals_t, expr_pool, expr_cost_measurer>::seq_power_merger;
     };
     using atoms_base_t = poly_atom_unifier<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
-                                           kernel_t::renderer_t, expr_pool, expr_pool, expr_size>;
+                                           kernel_t::renderer_t, expr_pool, expr_pool, expr_cost_measurer>;
     struct atoms_t : atoms_base_t {
         using atoms_base_t::atoms_base_t;
     };
     // the atom unifier at every subterm holding all of its holes (`exp(2, n) - exp(?0, n)` inside a lambda)
-    struct atom_scopes_t : hole_scope_proposer<atoms_t, expr_pool> {
-        using hole_scope_proposer<atoms_t, expr_pool>::hole_scope_proposer;
+    struct atom_scopes_t : hole_scope_detector<atoms_t, expr_pool> {
+        using hole_scope_detector<atoms_t, expr_pool>::hole_scope_detector;
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         piecewise_t::binder_t,
         piecewise_t::absorber_t,
         closer_t,
@@ -154,17 +154,17 @@ struct seq_fit_rules_manifest {
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    using root_rules_base_t = proposer_union<
+    using root_rules_base_t = combined_detector<
         open_lists_t,
         atom_scopes_t>;
     struct root_rules_t : root_rules_base_t {
         using root_rules_base_t::root_rules_base_t;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     seq_fit_rules_manifest(kernel_t& kernel,

@@ -28,7 +28,7 @@ logic_fit_rules_manifest::logic_fit_rules_manifest(
     , pw_evaluator_(applying_, evaluator_, pw_symbols_)
     , function_maker_(kernel.literals_, kernel.exprs_, abs_symbols_)
     , reader_(kernel.literals_, variables_.size())
-    , constants_(kernel.sizes_)
+    , constants_(kernel.cost_measurer_)
     , parity_solver_()
     , parities_(reader_, parity_solver_, kernel.exprs_, logic_symbols_, variables_)
     , cover_solver_(k_logic_default_max_cover_width)
@@ -37,7 +37,7 @@ logic_fit_rules_manifest::logic_fit_rules_manifest(
     , inner_(parities_, primitives_)
     , decompositions_(reader_, inner_, kernel.literals_, kernel.exprs_, logic_symbols_, variables_, point_symbol_)
     , leaves_(parities_, covers_, primitives_)
-    , compositions_(leaves_, reader_, evaluator_, kernel.sizes_, kernel.literals_, kernel.exprs_, logic_symbols_,
+    , compositions_(leaves_, reader_, evaluator_, kernel.cost_measurer_, kernel.literals_, kernel.exprs_, logic_symbols_,
                     point_symbol_, variables_)
     , hypotheses_(constants_, parities_, covers_, primitives_, decompositions_, compositions_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literals_, kernel.exprs_, pw_symbols_,
@@ -45,7 +45,7 @@ logic_fit_rules_manifest::logic_fit_rules_manifest(
                  kernel.poly_symbols_.pow)
     , simplifier_(kernel.literals_, kernel.literals_, kernel.exprs_, logic_symbols_)
     , refits_(leaves_, compositions_)
-    , refitter_(kernel.sizes_, evaluator_, refits_, kernel.literals_, kernel.literals_, kernel.exprs_,
+    , refitter_(kernel.cost_measurer_, evaluator_, refits_, kernel.literals_, kernel.literals_, kernel.exprs_,
                 logic_symbols_, variables_, point_symbol_)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, simplifier_, refitter_)
     , root_rules_()

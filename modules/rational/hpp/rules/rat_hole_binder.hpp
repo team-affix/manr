@@ -18,7 +18,7 @@
 
 constexpr size_t k_rat_default_max_root_trials = 1000;
 
-// Root rule (it binds holes, so it must see every occurrence: apply it through `hole_scope_proposer`): binds the holes
+// Root rule (it binds holes, so it must see every occurrence: apply it through `hole_scope_detector`): binds the holes
 // `?k` of a quotient in one variable so that its denominator divides its numerator, and proposes the exact quotient
 // when smaller. A quotient divides when every root of the denominator is a root of the numerator, so the candidates
 // come from integer roots (trial division over the divisors of the lowest coefficient, at most `max_root_trials`):
@@ -31,14 +31,14 @@ constexpr size_t k_rat_default_max_root_trials = 1000;
 // Each binding is checked by exact division, so a repeated root that the equations miss is never proposed. The holes
 // are read as the variables `hole_symbols` (`?k` for the k-th). Nothing for several variables besides the holes.
 template<typename IFindPolynomial, typename IFindQuotient, typename ISolveLinearSystem, typename IRender,
-         typename IMakeFunctor, typename IFindCost>
+         typename IMakeFunctor, typename IMeasureCost>
 struct rat_hole_binder {
     rat_hole_binder(IFindPolynomial& find_polynomial,
                     IFindQuotient& find_quotient,
                     ISolveLinearSystem& solve_linear_system,
                     IRender& render,
                     IMakeFunctor& make_functor,
-                    IFindCost& find_cost,
+                    IMeasureCost& measure_cost,
                     rat_symbols symbols,
                     std::vector<uint32_t> hole_symbols,
                     size_t max_root_trials = k_rat_default_max_root_trials);
@@ -58,7 +58,7 @@ private:
     ISolveLinearSystem& solve_linear_system_;
     IRender& render_;
     IMakeFunctor& make_functor_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     rat_symbols symbols_;
     std::vector<uint32_t> hole_symbols_;
     size_t max_root_trials_;
@@ -66,16 +66,16 @@ private:
 
 #define RAT_HOLE_BINDER_TEMPLATE                                                                                     \
     template<typename IFindPolynomial, typename IFindQuotient, typename ISolveLinearSystem, typename IRender,       \
-             typename IMakeFunctor, typename IFindCost>
+             typename IMakeFunctor, typename IMeasureCost>
 #define RAT_HOLE_BINDER \
-    rat_hole_binder<IFindPolynomial, IFindQuotient, ISolveLinearSystem, IRender, IMakeFunctor, IFindCost>
+    rat_hole_binder<IFindPolynomial, IFindQuotient, ISolveLinearSystem, IRender, IMakeFunctor, IMeasureCost>
 
 RAT_HOLE_BINDER_TEMPLATE RAT_HOLE_BINDER::rat_hole_binder(IFindPolynomial& find_polynomial,
                                                           IFindQuotient& find_quotient,
                                                           ISolveLinearSystem& solve_linear_system,
                                                           IRender& render,
                                                           IMakeFunctor& make_functor,
-                                                          IFindCost& find_cost,
+                                                          IMeasureCost& measure_cost,
                                                           rat_symbols symbols,
                                                           std::vector<uint32_t> hole_symbols,
                                                           size_t max_root_trials)
@@ -84,7 +84,7 @@ RAT_HOLE_BINDER_TEMPLATE RAT_HOLE_BINDER::rat_hole_binder(IFindPolynomial& find_
     , solve_linear_system_(solve_linear_system)
     , render_(render)
     , make_functor_(make_functor)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols)
     , hole_symbols_(std::move(hole_symbols))
     , max_root_trials_(max_root_trials) {}
@@ -131,7 +131,7 @@ RAT_HOLE_BINDER_TEMPLATE void RAT_HOLE_BINDER::detect(const expr* e, std::vector
         if (solved.has_value())
             candidates.push_back(solved.value());
     }
-    const size_t cost = find_cost_.cost(e);
+    const size_t cost = measure_cost_.measure_cost(e);
     std::set<poly_polynomial> proposed;
     for (const values_t& values : candidates) {
         const std::optional<poly_polynomial> exact =
@@ -139,9 +139,9 @@ RAT_HOLE_BINDER_TEMPLATE void RAT_HOLE_BINDER::detect(const expr* e, std::vector
         if (!exact.has_value() || !proposed.insert(exact.value()).second)
             continue;
         const expr* result = render_.render(exact.value());
-        if (find_cost_.cost(result) >= cost)
+        if (measure_cost_.measure_cost(result) >= cost)
             continue;
-        out.push_back(ready(result));
+        out.push_back([result]() { return result; });
     }
 }
 

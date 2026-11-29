@@ -22,7 +22,7 @@ The desired form is a **guide, not the expected output.** MANR is not asked to p
 fixed, and many expressions mean the same thing. A result is acceptable when it is **sound** (it means the same as
 the input under some binding of the input's free variables: the same normal form for an expression, every sample
 reproduced for data) and **no larger** than the
-desired form by `expr_size`. A result equivalent to it, or smaller and still sound, is a success. The desired form
+desired form by `expr_cost_measurer`. A result equivalent to it, or smaller and still sound, is a success. The desired form
 tells the developer (usually Claude) what reduction is really possible, so the work is to make MANR find it: which
 detectors and rules are missing, and which domain they belong to.
 

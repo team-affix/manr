@@ -35,13 +35,13 @@ constexpr size_t k_logic_default_max_condition_triples = 200000;
 // (`IProposeFormulas`: primitives, parities, covers, compositions of any depth) over placeholder inputs, which are
 // then replaced by the atoms. The smallest readings that reproduce every label are proposed, at most
 // `max_proposals`.
-template<typename IProposeAtoms, typename IHoldsAt, typename IProposeFormulas, typename IFindCost,
+template<typename IProposeAtoms, typename IEvaluateConditionAt, typename IProposeFormulas, typename IMeasureCost,
          typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
 struct logic_condition_hypotheses {
     logic_condition_hypotheses(IProposeAtoms& propose_atoms,
-                               IHoldsAt& holds_at,
+                               IEvaluateConditionAt& evaluate_condition_at,
                                IProposeFormulas& propose_formulas,
-                               IFindCost& find_cost,
+                               IMeasureCost& measure_cost,
                                IFindLiteralValue& find_literal_value,
                                IMakeLiteral& make_literal,
                                IMakeFunctor& make_functor,
@@ -76,9 +76,9 @@ private:
     const expr* substitute(const expr* formula, const std::vector<const expr*>& chosen);
 
     IProposeAtoms& propose_atoms_;
-    IHoldsAt& holds_at_;
+    IEvaluateConditionAt& evaluate_condition_at_;
     IProposeFormulas& propose_formulas_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
@@ -93,17 +93,17 @@ private:
 };
 
 #define LOGIC_CONDITION_HYPOTHESES_TEMPLATE                                                                \
-    template<typename IProposeAtoms, typename IHoldsAt, typename IProposeFormulas, typename IFindCost, \
+    template<typename IProposeAtoms, typename IEvaluateConditionAt, typename IProposeFormulas, typename IMeasureCost, \
              typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
 #define LOGIC_CONDITION_HYPOTHESES                                                                       \
-    logic_condition_hypotheses<IProposeAtoms, IHoldsAt, IProposeFormulas, IFindCost, IFindLiteralValue, \
+    logic_condition_hypotheses<IProposeAtoms, IEvaluateConditionAt, IProposeFormulas, IMeasureCost, IFindLiteralValue, \
                                IMakeLiteral, IMakeFunctor>
 
 LOGIC_CONDITION_HYPOTHESES_TEMPLATE LOGIC_CONDITION_HYPOTHESES::logic_condition_hypotheses(
     IProposeAtoms& propose_atoms,
-    IHoldsAt& holds_at,
+    IEvaluateConditionAt& evaluate_condition_at,
     IProposeFormulas& propose_formulas,
-    IFindCost& find_cost,
+    IMeasureCost& measure_cost,
     IFindLiteralValue& find_literal_value,
     IMakeLiteral& make_literal,
     IMakeFunctor& make_functor,
@@ -114,9 +114,9 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE LOGIC_CONDITION_HYPOTHESES::logic_condition_
     size_t max_starts,
     size_t max_triples)
     : propose_atoms_(propose_atoms)
-    , holds_at_(holds_at)
+    , evaluate_condition_at_(evaluate_condition_at)
     , propose_formulas_(propose_formulas)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
@@ -159,7 +159,7 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_hyp
         std::vector<bool> truth;
         truth.reserve(points.size());
         for (const pw_data_point& point : points) {
-            const std::optional<bool> holds = holds_at_.holds_at(atom, point.input);
+            const std::optional<bool> holds = evaluate_condition_at_.evaluate_condition_at(atom, point.input);
             if (!holds.has_value())
                 break;
             truth.push_back(holds.value());
@@ -175,10 +175,10 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_hyp
         for (size_t point = 0; point < negated.size(); ++point)
             negated[point] = !truths[index][point];
         if (truths[index] == labels)
-            found.emplace_back(find_cost_.cost(atoms[index]), atoms[index]);
+            found.emplace_back(measure_cost_.measure_cost(atoms[index]), atoms[index]);
         if (negated == labels) {
             const expr* condition = make_functor_.make_functor(symbols_.negation, {atoms[index]});
-            found.emplace_back(find_cost_.cost(condition), condition);
+            found.emplace_back(measure_cost_.measure_cost(condition), condition);
         }
     }
     const bool single = !found.empty();
@@ -203,7 +203,7 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_hyp
                 if (!reproduces)
                     continue;
                 const expr* condition = render(kind, atoms[first], atoms[second]);
-                found.emplace_back(find_cost_.cost(condition), condition);
+                found.emplace_back(measure_cost_.measure_cost(condition), condition);
             }
         }
     if (!single)
@@ -345,7 +345,7 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE std::vector<std::vector<size_t>> LOGIC_CONDI
                 if (!separates)
                     continue;
                 const size_t cost =
-                    find_cost_.cost(atoms[first]) + find_cost_.cost(atoms[second]) + find_cost_.cost(atoms[third]);
+                    measure_cost_.measure_cost(atoms[first]) + measure_cost_.measure_cost(atoms[second]) + measure_cost_.measure_cost(atoms[third]);
                 triples.emplace_back(cost, std::vector<size_t>{first, second, third});
             }
     std::sort(triples.begin(), triples.end());
@@ -396,12 +396,12 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::fit_chosen(
         const expr* condition = substitute(formula, atoms_chosen);
         bool exact = true;
         for (size_t point = 0; point < points.size() && exact; ++point) {
-            const std::optional<bool> holds = holds_at_.holds_at(condition, points[point].input);
+            const std::optional<bool> holds = evaluate_condition_at_.evaluate_condition_at(condition, points[point].input);
             exact = holds.has_value() && holds.value() == labels[point];
         }
         if (!exact)
             continue;
-        found.emplace_back(find_cost_.cost(condition), condition);
+        found.emplace_back(measure_cost_.measure_cost(condition), condition);
     }
 }
 

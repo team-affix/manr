@@ -15,5 +15,5 @@ logic_fit_mcts_manifest::logic_fit_mcts_manifest(
     , rng_(seed)
     , uct_(visits_, visits_, values_, values_, rng_, exploration_constant, 0)
     , memo_(rule_set_.rules_)
-    , search_(memo_, kernel_.sizes_, uct_.chooser, uct_.delta, uct_.terminator, rule_set_.initial_,
+    , search_(memo_, kernel_.cost_measurer_, uct_.chooser, uct_.delta, uct_.terminator, rule_set_.initial_,
               probing_depth, max_simulations) {}

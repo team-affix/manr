@@ -73,7 +73,7 @@ POLY_COMPONENT_SPLITTER_TEMPLATE void POLY_COMPONENT_SPLITTER::detect(const expr
     const expr* regrouped = regroup(e, parts, constant);
     if (regrouped == nullptr)
         return;
-    out.push_back(ready(regrouped));
+    out.push_back([regrouped]() { return regrouped; });
 }
 
 POLY_COMPONENT_SPLITTER_TEMPLATE const expr* POLY_COMPONENT_SPLITTER::regroup(

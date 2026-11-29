@@ -193,7 +193,7 @@ outcome run_best_first(const fit_problem& p, const std::vector<poly_sample>& sam
         reached.input = input.str();
         return reached;
     }
-    poly_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.sizes_, m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
+    poly_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
     while (search.rewrites() < k_rewrites && search.next()) {}
     outcome reached = finish(m, search, points, start);
     reached.input = input.str();

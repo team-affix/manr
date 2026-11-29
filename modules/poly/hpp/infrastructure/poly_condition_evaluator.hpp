@@ -18,7 +18,7 @@ struct poly_condition_evaluator {
                              uint32_t less_symbol,
                              uint32_t equal_symbol,
                              uint32_t modulo_symbol);
-    std::optional<bool> holds_at(const expr* condition, const expr* input);
+    std::optional<bool> evaluate_condition_at(const expr* condition, const expr* input);
 private:
     std::optional<integer> find_value(const expr* e, const expr* input);
 
@@ -44,7 +44,7 @@ POLY_CONDITION_EVALUATOR_TEMPLATE POLY_CONDITION_EVALUATOR::poly_condition_evalu
     , equal_symbol_(equal_symbol)
     , modulo_symbol_(modulo_symbol) {}
 
-POLY_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> POLY_CONDITION_EVALUATOR::holds_at(
+POLY_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> POLY_CONDITION_EVALUATOR::evaluate_condition_at(
     const expr* condition, const expr* input) {
     const expr::functor* f = std::get_if<expr::functor>(&condition->content);
     const bool comparison = f != nullptr && f->args.size() == 2 && (f->id == less_symbol_ || f->id == equal_symbol_);

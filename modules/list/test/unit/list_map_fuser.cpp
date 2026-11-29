@@ -14,8 +14,8 @@ struct MockSubstituteIndex {
     MOCK_METHOD(const expr*, substitute, (const expr*, size_t, const expr*));
 };
 
-struct MockFindCost {
-    MOCK_METHOD(size_t, cost, (const expr*));
+struct MockMeasureCost {
+    MOCK_METHOD(size_t, measure_cost, (const expr*));
 };
 
 struct MockMakeFunctor {
@@ -27,9 +27,9 @@ struct ListMapFuserTest : ::testing::Test {
     list_symbols symbols{.nil = 1, .cons = 2, .append = 3, .reverse = 4, .map = 5, .filter = 6, .fold = 7,
                          .lambda = 8, .input = 9, .element = 9, .head = 9, .accumulator = 10};
     NiceMock<MockSubstituteIndex> substitute_index;
-    NiceMock<MockFindCost> find_cost;
+    NiceMock<MockMeasureCost> measure_cost;
     NiceMock<MockMakeFunctor> make_functor;
-    list_map_fuser<MockSubstituteIndex, MockFindCost, MockMakeFunctor> fuser{substitute_index, find_cost, make_functor,
+    list_map_fuser<MockSubstituteIndex, MockMeasureCost, MockMakeFunctor> fuser{substitute_index, measure_cost, make_functor,
                                                                             symbols};
     const expr* xs = pool.make_functor(9, {});
     const expr* f = pool.make_functor(20, {});
@@ -51,16 +51,16 @@ struct ListMapFuserTest : ::testing::Test {
 }
 
 TEST_F(ListMapFuserTest, AMapOverAMapBecomesOneMapOfTheSubstitutedBodyWhenSmaller) {
-    ON_CALL(find_cost, cost(fused)).WillByDefault(Return(4));
-    ON_CALL(find_cost, cost(e)).WillByDefault(Return(7));
+    ON_CALL(measure_cost, measure_cost(fused)).WillByDefault(Return(4));
+    ON_CALL(measure_cost, measure_cost(e)).WillByDefault(Return(7));
     fuser.detect(e, out);
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0](), fused);
 }
 
 TEST_F(ListMapFuserTest, AFusedMapNoSmallerIsNotProposed) {
-    ON_CALL(find_cost, cost(fused)).WillByDefault(Return(7));
-    ON_CALL(find_cost, cost(e)).WillByDefault(Return(7));
+    ON_CALL(measure_cost, measure_cost(fused)).WillByDefault(Return(7));
+    ON_CALL(measure_cost, measure_cost(e)).WillByDefault(Return(7));
     fuser.detect(e, out);
     EXPECT_TRUE(out.empty());
 }

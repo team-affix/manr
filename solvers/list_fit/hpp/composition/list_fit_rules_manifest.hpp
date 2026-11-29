@@ -34,8 +34,8 @@
 #include "infrastructure/abs_indices.hpp"
 #include "infrastructure/abs_reducer.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
-#include "infrastructure/hole_scope_proposer.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
+#include "infrastructure/hole_scope_detector.hpp"
 #include "infrastructure/list_affine_fold_solver.hpp"
 #include "infrastructure/list_evaluator.hpp"
 #include "infrastructure/list_factor_fold_solver.hpp"
@@ -46,10 +46,10 @@
 #include "infrastructure/num_condition_atoms.hpp"
 #include "infrastructure/num_evaluator.hpp"
 #include "infrastructure/num_prime_table.hpp"
-#include "infrastructure/proposer_union.hpp"
+#include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "infrastructure/symbol_table.hpp"
 #include "rules/abs_helper_abstractor.hpp"
 #include "rules/list_filter_fuser.hpp"
@@ -151,8 +151,8 @@ struct list_fit_rules_manifest {
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
-    struct constants_t : pw_constant_hypotheses<expr_size> {
-        using pw_constant_hypotheses<expr_size>::pw_constant_hypotheses;
+    struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
+        using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
     struct primes_t : num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool> {
         using num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool>::num_prime_hypotheses;
@@ -161,15 +161,15 @@ struct list_fit_rules_manifest {
         using num_condition_atoms<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::num_condition_atoms;
     };
     using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
-    using combinations_base_t = logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_size,
+    using combinations_base_t = logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_cost_measurer,
                                                            kernel_t::literals_t, kernel_t::literals_t, expr_pool>;
     struct combinations_t : combinations_base_t {
         using combinations_base_t::combinations_base_t;
     };
-    struct conditions_union_t : pw_hypotheses_union<primes_t, combinations_t> {
-        using pw_hypotheses_union<primes_t, combinations_t>::pw_hypotheses_union;
+    struct conditions_union_t : pw_combined_proposer<primes_t, combinations_t> {
+        using pw_combined_proposer<primes_t, combinations_t>::pw_combined_proposer;
     };
-    using guarded_base_t = pw_guarded_hypotheses<conditions_union_t, atoms_t, fit_t::hypotheses_t, fit_t::interpolations_t, element_values_t, expr_size,
+    using guarded_base_t = pw_guarded_hypotheses<conditions_union_t, atoms_t, fit_t::hypotheses_t, fit_t::interpolations_t, element_values_t, expr_cost_measurer,
                                                  kernel_t::literals_t, expr_pool>;
     struct guarded_t : guarded_base_t {
         using guarded_base_t::guarded_base_t;
@@ -248,7 +248,7 @@ struct list_fit_rules_manifest {
     struct reversals_t : list_reverse_hypotheses<values_t, expr_pool> {
         using list_reverse_hypotheses<values_t, expr_pool>::list_reverse_hypotheses;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         constants_t,
         integer_maps_t,
         integer_folds_t,
@@ -275,8 +275,8 @@ struct list_fit_rules_manifest {
                                     kernel_t::literals_t>::pw_fit_rules_manifest;
     };
     // the laws of list programs: fusion of maps and of filters, the identity map, reverses cancelling
-    struct map_fuser_t : list_map_fuser<reducer_t, expr_size, expr_pool> {
-        using list_map_fuser<reducer_t, expr_size, expr_pool>::list_map_fuser;
+    struct map_fuser_t : list_map_fuser<reducer_t, expr_cost_measurer, expr_pool> {
+        using list_map_fuser<reducer_t, expr_cost_measurer, expr_pool>::list_map_fuser;
     };
     struct filter_fuser_t : list_filter_fuser<expr_pool> {
         using list_filter_fuser<expr_pool>::list_filter_fuser;
@@ -285,31 +285,31 @@ struct list_fit_rules_manifest {
         using list_reverse_canceller<expr_pool>::list_reverse_canceller;
     };
     // the polynomial hole binder, at every subterm holding every occurrence of its holes (a map's body)
-    struct holes_t : hole_scope_proposer<poly_rules_manifest::holes_t, expr_pool> {
-        using hole_scope_proposer<poly_rules_manifest::holes_t, expr_pool>::hole_scope_proposer;
+    struct holes_t : hole_scope_detector<poly_rules_manifest::holes_t, expr_pool> {
+        using hole_scope_detector<poly_rules_manifest::holes_t, expr_pool>::hole_scope_detector;
     };
     struct fold_laws_t : list_fold_law_rewriter<expr_pool> {
         using list_fold_law_rewriter<expr_pool>::list_fold_law_rewriter;
     };
-    struct fold_map_fuser_t : list_fold_map_fuser<reducer_t, reducer_t, expr_size, expr_pool> {
-        using list_fold_map_fuser<reducer_t, reducer_t, expr_size, expr_pool>::list_fold_map_fuser;
+    struct fold_map_fuser_t : list_fold_map_fuser<reducer_t, reducer_t, expr_cost_measurer, expr_pool> {
+        using list_fold_map_fuser<reducer_t, reducer_t, expr_cost_measurer, expr_pool>::list_fold_map_fuser;
     };
     // holes where a list goes bound to nil, at every subterm holding all of their occurrences
     struct nil_binder_t : list_nil_binder<expr_pool> {
         using list_nil_binder<expr_pool>::list_nil_binder;
     };
-    struct nil_scopes_t : hole_scope_proposer<nil_binder_t, expr_pool> {
-        using hole_scope_proposer<nil_binder_t, expr_pool>::hole_scope_proposer;
+    struct nil_scopes_t : hole_scope_detector<nil_binder_t, expr_pool> {
+        using hole_scope_detector<nil_binder_t, expr_pool>::hole_scope_detector;
     };
     // a fragment that recurs around different arguments, named once as a helper (`let` and `app`)
     using helpers_base_t = abs_helper_abstractor<reducer_t, indices_t, indices_t, binders_t, expr_pool, expr_pool,
-                                                 expr_size>;
+                                                 expr_cost_measurer>;
     struct helpers_t : helpers_base_t {
         using helpers_base_t::helpers_base_t;
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         piecewise_t::binder_t,
         piecewise_t::absorber_t,
         poly_rules_manifest::local_rules_t,
@@ -323,17 +323,17 @@ struct list_fit_rules_manifest {
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    using root_rules_base_t = proposer_union<
+    using root_rules_base_t = combined_detector<
         holes_t,
         nil_scopes_t>;
     struct root_rules_t : root_rules_base_t {
         using root_rules_base_t::root_rules_base_t;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     list_fit_rules_manifest(kernel_t& kernel,

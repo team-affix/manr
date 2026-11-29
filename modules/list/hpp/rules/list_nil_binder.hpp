@@ -10,7 +10,7 @@
 #include "value_objects/list_symbols.hpp"
 #include "value_objects/rewrite.hpp"
 
-// Root rule (it binds holes: apply it through `hole_scope_proposer`): binds a hole that stands where a list goes (an
+// Root rule (it binds holes: apply it through `hole_scope_detector`): binds a hole that stands where a list goes (an
 // argument of `append`, the tail of a `cons`, the base of a fold that rebuilds a list) to the empty list `nil`, the
 // list that leaves the rest unchanged, so the laws of lists can then fire: `fold(lam(lam(cons(#0, #1))), ?0, xs)`
 // with `?0 = nil` is `xs` (#73), and a snoc step `append(#1, cons(#0, ?0))` with `?0 = nil` folds to `reverse` (#72).

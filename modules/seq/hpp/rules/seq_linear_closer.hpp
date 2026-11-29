@@ -27,7 +27,7 @@ constexpr size_t k_seq_default_max_root_trials = 10000;
 // no value at a negative index, as the recurrence has none) and is smaller than the recurrence. An affine step of
 // order one is left to `seq_power_closer`.
 template<typename IFindBody, typename IFindPolynomial, typename IFindLiteralValue, typename IMakeLiteral,
-         typename IMakeFunctor, typename ISolveLinearSystem, typename IFindCost>
+         typename IMakeFunctor, typename ISolveLinearSystem, typename IMeasureCost>
 struct seq_linear_closer {
     seq_linear_closer(IFindBody& find_body,
                       IFindPolynomial& find_polynomial,
@@ -35,7 +35,7 @@ struct seq_linear_closer {
                       IMakeLiteral& make_literal,
                       IMakeFunctor& make_functor,
                       ISolveLinearSystem& solve_linear_system,
-                      IFindCost& find_cost,
+                      IMeasureCost& measure_cost,
                       seq_symbols symbols,
                       poly_symbols arithmetic_symbols,
                       size_t max_root_trials = k_seq_default_max_root_trials);
@@ -54,7 +54,7 @@ private:
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
     ISolveLinearSystem& solve_linear_system_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     seq_symbols symbols_;
     poly_symbols arithmetic_symbols_;
     size_t max_root_trials_;
@@ -62,10 +62,10 @@ private:
 
 #define SEQ_LINEAR_CLOSER_TEMPLATE                                                                              \
     template<typename IFindBody, typename IFindPolynomial, typename IFindLiteralValue, typename IMakeLiteral,  \
-             typename IMakeFunctor, typename ISolveLinearSystem, typename IFindCost>
+             typename IMakeFunctor, typename ISolveLinearSystem, typename IMeasureCost>
 #define SEQ_LINEAR_CLOSER                                                                                      \
     seq_linear_closer<IFindBody, IFindPolynomial, IFindLiteralValue, IMakeLiteral, IMakeFunctor,               \
-                      ISolveLinearSystem, IFindCost>
+                      ISolveLinearSystem, IMeasureCost>
 
 SEQ_LINEAR_CLOSER_TEMPLATE SEQ_LINEAR_CLOSER::seq_linear_closer(IFindBody& find_body,
                                                                 IFindPolynomial& find_polynomial,
@@ -73,7 +73,7 @@ SEQ_LINEAR_CLOSER_TEMPLATE SEQ_LINEAR_CLOSER::seq_linear_closer(IFindBody& find_
                                                                 IMakeLiteral& make_literal,
                                                                 IMakeFunctor& make_functor,
                                                                 ISolveLinearSystem& solve_linear_system,
-                                                                IFindCost& find_cost,
+                                                                IMeasureCost& measure_cost,
                                                                 seq_symbols symbols,
                                                                 poly_symbols arithmetic_symbols,
                                                                 size_t max_root_trials)
@@ -83,7 +83,7 @@ SEQ_LINEAR_CLOSER_TEMPLATE SEQ_LINEAR_CLOSER::seq_linear_closer(IFindBody& find_
     , make_literal_(make_literal)
     , make_functor_(make_functor)
     , solve_linear_system_(solve_linear_system)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols)
     , arithmetic_symbols_(arithmetic_symbols)
     , max_root_trials_(max_root_trials) {}
@@ -189,7 +189,7 @@ SEQ_LINEAR_CLOSER_TEMPLATE void SEQ_LINEAR_CLOSER::detect(const expr* e, std::ve
     if (!powered)
         return;
     const expr* closed = build(roots.value(), repeats, amplitudes, polynomial, f->args.back());
-    if (find_cost_.cost(closed) >= find_cost_.cost(e))
+    if (measure_cost_.measure_cost(closed) >= measure_cost_.measure_cost(e))
         return;
     out.push_back([closed]() { return closed; });
 }

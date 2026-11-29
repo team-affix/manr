@@ -16,7 +16,7 @@ struct MockEvaluateInnerAt {
     MOCK_METHOD(std::optional<const expr*>, evaluate_at, (const expr*, const expr*));
 };
 struct MockHoldsInnerAt {
-    MOCK_METHOD(std::optional<bool>, holds_at, (const expr*, const expr*));
+    MOCK_METHOD(std::optional<bool>, evaluate_condition_at, (const expr*, const expr*));
 };
 struct MockFindLiteralValue {
     MOCK_METHOD(std::optional<integer>, find_value, (const expr*));
@@ -88,15 +88,15 @@ TEST_F(NumEvaluatorTest, PrimitivesNest) {
 
 TEST_F(NumEvaluatorTest, PrimalityHoldsAsACondition) {
     EXPECT_CALL(find_primality, find_primality(integer(4))).WillOnce(Return(false));
-    EXPECT_EQ(evaluator.holds_at(pool.make_functor(k_is_prime, {variable}), input), std::optional<bool>(false));
+    EXPECT_EQ(evaluator.evaluate_condition_at(pool.make_functor(k_is_prime, {variable}), input), std::optional<bool>(false));
 }
 
 TEST_F(NumEvaluatorTest, EverythingElseGoesToTheInnerDomain) {
     const expr* other = pool.make_functor(9, {variable});
     EXPECT_CALL(evaluate_inner_at, evaluate_at(other, input)).WillOnce(Return(literal(7)));
-    EXPECT_CALL(holds_inner_at, holds_at(other, input)).WillOnce(Return(true));
+    EXPECT_CALL(holds_inner_at, evaluate_condition_at(other, input)).WillOnce(Return(true));
     EXPECT_EQ(evaluator.evaluate_at(other, input), std::optional<const expr*>(literal(7)));
-    EXPECT_EQ(evaluator.holds_at(other, input), std::optional<bool>(true));
+    EXPECT_EQ(evaluator.evaluate_condition_at(other, input), std::optional<bool>(true));
 }
 
 TEST_F(NumEvaluatorTest, NoPrimePastTheTableHasNoValue) {

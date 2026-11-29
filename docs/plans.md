@@ -47,7 +47,7 @@ returning a tuple. Not needed first.
 
 ### Why it fits MANR's objective as is
 
-`expr_size` counts tree size: a fragment occurring k times is paid k times. Naming it once and calling it is
+`expr_cost_measurer` counts tree size: a fragment occurring k times is paid k times. Naming it once and calling it is
 therefore a real cost reduction under the existing objective. No new measure is needed. For a fragment of size B
 (its own nodes, not its inputs' arguments), occurring k times, with p inputs:
 
@@ -207,7 +207,7 @@ carries into its elements, and the matcher matches a value holding holes against
   truth-table refit (#19); lists, sequences and conditions have none. Polynomial holes are read in one hole
   (including middle terms by the completing shift, #32) and jointly when linear (#33), not in one term together.
 - **One hole, one binding.** A rewrite that binds `?n` substitutes it everywhere in the whole expression, so it acts
-  at the root even when it was found in a subterm (a binding rewrite, beside `subterm_proposer`'s local ones).
+  at the root even when it was found in a subterm (a binding rewrite, beside `subterm_detector`'s local ones).
 - **A text form for `?n`** in the parsers, so reduce requests with holes can be written as text.
 
 ## Search
@@ -215,7 +215,7 @@ carries into its elements, and the matcher matches a value holding holes against
 - **Root advancement.** Commit to the best first move and re-root, so a long horizon can be covered by many shorter
   probes (`search.md`).
 - **Rollout policies smarter than uniform**, for example ones that prefer detector proposals over local rewrites.
-- **Per-rule counters in `proposer_union`:** calls, detection time, proposals, and proposals on the best derivation.
+- **Per-rule counters in `combined_detector`:** calls, detection time, proposals, and proposals on the best derivation.
   A rule that never appears on a best derivation in the corpus is costing the search and contributing nothing.
 - **Stopping at a form nothing can improve.** Best-first spends its whole budget after finding the long product's
   fold on its first expansion (`list.md`, gaps).

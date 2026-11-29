@@ -35,7 +35,7 @@ template<typename IFindSamples,
          typename IInterpolate,
          typename IEvaluatePolynomial,
          typename IRender,
-         typename IGetCost,
+         typename IMeasureCost,
          typename IMakeLiteral,
          typename IMakeFunctor>
 struct poly_split_hypotheses {
@@ -43,7 +43,7 @@ struct poly_split_hypotheses {
                           IInterpolate& interpolate,
                           IEvaluatePolynomial& evaluate_polynomial,
                           IRender& render,
-                          IGetCost& get_cost,
+                          IMeasureCost& measure_cost,
                           IMakeLiteral& make_literal,
                           IMakeFunctor& make_functor,
                           std::vector<uint32_t> variables,
@@ -74,7 +74,7 @@ private:
     IInterpolate& interpolate_;
     IEvaluatePolynomial& evaluate_polynomial_;
     IRender& render_;
-    IGetCost& get_cost_;
+    IMeasureCost& measure_cost_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
     std::vector<uint32_t> variables_;
@@ -86,9 +86,9 @@ private:
 
 #define POLY_SPLIT_HYPOTHESES_TEMPLATE                                                                         \
     template<typename IFindSamples, typename IInterpolate, typename IEvaluatePolynomial, typename IRender, \
-             typename IGetCost, typename IMakeLiteral, typename IMakeFunctor>
+             typename IMeasureCost, typename IMakeLiteral, typename IMakeFunctor>
 #define POLY_SPLIT_HYPOTHESES \
-    poly_split_hypotheses<IFindSamples, IInterpolate, IEvaluatePolynomial, IRender, IGetCost, IMakeLiteral, \
+    poly_split_hypotheses<IFindSamples, IInterpolate, IEvaluatePolynomial, IRender, IMeasureCost, IMakeLiteral, \
                           IMakeFunctor>
 
 POLY_SPLIT_HYPOTHESES_TEMPLATE POLY_SPLIT_HYPOTHESES::poly_split_hypotheses(
@@ -96,7 +96,7 @@ POLY_SPLIT_HYPOTHESES_TEMPLATE POLY_SPLIT_HYPOTHESES::poly_split_hypotheses(
     IInterpolate& interpolate,
     IEvaluatePolynomial& evaluate_polynomial,
     IRender& render,
-    IGetCost& get_cost,
+    IMeasureCost& measure_cost,
     IMakeLiteral& make_literal,
     IMakeFunctor& make_functor,
     std::vector<uint32_t> variables,
@@ -108,7 +108,7 @@ POLY_SPLIT_HYPOTHESES_TEMPLATE POLY_SPLIT_HYPOTHESES::poly_split_hypotheses(
     , interpolate_(interpolate)
     , evaluate_polynomial_(evaluate_polynomial)
     , render_(render)
-    , get_cost_(get_cost)
+    , measure_cost_(measure_cost)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
     , variables_(std::move(variables))
@@ -166,7 +166,7 @@ POLY_SPLIT_HYPOTHESES_TEMPLATE std::vector<typename POLY_SPLIT_HYPOTHESES::piece
                 const run reached = find_run(ordered, position, first, interpolant.value().polynomial);
                 if (reached.reproduced <= interpolant.value().unknowns)
                     continue;
-                const size_t size = get_cost_.cost(render_.render(interpolant.value().polynomial));
+                const size_t size = measure_cost_.measure_cost(render_.render(interpolant.value().polynomial));
                 const int64_t saving = static_cast<int64_t>(reached.reproduced) * branch_size - static_cast<int64_t>(size);
                 if (best.has_value() && saving <= best_saving)
                     continue;

@@ -17,15 +17,15 @@ struct MockDetect {
     MOCK_METHOD(void, detect, (const expr*, (std::vector<rewrite>&)));
 };
 
-struct MockGetCost {
-    MOCK_METHOD(size_t, cost, (const expr*));
+struct MockMeasureCost {
+    MOCK_METHOD(size_t, measure_cost, (const expr*));
 };
 
 struct MockChoose {
     MOCK_METHOD(size_t, choose, ((const std::vector<size_t>&), (const std::vector<size_t>&)));
 };
 
-struct MockSetReward {
+struct MockSetValue {
     MOCK_METHOD(void, set_value, (double));
 };
 
@@ -43,15 +43,15 @@ struct MctsSearchTest : ::testing::Test {
     const expr* small = pool.make_functor(1, {});
     const expr* large = pool.make_functor(2, {});
     NiceMock<MockDetect> detect;
-    NiceMock<MockGetCost> get_cost;
+    NiceMock<MockMeasureCost> measure_cost;
     NiceMock<MockChoose> choose;
-    NiceMock<MockSetReward> set_reward;
+    NiceMock<MockSetValue> set_value;
     NiceMock<MockTerminate> terminate;
 
     void SetUp() override {
-        ON_CALL(get_cost, cost(start)).WillByDefault(Return(10));
-        ON_CALL(get_cost, cost(small)).WillByDefault(Return(4));
-        ON_CALL(get_cost, cost(large)).WillByDefault(Return(8));
+        ON_CALL(measure_cost, measure_cost(start)).WillByDefault(Return(10));
+        ON_CALL(measure_cost, measure_cost(small)).WillByDefault(Return(4));
+        ON_CALL(measure_cost, measure_cost(large)).WillByDefault(Return(8));
     }
 
     void detect_from(const expr* from, std::vector<rewrite> rewrites) {
@@ -60,21 +60,21 @@ struct MctsSearchTest : ::testing::Test {
         });
     }
 
-    mcts_search<MockDetect, MockGetCost, MockChoose, MockSetReward, MockTerminate> make_search(
+    mcts_search<MockDetect, MockMeasureCost, MockChoose, MockSetValue, MockTerminate> make_search(
         size_t probing_depth, size_t max_simulations) {
-        return {detect, get_cost, choose, set_reward, terminate, start, probing_depth, max_simulations};
+        return {detect, measure_cost, choose, set_value, terminate, start, probing_depth, max_simulations};
     }
 };
 
 }
 
 TEST_F(MctsSearchTest, ASimulationIsRewardedByTheSmallestCostItReachedNotTheOneItEndedOn) {
-    detect_from(start, {ready(small)});
-    detect_from(small, {ready(large)});
+    detect_from(start, {[result = small]() { return result; }});
+    detect_from(small, {[result = large]() { return result; }});
     ON_CALL(choose, choose(_, _)).WillByDefault(Return(0));
     auto search = make_search(100, 1);
     InSequence order;
-    EXPECT_CALL(set_reward, set_value(DoubleEq(0.6)));
+    EXPECT_CALL(set_value, set_value(DoubleEq(0.6)));
     EXPECT_CALL(terminate, terminate());
     ASSERT_TRUE(search.next());
     EXPECT_EQ(search.best(), small);
@@ -94,7 +94,7 @@ TEST_F(MctsSearchTest, OnlyTheChosenRewriteIsPerformed) {
 }
 
 TEST_F(MctsSearchTest, ARewriteThatFailsBreaksTheContract) {
-    detect_from(start, {ready(nullptr)});
+    detect_from(start, {[result = nullptr]() { return result; }});
     ON_CALL(choose, choose(_, _)).WillByDefault(Return(0));
     auto search = make_search(3, 1);
     EXPECT_THROW(search.next(), std::logic_error);

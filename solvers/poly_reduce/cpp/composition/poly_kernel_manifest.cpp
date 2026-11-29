@@ -4,7 +4,7 @@ poly_kernel_manifest::poly_kernel_manifest(const poly_limits& limits)
     : limits_(limits)
     , symbols_()
     , exprs_()
-    , sizes_()
+    , cost_measurer_()
     , poly_symbols_{
           .add = symbols_.intern_symbol("add"),
           .sub = symbols_.intern_symbol("sub"),

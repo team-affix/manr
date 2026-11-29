@@ -15,14 +15,14 @@
 // the factor was 0, its continuous extension, as computer algebra does; where d was 0 the quotient had none. Fires
 // only when the result is smaller. Nothing for a divisor that is 0 or a quotient that is not of polynomials.
 template<typename IFindPolynomial, typename IFindQuotient, typename IFindGcd, typename IRender, typename IMakeFunctor,
-         typename IFindCost>
+         typename IMeasureCost>
 struct rat_quotient_canceller {
     rat_quotient_canceller(IFindPolynomial& find_polynomial,
                            IFindQuotient& find_quotient,
                            IFindGcd& find_gcd,
                            IRender& render,
                            IMakeFunctor& make_functor,
-                           IFindCost& find_cost,
+                           IMeasureCost& measure_cost,
                            rat_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
@@ -31,29 +31,29 @@ private:
     IFindGcd& find_gcd_;
     IRender& render_;
     IMakeFunctor& make_functor_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     rat_symbols symbols_;
 };
 
 #define RAT_QUOTIENT_CANCELLER_TEMPLATE                                                                         \
     template<typename IFindPolynomial, typename IFindQuotient, typename IFindGcd, typename IRender,            \
-             typename IMakeFunctor, typename IFindCost>
+             typename IMakeFunctor, typename IMeasureCost>
 #define RAT_QUOTIENT_CANCELLER                                                                                 \
-    rat_quotient_canceller<IFindPolynomial, IFindQuotient, IFindGcd, IRender, IMakeFunctor, IFindCost>
+    rat_quotient_canceller<IFindPolynomial, IFindQuotient, IFindGcd, IRender, IMakeFunctor, IMeasureCost>
 
 RAT_QUOTIENT_CANCELLER_TEMPLATE RAT_QUOTIENT_CANCELLER::rat_quotient_canceller(IFindPolynomial& find_polynomial,
                                                                                IFindQuotient& find_quotient,
                                                                                IFindGcd& find_gcd,
                                                                                IRender& render,
                                                                                IMakeFunctor& make_functor,
-                                                                               IFindCost& find_cost,
+                                                                               IMeasureCost& measure_cost,
                                                                                rat_symbols symbols)
     : find_polynomial_(find_polynomial)
     , find_quotient_(find_quotient)
     , find_gcd_(find_gcd)
     , render_(render)
     , make_functor_(make_functor)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols) {}
 
 RAT_QUOTIENT_CANCELLER_TEMPLATE void RAT_QUOTIENT_CANCELLER::detect(const expr* e, std::vector<rewrite>& out) {
@@ -80,7 +80,7 @@ RAT_QUOTIENT_CANCELLER_TEMPLATE void RAT_QUOTIENT_CANCELLER::detect(const expr* 
             cancelled = make_functor_.make_functor(symbols_.quotient,
                                                    {render_.render(top.value()), render_.render(bottom.value())});
     }
-    if (cancelled == nullptr || find_cost_.cost(cancelled) >= find_cost_.cost(e))
+    if (cancelled == nullptr || measure_cost_.measure_cost(cancelled) >= measure_cost_.measure_cost(e))
         return;
     out.push_back([cancelled]() { return cancelled; });
 }

@@ -61,7 +61,7 @@ void detect(const expr* e, std::vector<rewrite>& out);
 nothing means the rule does not apply. A rule is either *local* (it reads only the node it is handed, and the solver
 lifts it to every position) or a *root* rule (it reads the whole expression, for example because a binding of a hole
 must substitute everywhere). The rule itself does not say which: the solver puts it in its local or its root list.
-A root rule may also go through `hole_scope_proposer`, which applies it at every subterm holding every occurrence of
+A root rule may also go through `hole_scope_detector`, which applies it at every subterm holding every occurrence of
 its holes (a binding there changes nothing outside it).
 
 Every rule follows `docs/rule-design.md`: certain detection, cheap refutation first, filters that only reject, limits
@@ -132,7 +132,7 @@ struct seq_fit_rules_manifest {
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
     struct recurrences_t : seq_recurrence_hypotheses<...> { using ...; };
     struct primes_t : num_prime_hypotheses<...> { using ...; };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         fit_t::hypotheses_t,
         recurrences_t,
         primes_t>;
@@ -144,17 +144,17 @@ struct seq_fit_rules_manifest {
     struct open_lists_t : seq_open_list_reader<...> { using ...; };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         piecewise_t::binder_t,
         piecewise_t::absorber_t,
         closer_t,
         poly_rules_manifest::local_rules_t>;
     struct local_rules_t : local_rules_base_t { ... };
-    using root_rules_base_t = proposer_union<
+    using root_rules_base_t = combined_detector<
         open_lists_t>;
     struct root_rules_t : root_rules_base_t { ... };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> { ... };   // the local rules at every position
-    struct rules_t : proposer_union<subterms_t, root_rules_t> { ... };      // what a search injects
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> { ... };   // the local rules at every position
+    struct rules_t : combined_detector<subterms_t, root_rules_t> { ... };      // what a search injects
 
     seq_fit_rules_manifest(kernel_t& kernel, ...);
 
@@ -175,7 +175,7 @@ struct seq_fit_rules_manifest {
 
 The four lists are the only places that decide what a solver does: `hypotheses_t`, `local_rules_t`, `root_rules_t`
 (and, in `poly_reduce`, the polynomial rules every other solver borrows). A solver with no root rules keeps the
-empty `proposer_union<>`, so every rule set has the same shape.
+empty `combined_detector<>`, so every rule set has the same shape.
 
 ## Adding things
 

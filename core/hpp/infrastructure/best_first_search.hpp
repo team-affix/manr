@@ -22,9 +22,9 @@
 //
 // Detection happens only for expanded expressions; performing is the certain, cheap remainder. Ordering by the
 // source's cost instead (performing one rewrite per step) lets a cheap result's descendants starve its siblings.
-template<typename IDetect, typename IGetCost>
+template<typename IDetect, typename IMeasureCost>
 struct best_first_search {
-    best_first_search(IDetect& detect, IGetCost& get_cost, const expr* initial, size_t frontier_capacity);
+    best_first_search(IDetect& detect, IMeasureCost& measure_cost, const expr* initial, size_t frontier_capacity);
     bool next();
     const expr* best() const;
     size_t best_cost() const;
@@ -32,7 +32,7 @@ struct best_first_search {
     std::vector<const expr*> derivation(const expr* reached) const;
 private:
     IDetect& detect_;
-    IGetCost& get_cost_;
+    IMeasureCost& measure_cost_;
     size_t frontier_capacity_;
     std::map<frontier_entry, const expr*> frontier_;
     std::unordered_map<const expr*, const expr*> parents_;
@@ -43,19 +43,19 @@ private:
     size_t rewrites_;
 };
 
-#define BEST_FIRST_SEARCH_TEMPLATE template<typename IDetect, typename IGetCost>
-#define BEST_FIRST_SEARCH          best_first_search<IDetect, IGetCost>
+#define BEST_FIRST_SEARCH_TEMPLATE template<typename IDetect, typename IMeasureCost>
+#define BEST_FIRST_SEARCH          best_first_search<IDetect, IMeasureCost>
 
 BEST_FIRST_SEARCH_TEMPLATE BEST_FIRST_SEARCH::best_first_search(
-    IDetect& detect, IGetCost& get_cost, const expr* initial, size_t frontier_capacity)
+    IDetect& detect, IMeasureCost& measure_cost, const expr* initial, size_t frontier_capacity)
     : detect_(detect)
-    , get_cost_(get_cost)
+    , measure_cost_(measure_cost)
     , frontier_capacity_(frontier_capacity)
-    , frontier_{{frontier_entry{.cost = get_cost.cost(initial), .order = 0}, initial}}
+    , frontier_{{frontier_entry{.cost = measure_cost.measure_cost(initial), .order = 0}, initial}}
     , parents_{{initial, nullptr}}
     , detected_()
     , best_(initial)
-    , best_cost_(get_cost.cost(initial))
+    , best_cost_(measure_cost.measure_cost(initial))
     , enqueued_(1)
     , rewrites_(0) {}
 
@@ -73,7 +73,7 @@ BEST_FIRST_SEARCH_TEMPLATE bool BEST_FIRST_SEARCH::next() {
         if (parents_.contains(result))
             continue;
         parents_.emplace(result, expanded);
-        const size_t cost = get_cost_.cost(result);
+        const size_t cost = measure_cost_.measure_cost(result);
         if (cost < best_cost_) {
             best_ = result;
             best_cost_ = cost;

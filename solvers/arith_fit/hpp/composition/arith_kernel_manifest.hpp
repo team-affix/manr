@@ -4,7 +4,7 @@
 #include "infrastructure/arith_literals.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/expr_printer.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/symbol_table.hpp"
 #include "value_objects/arith_symbols.hpp"
 
@@ -22,7 +22,7 @@ struct arith_kernel_manifest {
 
     symbol_table symbols_;
     expr_pool exprs_;
-    expr_size sizes_;
+    expr_cost_measurer cost_measurer_;
     arith_symbols arith_symbols_;
     literals_t literals_;
     printer_t printer_;

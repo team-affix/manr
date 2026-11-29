@@ -1,5 +1,5 @@
-#ifndef DETECTION_MEMO_HPP
-#define DETECTION_MEMO_HPP
+#ifndef MEMOIZING_DETECTOR_HPP
+#define MEMOIZING_DETECTOR_HPP
 
 #include <cstddef>
 #include <unordered_map>
@@ -16,8 +16,8 @@
 // Memory grows with the distinct expressions detected; nothing is evicted. The map is only looked up, never iterated,
 // so the order of the rewrites is the detection's and the search stays deterministic.
 template<typename IDetect>
-struct detection_memo {
-    detection_memo(IDetect& detect);
+struct memoizing_detector {
+    memoizing_detector(IDetect& detect);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     struct entry {
@@ -30,14 +30,14 @@ private:
     map_t entries_;
 };
 
-#define DETECTION_MEMO_TEMPLATE template<typename IDetect>
-#define DETECTION_MEMO detection_memo<IDetect>
+#define MEMOIZING_DETECTOR_TEMPLATE template<typename IDetect>
+#define MEMOIZING_DETECTOR memoizing_detector<IDetect>
 
-DETECTION_MEMO_TEMPLATE DETECTION_MEMO::detection_memo(IDetect& detect)
+MEMOIZING_DETECTOR_TEMPLATE MEMOIZING_DETECTOR::memoizing_detector(IDetect& detect)
     : detect_(detect)
     , entries_() {}
 
-DETECTION_MEMO_TEMPLATE void DETECTION_MEMO::detect(const expr* e, std::vector<rewrite>& out) {
+MEMOIZING_DETECTOR_TEMPLATE void MEMOIZING_DETECTOR::detect(const expr* e, std::vector<rewrite>& out) {
     const auto [position, inserted] = entries_.try_emplace(e);
     entry& found = position->second;
     if (inserted) {
@@ -54,7 +54,7 @@ DETECTION_MEMO_TEMPLATE void DETECTION_MEMO::detect(const expr* e, std::vector<r
         });
 }
 
-#undef DETECTION_MEMO
-#undef DETECTION_MEMO_TEMPLATE
+#undef MEMOIZING_DETECTOR
+#undef MEMOIZING_DETECTOR_TEMPLATE
 
 #endif

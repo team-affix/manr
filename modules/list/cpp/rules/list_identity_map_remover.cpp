@@ -14,5 +14,5 @@ void list_identity_map_remover::detect(const expr* e, std::vector<rewrite>& out)
     const bool identity = body != nullptr && body->id == symbols_.element && body->args.empty();
     if (!identity)
         return;
-    out.push_back(ready(f->args[1]));
+    out.push_back([result = f->args[1]]() { return result; });
 }

@@ -4,7 +4,7 @@
 #include <cstddef>
 #include "infrastructure/arith_literals.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/poly_arithmetic.hpp"
 #include "infrastructure/poly_divisibility_filter.hpp"
 #include "infrastructure/poly_expander.hpp"
@@ -53,7 +53,7 @@ struct poly_kernel_manifest {
     poly_limits limits_;
     symbol_table symbols_;
     expr_pool exprs_;
-    expr_size sizes_;
+    expr_cost_measurer cost_measurer_;
     poly_symbols poly_symbols_;
     literals_t literals_;
     poly_arithmetic arithmetic_;

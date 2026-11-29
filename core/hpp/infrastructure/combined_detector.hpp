@@ -1,5 +1,5 @@
-#ifndef PROPOSER_UNION_HPP
-#define PROPOSER_UNION_HPP
+#ifndef COMBINED_DETECTOR_HPP
+#define COMBINED_DETECTOR_HPP
 
 #include <cstddef>
 #include <tuple>
@@ -13,8 +13,8 @@
 // assembles a rule set from rules that live in different modules. An empty union proposes nothing (a rule set with
 // no root rules).
 template<typename... IDetectors>
-struct proposer_union {
-    proposer_union(IDetectors&... detectors);
+struct combined_detector {
+    combined_detector(IDetectors&... detectors);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     template<size_t... Indices>
@@ -23,25 +23,25 @@ private:
     std::tuple<IDetectors&...> detectors_;
 };
 
-#define PROPOSER_UNION_TEMPLATE template<typename... IDetectors>
-#define PROPOSER_UNION          proposer_union<IDetectors...>
+#define COMBINED_DETECTOR_TEMPLATE template<typename... IDetectors>
+#define COMBINED_DETECTOR          combined_detector<IDetectors...>
 
-PROPOSER_UNION_TEMPLATE PROPOSER_UNION::proposer_union(IDetectors&... detectors)
+COMBINED_DETECTOR_TEMPLATE COMBINED_DETECTOR::combined_detector(IDetectors&... detectors)
     : detectors_(detectors...) {}
 
-PROPOSER_UNION_TEMPLATE void PROPOSER_UNION::detect(const expr* e, std::vector<rewrite>& out) {
+COMBINED_DETECTOR_TEMPLATE void COMBINED_DETECTOR::detect(const expr* e, std::vector<rewrite>& out) {
     detect_each(std::index_sequence_for<IDetectors...>{}, e, out);
 }
 
-PROPOSER_UNION_TEMPLATE
+COMBINED_DETECTOR_TEMPLATE
 template<size_t... Indices>
-void PROPOSER_UNION::detect_each(std::index_sequence<Indices...>,
+void COMBINED_DETECTOR::detect_each(std::index_sequence<Indices...>,
                                  [[maybe_unused]] const expr* e,
                                  [[maybe_unused]] std::vector<rewrite>& out) {
     (std::get<Indices>(detectors_).detect(e, out), ...);
 }
 
-#undef PROPOSER_UNION
-#undef PROPOSER_UNION_TEMPLATE
+#undef COMBINED_DETECTOR
+#undef COMBINED_DETECTOR_TEMPLATE
 
 #endif

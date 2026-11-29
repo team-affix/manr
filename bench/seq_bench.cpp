@@ -157,7 +157,7 @@ outcome run_open_list(const seq_problem& p, const std::vector<poly_sample>& samp
                                : kernel.exprs_.make_var(static_cast<uint32_t>(std::distance(unknown.begin(), hole) + 1));
         list = kernel.exprs_.make_functor(kernel.symbols_.intern_symbol("cons"), {term, list});
     }
-    seq_fit_manifest::search_t search{m.rule_set_.rules_, kernel.sizes_, list, k_frontier};
+    seq_fit_manifest::search_t search{m.rule_set_.rules_, kernel.cost_measurer_, list, k_frontier};
     while (search.rewrites() < k_rewrites && search.next()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     const expr* best = search.best();
@@ -201,7 +201,7 @@ outcome run_best_first(const seq_problem& p, const std::vector<poly_sample>& sam
         reached.input = input.str();
         return reached;
     }
-    seq_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.sizes_, m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
+    seq_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
     while (search.rewrites() < k_rewrites && search.next()) {}
     outcome reached = finish(m, search, points, start);
     reached.input = input.str();
@@ -260,7 +260,7 @@ outcome run_expression(const expression_problem& p) {
     const auto start = std::chrono::steady_clock::now();
     seq_fit_manifest m{{}, k_poly_default_limits, k_poly_fit_default_limits, k_frontier};
     const expr* initial = parse_expression(m, p.text);
-    seq_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.sizes_, initial, k_frontier};
+    seq_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, initial, k_frontier};
     while (search.rewrites() < k_rewrites && search.next()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::map<uint32_t, const expr*> bindings;

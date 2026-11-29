@@ -48,7 +48,7 @@ Memory counts as cost too: refute before allocating anything the full test would
 ### Signatures: precomputed facts about each expression
 
 Expressions are interned, so any property computed from an expression's children can be computed once per
-expression and cached by its address, like `expr_size`. A *signature* is a bundle of such facts, for example:
+expression and cached by its address, like `expr_cost_measurer`. A *signature* is a bundle of such facts, for example:
 
 - its set of variables, total degree, and number of nodes
 - whether it contains a subtraction or a negative literal

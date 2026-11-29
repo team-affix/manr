@@ -23,7 +23,7 @@ constexpr uint32_t k_poly_default_max_power_degree = 8;
 // the roots and keeps the smallest q^n + r, by exact render cost, if smaller than the subterm. The rewrite only
 // builds it. q is rendered expanded; other rules may factor it.
 template<typename IFindPolynomial, typename IFindRoots, typename IRender, typename IFindRenderCost,
-         typename IMakeFunctor, typename IMakeLiteral, typename IGetCost>
+         typename IMakeFunctor, typename IMakeLiteral, typename IMeasureCost>
 struct poly_power_detector {
     poly_power_detector(IFindPolynomial& find_polynomial,
                         IFindRoots& find_roots,
@@ -31,7 +31,7 @@ struct poly_power_detector {
                         IFindRenderCost& find_render_cost,
                         IMakeFunctor& make_functor,
                         IMakeLiteral& make_literal,
-                        IGetCost& get_cost,
+                        IMeasureCost& measure_cost,
                         poly_symbols symbols,
                         uint32_t max_degree = k_poly_default_max_power_degree);
     void detect(const expr* e, std::vector<rewrite>& out);
@@ -46,17 +46,17 @@ private:
     IFindRenderCost& find_render_cost_;
     IMakeFunctor& make_functor_;
     IMakeLiteral& make_literal_;
-    IGetCost& get_cost_;
+    IMeasureCost& measure_cost_;
     poly_symbols symbols_;
     uint32_t max_degree_;
 };
 
 #define POLY_POWER_DETECTOR_TEMPLATE                                                                            \
     template<typename IFindPolynomial, typename IFindRoots, typename IRender, typename IFindRenderCost, \
-             typename IMakeFunctor, typename IMakeLiteral, typename IGetCost>
+             typename IMakeFunctor, typename IMakeLiteral, typename IMeasureCost>
 #define POLY_POWER_DETECTOR                                                                                   \
     poly_power_detector<IFindPolynomial, IFindRoots, IRender, IFindRenderCost, IMakeFunctor, IMakeLiteral, \
-                        IGetCost>
+                        IMeasureCost>
 
 POLY_POWER_DETECTOR_TEMPLATE POLY_POWER_DETECTOR::poly_power_detector(
     IFindPolynomial& find_polynomial,
@@ -65,7 +65,7 @@ POLY_POWER_DETECTOR_TEMPLATE POLY_POWER_DETECTOR::poly_power_detector(
     IFindRenderCost& find_render_cost,
     IMakeFunctor& make_functor,
     IMakeLiteral& make_literal,
-    IGetCost& get_cost,
+    IMeasureCost& measure_cost,
     poly_symbols symbols,
     uint32_t max_degree)
     : find_polynomial_(find_polynomial)
@@ -74,7 +74,7 @@ POLY_POWER_DETECTOR_TEMPLATE POLY_POWER_DETECTOR::poly_power_detector(
     , find_render_cost_(find_render_cost)
     , make_functor_(make_functor)
     , make_literal_(make_literal)
-    , get_cost_(get_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols)
     , max_degree_(max_degree) {}
 
@@ -92,7 +92,7 @@ POLY_POWER_DETECTOR_TEMPLATE void POLY_POWER_DETECTOR::detect(const expr* e, std
             degree += power.exponent;
         total_degree = std::max(total_degree, degree);
     }
-    const size_t cost = get_cost_.cost(e);
+    const size_t cost = measure_cost_.measure_cost(e);
     for (uint32_t degree = 2; degree <= std::min(total_degree, max_degree_); ++degree) {
         // Necessary: q^n needs a starting term whose monomial is an n-th power.
         bool has_start = false;

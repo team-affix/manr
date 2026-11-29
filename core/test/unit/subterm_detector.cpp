@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/subterm_detector.hpp"
 
 using ::testing::_;
 using ::testing::AnyNumber;
@@ -20,10 +20,10 @@ struct MockMakeFunctor {
     MOCK_METHOD(const expr*, make_functor, (uint32_t, (const std::vector<const expr*>&)));
 };
 
-struct SubtermProposerTest : ::testing::Test {
+struct SubtermDetectorTest : ::testing::Test {
     NiceMock<MockDetectLocal> detect_local;
     StrictMock<MockMakeFunctor> make_functor;
-    subterm_proposer<MockDetectLocal, MockMakeFunctor> proposer{detect_local, make_functor};
+    subterm_detector<MockDetectLocal, MockMakeFunctor> proposer{detect_local, make_functor};
     expr_pool pool{};
     const expr* a = pool.make_functor(1, {});
     const expr* b = pool.make_functor(2, {});
@@ -44,16 +44,16 @@ struct SubtermProposerTest : ::testing::Test {
 
 }
 
-TEST_F(SubtermProposerTest, ARewriteOfTheWholeExpressionComesThroughAsIs) {
-    detect_at(root, ready(c));
+TEST_F(SubtermDetectorTest, ARewriteOfTheWholeExpressionComesThroughAsIs) {
+    detect_at(root, [result = c]() { return result; });
     proposer.detect(root, out);
     ASSERT_EQ(out.size(), 1u);
     EXPECT_EQ(out[0](), c);
 }
 
-TEST_F(SubtermProposerTest, ARewriteOfAnArgumentIsRebuiltIntoItsParentOnlyWhenPerformed) {
+TEST_F(SubtermDetectorTest, ARewriteOfAnArgumentIsRebuiltIntoItsParentOnlyWhenPerformed) {
     const expr* rebuilt = pool.make_functor(0, {a, c});
-    detect_at(b, ready(c));
+    detect_at(b, [result = c]() { return result; });
     proposer.detect(root, out);
     ASSERT_EQ(out.size(), 1u);
     EXPECT_CALL(make_functor, make_functor(0, std::vector<const expr*>{a, c})).WillOnce(Return(rebuilt));

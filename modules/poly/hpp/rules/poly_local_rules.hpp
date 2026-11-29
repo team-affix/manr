@@ -82,22 +82,22 @@ POLY_LOCAL_RULES_TEMPLATE void POLY_LOCAL_RULES::detect(const expr* e, std::vect
         const integer& r = rhs_value.value();
         // A power folds only for exponents the expander also accepts.
         const bool foldable = !pow || (r >= 0 && r <= max_exponent_);
-        if (add) out.push_back(ready(make_literal_.make_literal(integer(l + r))));
-        if (sub) out.push_back(ready(make_literal_.make_literal(integer(l - r))));
-        if (mul) out.push_back(ready(make_literal_.make_literal(integer(l * r))));
-        if (pow && foldable) out.push_back(ready(make_literal_.make_literal(integer(boost::multiprecision::pow(l, r.convert_to<uint32_t>())))));
+        if (add) out.push_back([result = make_literal_.make_literal(integer(l + r))]() { return result; });
+        if (sub) out.push_back([result = make_literal_.make_literal(integer(l - r))]() { return result; });
+        if (mul) out.push_back([result = make_literal_.make_literal(integer(l * r))]() { return result; });
+        if (pow && foldable) out.push_back([result = make_literal_.make_literal(integer(boost::multiprecision::pow(l, r.convert_to<uint32_t>())))]() { return result; });
         return;
     }
 
     // identity
-    if ((add || sub) && holds(rhs_value, 0)) out.push_back(ready(lhs));
-    if (add && holds(lhs_value, 0)) out.push_back(ready(rhs));
-    if (sub && lhs == rhs) out.push_back(ready(make_literal_.make_literal(0)));
-    if (mul && holds(rhs_value, 1)) out.push_back(ready(lhs));
-    if (mul && holds(lhs_value, 1)) out.push_back(ready(rhs));
-    if (mul && (holds(lhs_value, 0) || holds(rhs_value, 0))) out.push_back(ready(make_literal_.make_literal(0)));
-    if (pow && holds(rhs_value, 1)) out.push_back(ready(lhs));
-    if (pow && holds(rhs_value, 0)) out.push_back(ready(make_literal_.make_literal(1)));
+    if ((add || sub) && holds(rhs_value, 0)) out.push_back([lhs]() { return lhs; });
+    if (add && holds(lhs_value, 0)) out.push_back([rhs]() { return rhs; });
+    if (sub && lhs == rhs) out.push_back([result = make_literal_.make_literal(0)]() { return result; });
+    if (mul && holds(rhs_value, 1)) out.push_back([lhs]() { return lhs; });
+    if (mul && holds(lhs_value, 1)) out.push_back([rhs]() { return rhs; });
+    if (mul && (holds(lhs_value, 0) || holds(rhs_value, 0))) out.push_back([result = make_literal_.make_literal(0)]() { return result; });
+    if (pow && holds(rhs_value, 1)) out.push_back([lhs]() { return lhs; });
+    if (pow && holds(rhs_value, 0)) out.push_back([result = make_literal_.make_literal(1)]() { return result; });
 
     // power
     const std::optional<integer> lhs_exponent = find_exponent(lhs);
@@ -105,15 +105,15 @@ POLY_LOCAL_RULES_TEMPLATE void POLY_LOCAL_RULES::detect(const expr* e, std::vect
     const expr* lhs_base = find_operand(lhs, symbols_.pow, 0);
     const expr* rhs_base = find_operand(rhs, symbols_.pow, 0);
     if (mul && lhs == rhs)
-        out.push_back(ready(make(symbols_.pow, lhs, make_literal_.make_literal(2))));
+        out.push_back([result = make(symbols_.pow, lhs, make_literal_.make_literal(2))]() { return result; });
     if (mul && lhs_base != nullptr && lhs_base == rhs && lhs_exponent.has_value())
-        out.push_back(ready(make(symbols_.pow, rhs, make_literal_.make_literal(integer(lhs_exponent.value() + 1)))));
+        out.push_back([result = make(symbols_.pow, rhs, make_literal_.make_literal(integer(lhs_exponent.value() + 1)))]() { return result; });
     if (mul && rhs_base != nullptr && rhs_base == lhs && rhs_exponent.has_value())
-        out.push_back(ready(make(symbols_.pow, lhs, make_literal_.make_literal(integer(rhs_exponent.value() + 1)))));
+        out.push_back([result = make(symbols_.pow, lhs, make_literal_.make_literal(integer(rhs_exponent.value() + 1)))]() { return result; });
     if (mul && lhs_base != nullptr && lhs_base == rhs_base && lhs_exponent.has_value() && rhs_exponent.has_value())
-        out.push_back(ready(make(symbols_.pow, lhs_base, make_literal_.make_literal(integer(lhs_exponent.value() + rhs_exponent.value())))));
+        out.push_back([result = make(symbols_.pow, lhs_base, make_literal_.make_literal(integer(lhs_exponent.value() + rhs_exponent.value())))]() { return result; });
     if (pow && lhs_base != nullptr && lhs_exponent.has_value() && rhs_value.has_value())
-        out.push_back(ready(make(symbols_.pow, lhs_base, make_literal_.make_literal(integer(lhs_exponent.value() * rhs_value.value())))));
+        out.push_back([result = make(symbols_.pow, lhs_base, make_literal_.make_literal(integer(lhs_exponent.value() * rhs_value.value())))]() { return result; });
 
     // like terms
     const std::optional<integer> lhs_scale = find_operand(lhs, symbols_.mul, 0) != nullptr
@@ -121,11 +121,11 @@ POLY_LOCAL_RULES_TEMPLATE void POLY_LOCAL_RULES::detect(const expr* e, std::vect
     const std::optional<integer> rhs_scale = find_operand(rhs, symbols_.mul, 0) != nullptr
         ? find_literal_value_.find_value(find_operand(rhs, symbols_.mul, 0)) : std::nullopt;
     if (add && lhs == rhs)
-        out.push_back(ready(make(symbols_.mul, make_literal_.make_literal(2), lhs)));
+        out.push_back([result = make(symbols_.mul, make_literal_.make_literal(2), lhs)]() { return result; });
     if ((add || sub) && lhs_scale.has_value() && find_operand(lhs, symbols_.mul, 1) == rhs)
-        out.push_back(ready(make(symbols_.mul, make_literal_.make_literal(integer(lhs_scale.value() + (add ? 1 : -1))), rhs)));
+        out.push_back([result = make(symbols_.mul, make_literal_.make_literal(integer(lhs_scale.value() + (add ? 1 : -1))), rhs)]() { return result; });
     if (add && rhs_scale.has_value() && find_operand(rhs, symbols_.mul, 1) == lhs)
-        out.push_back(ready(make(symbols_.mul, make_literal_.make_literal(integer(rhs_scale.value() + 1)), lhs)));
+        out.push_back([result = make(symbols_.mul, make_literal_.make_literal(integer(rhs_scale.value() + 1)), lhs)]() { return result; });
 
     // factor
     if (add || sub)
@@ -136,41 +136,41 @@ POLY_LOCAL_RULES_TEMPLATE void POLY_LOCAL_RULES::detect(const expr* e, std::vect
     const bool lhs_sum = find_operand(lhs, symbols_.add, 0) != nullptr || find_operand(lhs, symbols_.sub, 0) != nullptr;
     if (mul && rhs_sum) {
         const expr::functor& inner = std::get<expr::functor>(rhs->content);
-        out.push_back(ready(make(inner.id, make(symbols_.mul, lhs, inner.args[0]), make(symbols_.mul, lhs, inner.args[1]))));
+        out.push_back([result = make(inner.id, make(symbols_.mul, lhs, inner.args[0]), make(symbols_.mul, lhs, inner.args[1]))]() { return result; });
     }
     if (mul && lhs_sum) {
         const expr::functor& inner = std::get<expr::functor>(lhs->content);
-        out.push_back(ready(make(inner.id, make(symbols_.mul, inner.args[0], rhs), make(symbols_.mul, inner.args[1], rhs))));
+        out.push_back([result = make(inner.id, make(symbols_.mul, inner.args[0], rhs), make(symbols_.mul, inner.args[1], rhs))]() { return result; });
     }
 
     // expand
     if (pow && rhs_value.has_value() && rhs_value.value() >= 2) {
         const expr* rest = rhs_value.value() == 2 ? lhs : make(symbols_.pow, lhs, make_literal_.make_literal(integer(rhs_value.value() - 1)));
-        out.push_back(ready(make(symbols_.mul, lhs, rest)));
+        out.push_back([result = make(symbols_.mul, lhs, rest)]() { return result; });
     }
 
     // commute
     if (add || mul)
-        out.push_back(ready(make(id, rhs, lhs)));
+        out.push_back([result = make(id, rhs, lhs)]() { return result; });
 
     // associate
     for (const uint32_t op : {symbols_.add, symbols_.mul}) {
         if (id != op) continue;
         if (find_operand(lhs, op, 0) != nullptr)
-            out.push_back(ready(make(op, find_operand(lhs, op, 0), make(op, find_operand(lhs, op, 1), rhs))));
+            out.push_back([result = make(op, find_operand(lhs, op, 0), make(op, find_operand(lhs, op, 1), rhs))]() { return result; });
         if (find_operand(rhs, op, 0) != nullptr)
-            out.push_back(ready(make(op, make(op, lhs, find_operand(rhs, op, 0)), find_operand(rhs, op, 1))));
+            out.push_back([result = make(op, make(op, lhs, find_operand(rhs, op, 0)), find_operand(rhs, op, 1))]() { return result; });
     }
     if (add && find_operand(rhs, symbols_.sub, 0) != nullptr)
-        out.push_back(ready(make(symbols_.sub, make(symbols_.add, lhs, find_operand(rhs, symbols_.sub, 0)), find_operand(rhs, symbols_.sub, 1))));
+        out.push_back([result = make(symbols_.sub, make(symbols_.add, lhs, find_operand(rhs, symbols_.sub, 0)), find_operand(rhs, symbols_.sub, 1))]() { return result; });
     if (sub && find_operand(lhs, symbols_.add, 0) != nullptr)
-        out.push_back(ready(make(symbols_.add, find_operand(lhs, symbols_.add, 0), make(symbols_.sub, find_operand(lhs, symbols_.add, 1), rhs))));
+        out.push_back([result = make(symbols_.add, find_operand(lhs, symbols_.add, 0), make(symbols_.sub, find_operand(lhs, symbols_.add, 1), rhs))]() { return result; });
     if (sub && find_operand(rhs, symbols_.add, 0) != nullptr)
-        out.push_back(ready(make(symbols_.sub, make(symbols_.sub, lhs, find_operand(rhs, symbols_.add, 0)), find_operand(rhs, symbols_.add, 1))));
+        out.push_back([result = make(symbols_.sub, make(symbols_.sub, lhs, find_operand(rhs, symbols_.add, 0)), find_operand(rhs, symbols_.add, 1))]() { return result; });
     if (sub && find_operand(lhs, symbols_.sub, 0) != nullptr)
-        out.push_back(ready(make(symbols_.sub, find_operand(lhs, symbols_.sub, 0), make(symbols_.add, find_operand(lhs, symbols_.sub, 1), rhs))));
+        out.push_back([result = make(symbols_.sub, find_operand(lhs, symbols_.sub, 0), make(symbols_.add, find_operand(lhs, symbols_.sub, 1), rhs))]() { return result; });
     if (sub && find_operand(rhs, symbols_.sub, 0) != nullptr)
-        out.push_back(ready(make(symbols_.add, make(symbols_.sub, lhs, find_operand(rhs, symbols_.sub, 0)), find_operand(rhs, symbols_.sub, 1))));
+        out.push_back([result = make(symbols_.add, make(symbols_.sub, lhs, find_operand(rhs, symbols_.sub, 0)), find_operand(rhs, symbols_.sub, 1))]() { return result; });
 }
 
 POLY_LOCAL_RULES_TEMPLATE const expr* POLY_LOCAL_RULES::make(uint32_t id, const expr* lhs, const expr* rhs) {
@@ -204,10 +204,10 @@ POLY_LOCAL_RULES_TEMPLATE void POLY_LOCAL_RULES::propose_factor(
     const expr* b1 = find_operand(rhs, symbols_.mul, 1);
     if (a0 == nullptr || b0 == nullptr)
         return;
-    if (a0 == b0) out.push_back(ready(make(symbols_.mul, a0, make(sum, a1, b1))));
-    if (a1 == b1) out.push_back(ready(make(symbols_.mul, make(sum, a0, b0), a1)));
-    if (a0 == b1) out.push_back(ready(make(symbols_.mul, a0, make(sum, a1, b0))));
-    if (a1 == b0) out.push_back(ready(make(symbols_.mul, a1, make(sum, a0, b1))));
+    if (a0 == b0) out.push_back([result = make(symbols_.mul, a0, make(sum, a1, b1))]() { return result; });
+    if (a1 == b1) out.push_back([result = make(symbols_.mul, make(sum, a0, b0), a1)]() { return result; });
+    if (a0 == b1) out.push_back([result = make(symbols_.mul, a0, make(sum, a1, b0))]() { return result; });
+    if (a1 == b0) out.push_back([result = make(symbols_.mul, a1, make(sum, a0, b1))]() { return result; });
 }
 
 #undef POLY_LOCAL_RULES

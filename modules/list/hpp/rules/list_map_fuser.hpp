@@ -11,10 +11,10 @@
 // its element `#0` (capture-free: g is shifted under the binders inside f, and the fused lambda sits where f's did, so
 // no other index moves). Fires only when the fused map is smaller, which it is whenever f uses its element at most
 // once; the polynomial rules then simplify the fused body.
-template<typename ISubstituteIndex, typename IFindCost, typename IMakeFunctor>
+template<typename ISubstituteIndex, typename IMeasureCost, typename IMakeFunctor>
 struct list_map_fuser {
     list_map_fuser(ISubstituteIndex& substitute_index,
-                   IFindCost& find_cost,
+                   IMeasureCost& measure_cost,
                    IMakeFunctor& make_functor,
                    list_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
@@ -22,20 +22,20 @@ private:
     const expr* find_body(const expr* function) const;
 
     ISubstituteIndex& substitute_index_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
 };
 
-#define LIST_MAP_FUSER_TEMPLATE template<typename ISubstituteIndex, typename IFindCost, typename IMakeFunctor>
-#define LIST_MAP_FUSER          list_map_fuser<ISubstituteIndex, IFindCost, IMakeFunctor>
+#define LIST_MAP_FUSER_TEMPLATE template<typename ISubstituteIndex, typename IMeasureCost, typename IMakeFunctor>
+#define LIST_MAP_FUSER          list_map_fuser<ISubstituteIndex, IMeasureCost, IMakeFunctor>
 
 LIST_MAP_FUSER_TEMPLATE LIST_MAP_FUSER::list_map_fuser(ISubstituteIndex& substitute_index,
-                                                       IFindCost& find_cost,
+                                                       IMeasureCost& measure_cost,
                                                        IMakeFunctor& make_functor,
                                                        list_symbols symbols)
     : substitute_index_(substitute_index)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , make_functor_(make_functor)
     , symbols_(symbols) {}
 
@@ -53,9 +53,9 @@ LIST_MAP_FUSER_TEMPLATE void LIST_MAP_FUSER::detect(const expr* e, std::vector<r
     const expr* fused_body = substitute_index_.substitute(outer_body, 0, inner_body);
     const expr* fused = make_functor_.make_functor(
         symbols_.map, {make_functor_.make_functor(symbols_.lambda, {fused_body}), inner->args[1]});
-    if (find_cost_.cost(fused) >= find_cost_.cost(e))
+    if (measure_cost_.measure_cost(fused) >= measure_cost_.measure_cost(e))
         return;
-    out.push_back(ready(fused));
+    out.push_back([fused]() { return fused; });
 }
 
 // The body of a one-binder lambda, or nullptr.

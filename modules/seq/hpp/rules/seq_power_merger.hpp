@@ -22,12 +22,12 @@ constexpr uint32_t k_seq_default_max_raised_exponent = 64;
 //   (`exp(2, n)^2` is `exp(4, n)`, so `2^n * 2^n - 4^n` cancels).
 //
 // Fires only when smaller.
-template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, typename IFindCost>
+template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, typename IMeasureCost>
 struct seq_power_merger {
     seq_power_merger(IFindLiteralValue& find_literal_value,
                      IMakeLiteral& make_literal,
                      IMakeFunctor& make_functor,
-                     IFindCost& find_cost,
+                     IMeasureCost& measure_cost,
                      seq_symbols symbols,
                      poly_symbols arithmetic_symbols,
                      uint32_t max_raised_exponent = k_seq_default_max_raised_exponent);
@@ -39,27 +39,27 @@ private:
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     seq_symbols symbols_;
     poly_symbols arithmetic_symbols_;
     uint32_t max_raised_exponent_;
 };
 
 #define SEQ_POWER_MERGER_TEMPLATE \
-    template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, typename IFindCost>
-#define SEQ_POWER_MERGER seq_power_merger<IFindLiteralValue, IMakeLiteral, IMakeFunctor, IFindCost>
+    template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, typename IMeasureCost>
+#define SEQ_POWER_MERGER seq_power_merger<IFindLiteralValue, IMakeLiteral, IMakeFunctor, IMeasureCost>
 
 SEQ_POWER_MERGER_TEMPLATE SEQ_POWER_MERGER::seq_power_merger(IFindLiteralValue& find_literal_value,
                                                              IMakeLiteral& make_literal,
                                                              IMakeFunctor& make_functor,
-                                                             IFindCost& find_cost,
+                                                             IMeasureCost& measure_cost,
                                                              seq_symbols symbols,
                                                              poly_symbols arithmetic_symbols,
                                                              uint32_t max_raised_exponent)
     : find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols)
     , arithmetic_symbols_(arithmetic_symbols)
     , max_raised_exponent_(max_raised_exponent) {}
@@ -91,9 +91,9 @@ SEQ_POWER_MERGER_TEMPLATE void SEQ_POWER_MERGER::detect(const expr* e, std::vect
             {make_literal_.make_literal(boost::multiprecision::pow(base.value(),
                                                                    static_cast<unsigned>(exponent.value()))),
              left->args[1]});
-    if (merged == nullptr || find_cost_.cost(merged) >= find_cost_.cost(e))
+    if (merged == nullptr || measure_cost_.measure_cost(merged) >= measure_cost_.measure_cost(e))
         return;
-    out.push_back(ready(merged));
+    out.push_back([merged]() { return merged; });
 }
 
 // e as `exp(a, n)`, or nullptr

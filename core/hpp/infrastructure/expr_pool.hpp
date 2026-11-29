@@ -4,7 +4,7 @@
 #include <unordered_set>
 #include <vector>
 #include "value_objects/expr.hpp"
-#include "value_objects/expr_hash.hpp"
+#include "infrastructure/expr_hasher.hpp"
 
 // Hash-conses expressions: structurally equal expressions share one address, so pointer equality is
 // structural equality and a search can detect a revisited expression in O(1).
@@ -14,7 +14,7 @@ struct expr_pool {
     size_t size() const;
 private:
     const expr* intern(expr&&);
-    std::unordered_set<expr, expr_hash> exprs_;
+    std::unordered_set<expr, expr_hasher> exprs_;
 };
 
 #endif

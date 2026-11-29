@@ -16,8 +16,8 @@ struct MockDetect {
     MOCK_METHOD(void, detect, (const expr*, (std::vector<rewrite>&)));
 };
 
-struct MockGetCost {
-    MOCK_METHOD(size_t, cost, (const expr*));
+struct MockMeasureCost {
+    MOCK_METHOD(size_t, measure_cost, (const expr*));
 };
 
 struct BestFirstSearchTest : ::testing::Test {
@@ -28,14 +28,14 @@ struct BestFirstSearchTest : ::testing::Test {
     const expr* after_dear = pool.make_functor(3, {});
     const expr* after_cheap = pool.make_functor(4, {});
     NiceMock<MockDetect> detect;
-    NiceMock<MockGetCost> get_cost;
+    NiceMock<MockMeasureCost> measure_cost;
 
     void SetUp() override {
-        ON_CALL(get_cost, cost(start)).WillByDefault(Return(10));
-        ON_CALL(get_cost, cost(dear)).WillByDefault(Return(20));
-        ON_CALL(get_cost, cost(cheap)).WillByDefault(Return(5));
-        ON_CALL(get_cost, cost(after_dear)).WillByDefault(Return(1));
-        ON_CALL(get_cost, cost(after_cheap)).WillByDefault(Return(2));
+        ON_CALL(measure_cost, measure_cost(start)).WillByDefault(Return(10));
+        ON_CALL(measure_cost, measure_cost(dear)).WillByDefault(Return(20));
+        ON_CALL(measure_cost, measure_cost(cheap)).WillByDefault(Return(5));
+        ON_CALL(measure_cost, measure_cost(after_dear)).WillByDefault(Return(1));
+        ON_CALL(measure_cost, measure_cost(after_cheap)).WillByDefault(Return(2));
     }
 
     void detect_from(const expr* from, std::vector<rewrite> rewrites) {
@@ -48,7 +48,7 @@ struct BestFirstSearchTest : ::testing::Test {
 }
 
 TEST_F(BestFirstSearchTest, TheInitialExpressionIsTheBestUntilSomethingCheaperIsReached) {
-    best_first_search<MockDetect, MockGetCost> search{detect, get_cost, start, 8};
+    best_first_search<MockDetect, MockMeasureCost> search{detect, measure_cost, start, 8};
     EXPECT_EQ(search.best(), start);
     EXPECT_EQ(search.best_cost(), 10u);
     EXPECT_TRUE(search.next());
@@ -57,18 +57,18 @@ TEST_F(BestFirstSearchTest, TheInitialExpressionIsTheBestUntilSomethingCheaperIs
 }
 
 TEST_F(BestFirstSearchTest, EveryRewriteOfTheExpandedExpressionIsCostedInOneStep) {
-    detect_from(start, {ready(dear), ready(cheap)});
-    best_first_search<MockDetect, MockGetCost> search{detect, get_cost, start, 8};
+    detect_from(start, {[result = dear]() { return result; }, [result = cheap]() { return result; }});
+    best_first_search<MockDetect, MockMeasureCost> search{detect, measure_cost, start, 8};
     ASSERT_TRUE(search.next());
     EXPECT_EQ(search.best(), cheap);
     EXPECT_EQ(search.rewrites(), 2u);
 }
 
 TEST_F(BestFirstSearchTest, TheCheapestReachedExpressionIsExpandedFirst) {
-    detect_from(start, {ready(dear), ready(cheap)});
-    detect_from(dear, {ready(after_dear)});
-    detect_from(cheap, {ready(after_cheap)});
-    best_first_search<MockDetect, MockGetCost> search{detect, get_cost, start, 8};
+    detect_from(start, {[result = dear]() { return result; }, [result = cheap]() { return result; }});
+    detect_from(dear, {[result = after_dear]() { return result; }});
+    detect_from(cheap, {[result = after_cheap]() { return result; }});
+    best_first_search<MockDetect, MockMeasureCost> search{detect, measure_cost, start, 8};
     EXPECT_CALL(detect, detect(start, _));
     EXPECT_CALL(detect, detect(cheap, _));
     EXPECT_CALL(detect, detect(dear, _)).Times(0);
@@ -79,8 +79,8 @@ TEST_F(BestFirstSearchTest, TheCheapestReachedExpressionIsExpandedFirst) {
 }
 
 TEST_F(BestFirstSearchTest, AnExpressionReachedTwiceHasItsRewritesDetectedOnce) {
-    detect_from(start, {ready(cheap), ready(cheap), ready(start)});
-    best_first_search<MockDetect, MockGetCost> search{detect, get_cost, start, 8};
+    detect_from(start, {[result = cheap]() { return result; }, [result = cheap]() { return result; }, [result = start]() { return result; }});
+    best_first_search<MockDetect, MockMeasureCost> search{detect, measure_cost, start, 8};
     EXPECT_CALL(detect, detect(_, _)).Times(AnyNumber());
     EXPECT_CALL(detect, detect(cheap, _)).Times(1);
     while (search.next()) {}
@@ -88,14 +88,14 @@ TEST_F(BestFirstSearchTest, AnExpressionReachedTwiceHasItsRewritesDetectedOnce) 
 }
 
 TEST_F(BestFirstSearchTest, ARewriteThatFailsBreaksTheContract) {
-    detect_from(start, {ready(nullptr)});
-    best_first_search<MockDetect, MockGetCost> search{detect, get_cost, start, 8};
+    detect_from(start, {[result = nullptr]() { return result; }});
+    best_first_search<MockDetect, MockMeasureCost> search{detect, measure_cost, start, 8};
     EXPECT_THROW(search.next(), std::logic_error);
 }
 
 TEST_F(BestFirstSearchTest, OverCapacityTheMostExpensiveExpressionIsEvicted) {
-    detect_from(start, {ready(dear), ready(cheap)});
-    best_first_search<MockDetect, MockGetCost> search{detect, get_cost, start, 1};
+    detect_from(start, {[result = dear]() { return result; }, [result = cheap]() { return result; }});
+    best_first_search<MockDetect, MockMeasureCost> search{detect, measure_cost, start, 1};
     EXPECT_CALL(detect, detect(_, _)).Times(AnyNumber());
     EXPECT_CALL(detect, detect(dear, _)).Times(0);
     while (search.next()) {}

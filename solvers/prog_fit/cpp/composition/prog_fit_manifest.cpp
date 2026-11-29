@@ -5,4 +5,4 @@ prog_fit_manifest::prog_fit_manifest(const std::vector<prog_sample>& samples,
                                      size_t frontier_capacity)
     : kernel_(limits)
     , rule_set_(kernel_, samples)
-    , search_(rule_set_.rules_, kernel_.sizes_, rule_set_.initial_, frontier_capacity) {}
+    , search_(rule_set_.rules_, kernel_.cost_measurer_, rule_set_.initial_, frontier_capacity) {}

@@ -11,11 +11,11 @@
 // s' is s with f for its head `#0`. f is moved from under one binder to under the step's two, so its indices past its
 // own parameter move out by one (`shift`), then substituted capture-free (`substitute`). Fires only when smaller (a
 // step that ignores its head drops the map whole: the length of a map is the length).
-template<typename IShiftIndices, typename ISubstituteIndex, typename IFindCost, typename IMakeFunctor>
+template<typename IShiftIndices, typename ISubstituteIndex, typename IMeasureCost, typename IMakeFunctor>
 struct list_fold_map_fuser {
     list_fold_map_fuser(IShiftIndices& shift_indices,
                         ISubstituteIndex& substitute_index,
-                        IFindCost& find_cost,
+                        IMeasureCost& measure_cost,
                         IMakeFunctor& make_functor,
                         list_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
@@ -24,23 +24,23 @@ private:
 
     IShiftIndices& shift_indices_;
     ISubstituteIndex& substitute_index_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
 };
 
 #define LIST_FOLD_MAP_FUSER_TEMPLATE \
-    template<typename IShiftIndices, typename ISubstituteIndex, typename IFindCost, typename IMakeFunctor>
-#define LIST_FOLD_MAP_FUSER list_fold_map_fuser<IShiftIndices, ISubstituteIndex, IFindCost, IMakeFunctor>
+    template<typename IShiftIndices, typename ISubstituteIndex, typename IMeasureCost, typename IMakeFunctor>
+#define LIST_FOLD_MAP_FUSER list_fold_map_fuser<IShiftIndices, ISubstituteIndex, IMeasureCost, IMakeFunctor>
 
 LIST_FOLD_MAP_FUSER_TEMPLATE LIST_FOLD_MAP_FUSER::list_fold_map_fuser(IShiftIndices& shift_indices,
                                                                       ISubstituteIndex& substitute_index,
-                                                                      IFindCost& find_cost,
+                                                                      IMeasureCost& measure_cost,
                                                                       IMakeFunctor& make_functor,
                                                                       list_symbols symbols)
     : shift_indices_(shift_indices)
     , substitute_index_(substitute_index)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , make_functor_(make_functor)
     , symbols_(symbols) {}
 
@@ -60,9 +60,9 @@ LIST_FOLD_MAP_FUSER_TEMPLATE void LIST_FOLD_MAP_FUSER::detect(const expr* e, std
     const expr* function = make_functor_.make_functor(
         symbols_.lambda, {make_functor_.make_functor(symbols_.lambda, {fused_step})});
     const expr* fused = make_functor_.make_functor(symbols_.fold, {function, fold->args[1], map->args[1]});
-    if (find_cost_.cost(fused) >= find_cost_.cost(e))
+    if (measure_cost_.measure_cost(fused) >= measure_cost_.measure_cost(e))
         return;
-    out.push_back(ready(fused));
+    out.push_back([fused]() { return fused; });
 }
 
 // the body under exactly `binders` nested `lam`s, or nullptr

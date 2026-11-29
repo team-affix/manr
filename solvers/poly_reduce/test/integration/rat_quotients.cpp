@@ -31,7 +31,7 @@ struct RatQuotientsIntegrationTest : PolyKernelFixture {
         return print_all(perform(out));
     }
     std::string reduced(const std::string& text) {
-        best_first_search<poly_rules_manifest::rules_t, expr_size> search(rules.rules_, kernel.sizes_, parse(text),
+        best_first_search<poly_rules_manifest::rules_t, expr_cost_measurer> search(rules.rules_, kernel.cost_measurer_, parse(text),
                                                                           20000);
         while (search.rewrites() < 2000 && search.next()) {}
         return print(search.best());

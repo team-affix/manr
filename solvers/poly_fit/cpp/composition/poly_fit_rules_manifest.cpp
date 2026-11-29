@@ -47,10 +47,10 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , atoms_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.symbols_.intern_symbol("#0"), less_symbol_,
              fit_.equal_symbol_, fit_.modulo_symbol_, num_symbols_.is_prime)
     , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)
-    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.sizes_, kernel.literals_,
+    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literals_,
                     kernel.literals_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
     , conditions_union_(primes_, combinations_)
-    , guarded_(conditions_union_, atoms_, fit_.hypotheses_, fit_.interpolations_, body_, kernel.sizes_,
+    , guarded_(conditions_union_, atoms_, fit_.hypotheses_, fit_.interpolations_, body_, kernel.cost_measurer_,
                kernel.literals_, kernel.exprs_, pw_symbols_)
     , hypotheses_(guarded_, iterations_, primes_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literals_, kernel.exprs_, pw_symbols_,

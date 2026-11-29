@@ -14,7 +14,7 @@
 template<typename IHoldsInnerAt>
 struct logic_condition_evaluator {
     logic_condition_evaluator(IHoldsInnerAt& holds_inner_at, logic_symbols symbols);
-    std::optional<bool> holds_at(const expr* condition, const expr* input);
+    std::optional<bool> evaluate_condition_at(const expr* condition, const expr* input);
 private:
     IHoldsInnerAt& holds_inner_at_;
     logic_symbols symbols_;
@@ -28,27 +28,27 @@ LOGIC_CONDITION_EVALUATOR_TEMPLATE LOGIC_CONDITION_EVALUATOR::logic_condition_ev
     : holds_inner_at_(holds_inner_at)
     , symbols_(symbols) {}
 
-LOGIC_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> LOGIC_CONDITION_EVALUATOR::holds_at(const expr* condition,
+LOGIC_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> LOGIC_CONDITION_EVALUATOR::evaluate_condition_at(const expr* condition,
                                                                                            const expr* input) {
     const expr::functor* f = std::get_if<expr::functor>(&condition->content);
     if (f == nullptr)
         return std::nullopt;
     if (f->id == symbols_.negation && f->args.size() == 1) {
-        const std::optional<bool> operand = holds_at(f->args[0], input);
+        const std::optional<bool> operand = evaluate_condition_at(f->args[0], input);
         if (!operand.has_value())
             return std::nullopt;
         return !operand.value();
     }
     if (f->id == symbols_.multiplexer && f->args.size() == 3) {
-        const std::optional<bool> select = holds_at(f->args[0], input);
+        const std::optional<bool> select = evaluate_condition_at(f->args[0], input);
         if (!select.has_value())
             return std::nullopt;
-        return holds_at(f->args[select.value() ? 1 : 2], input);
+        return evaluate_condition_at(f->args[select.value() ? 1 : 2], input);
     }
     if (f->id == symbols_.majority && f->args.size() == 3) {
         size_t ones = 0;
         for (const expr* arg : f->args) {
-            const std::optional<bool> operand = holds_at(arg, input);
+            const std::optional<bool> operand = evaluate_condition_at(arg, input);
             if (!operand.has_value())
                 return std::nullopt;
             ones += operand.value() ? 1 : 0;
@@ -61,11 +61,11 @@ LOGIC_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> LOGIC_CONDITION_EVALUATOR
                                 || f->id == symbols_.alternative_denial || f->id == symbols_.joint_denial
                                 || f->id == symbols_.implication);
     if (!connective)
-        return holds_inner_at_.holds_at(condition, input);
-    const std::optional<bool> left = holds_at(f->args[0], input);
+        return holds_inner_at_.evaluate_condition_at(condition, input);
+    const std::optional<bool> left = evaluate_condition_at(f->args[0], input);
     if (!left.has_value())
         return std::nullopt;
-    const std::optional<bool> right = holds_at(f->args[1], input);
+    const std::optional<bool> right = evaluate_condition_at(f->args[1], input);
     if (!right.has_value())
         return std::nullopt;
     if (f->id == symbols_.conjunction)

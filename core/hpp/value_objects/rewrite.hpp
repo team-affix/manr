@@ -12,9 +12,4 @@
 // never nullptr. Put as much work as possible in the thunk, but no uncertainty. See docs/rule-design.md.
 using rewrite = std::function<const expr*()>;
 
-// A rewrite whose result detection already built, for rules whose whole result is cheap to construct.
-inline rewrite ready(const expr* result) {
-    return [result]() { return result; };
-}
-
 #endif

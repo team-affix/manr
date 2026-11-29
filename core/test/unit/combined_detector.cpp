@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/proposer_union.hpp"
+#include "infrastructure/combined_detector.hpp"
 
 using ::testing::_;
 using ::testing::InSequence;
@@ -13,17 +13,17 @@ struct MockDetector {
     MOCK_METHOD(void, detect, (const expr*, (std::vector<rewrite>&)));
 };
 
-struct ProposerUnionTest : ::testing::Test {
+struct CombinedDetectorTest : ::testing::Test {
     MockDetector first;
     MockDetector second;
-    proposer_union<MockDetector, MockDetector> detectors{first, second};
+    combined_detector<MockDetector, MockDetector> detectors{first, second};
     expr_pool pool{};
     std::vector<rewrite> out{};
 };
 
 }
 
-TEST_F(ProposerUnionTest, EveryDetectorIsAskedInOrderWithTheSameOutput) {
+TEST_F(CombinedDetectorTest, EveryDetectorIsAskedInOrderWithTheSameOutput) {
     const expr* e = pool.make_var(0);
     InSequence order;
     EXPECT_CALL(first, detect(e, _));

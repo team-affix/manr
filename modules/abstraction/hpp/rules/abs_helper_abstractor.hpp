@@ -27,7 +27,7 @@ constexpr uint32_t k_abs_cut_marker = 1u << 30;
 // whose root is a `lam` or `lams`) or a body over variables bound outside it (an e with a free index), never data
 // (a piecewise's cases are closed). Nothing for an e of more than `max_size` nodes.
 template<typename IShiftIndices, typename IFindIndex, typename IMakeIndex, typename ICountBinders, typename IMakeFunctor,
-         typename IMakeVar, typename IFindCost>
+         typename IMakeVar, typename IMeasureCost>
 struct abs_helper_abstractor {
     abs_helper_abstractor(IShiftIndices& shift_indices,
                           IFindIndex& find_index,
@@ -35,7 +35,7 @@ struct abs_helper_abstractor {
                           ICountBinders& count_binders,
                           IMakeFunctor& make_functor,
                           IMakeVar& make_var,
-                          IFindCost& find_cost,
+                          IMeasureCost& measure_cost,
                           abs_symbols symbols,
                           size_t max_size = k_abs_default_max_abstracted_size);
     void detect(const expr* e, std::vector<rewrite>& out);
@@ -62,7 +62,7 @@ private:
     ICountBinders& count_binders_;
     IMakeFunctor& make_functor_;
     IMakeVar& make_var_;
-    IFindCost& find_cost_;
+    IMeasureCost& measure_cost_;
     abs_symbols symbols_;
     size_t max_size_;
     std::unordered_map<const expr*, const expr*> abstracted_;
@@ -70,9 +70,9 @@ private:
 
 #define ABS_HELPER_ABSTRACTOR_TEMPLATE                                                                         \
     template<typename IShiftIndices, typename IFindIndex, typename IMakeIndex, typename ICountBinders,         \
-             typename IMakeFunctor, typename IMakeVar, typename IFindCost>
+             typename IMakeFunctor, typename IMakeVar, typename IMeasureCost>
 #define ABS_HELPER_ABSTRACTOR \
-    abs_helper_abstractor<IShiftIndices, IFindIndex, IMakeIndex, ICountBinders, IMakeFunctor, IMakeVar, IFindCost>
+    abs_helper_abstractor<IShiftIndices, IFindIndex, IMakeIndex, ICountBinders, IMakeFunctor, IMakeVar, IMeasureCost>
 
 ABS_HELPER_ABSTRACTOR_TEMPLATE ABS_HELPER_ABSTRACTOR::abs_helper_abstractor(IShiftIndices& shift_indices,
                                                                             IFindIndex& find_index,
@@ -80,7 +80,7 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE ABS_HELPER_ABSTRACTOR::abs_helper_abstractor(IShi
                                                                             ICountBinders& count_binders,
                                                                             IMakeFunctor& make_functor,
                                                                             IMakeVar& make_var,
-                                                                            IFindCost& find_cost,
+                                                                            IMeasureCost& measure_cost,
                                                                             abs_symbols symbols,
                                                                             size_t max_size)
     : shift_indices_(shift_indices)
@@ -89,13 +89,13 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE ABS_HELPER_ABSTRACTOR::abs_helper_abstractor(IShi
     , count_binders_(count_binders)
     , make_functor_(make_functor)
     , make_var_(make_var)
-    , find_cost_(find_cost)
+    , measure_cost_(measure_cost)
     , symbols_(symbols)
     , max_size_(max_size)
     , abstracted_() {}
 
 ABS_HELPER_ABSTRACTOR_TEMPLATE void ABS_HELPER_ABSTRACTOR::detect(const expr* e, std::vector<rewrite>& out) {
-    const size_t cost = find_cost_.cost(e);
+    const size_t cost = measure_cost_.measure_cost(e);
     if (cost > max_size_ || cost < 10)
         return;
     // a helper names a piece of a program: only a function is read, and once
@@ -106,7 +106,7 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE void ABS_HELPER_ABSTRACTOR::detect(const expr* e,
     const auto known = abstracted_.find(e);
     if (known != abstracted_.end()) {
         if (known->second != nullptr)
-            out.push_back(ready(known->second));
+            out.push_back([result = known->second]() { return result; });
         return;
     }
     // e as it will sit under the `let`: every free index one further out
@@ -141,7 +141,7 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE void ABS_HELPER_ABSTRACTOR::detect(const expr* e,
         for (const occurrence* k : kept)
             rewritten = replace_at(rewritten, k->path, 0, 0, k->argument);
         const expr* abstracted = make_functor_.make_functor(symbols_.binding, {helper, rewritten});
-        const size_t abstracted_cost = find_cost_.cost(abstracted);
+        const size_t abstracted_cost = measure_cost_.measure_cost(abstracted);
         if (abstracted_cost >= best_cost)
             continue;
         best = abstracted;
@@ -149,7 +149,7 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE void ABS_HELPER_ABSTRACTOR::detect(const expr* e,
     }
     abstracted_.emplace(e, best.has_value() ? best.value() : nullptr);
     if (best.has_value())
-        out.push_back(ready(best.value()));
+        out.push_back([result = best.value()]() { return result; });
 }
 
 // every fragment of every subterm: the subterm with one position cut, that position not under the subterm's binders
@@ -158,7 +158,7 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE void ABS_HELPER_ABSTRACTOR::collect(
     const expr::functor* f = std::get_if<expr::functor>(&e->content);
     if (f == nullptr || f->args.empty())
         return;
-    if (find_cost_.cost(e) >= 5) {
+    if (measure_cost_.measure_cost(e) >= 5) {
         std::vector<size_t> at;
         cut(e, e, at, fragments, path);
     }

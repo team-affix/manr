@@ -10,12 +10,12 @@
 #include "hypotheses/logic_parity_hypotheses.hpp"
 #include "hypotheses/logic_primitive_hypotheses.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/logic_cover_solver.hpp"
 #include "infrastructure/logic_evaluator.hpp"
 #include "infrastructure/logic_parity_solver.hpp"
 #include "infrastructure/logic_table_reader.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
 #include "value_objects/logic_symbols.hpp"
 
 constexpr size_t k_logic_condition_decompositions = 50;
@@ -46,15 +46,15 @@ struct logic_fit_hypotheses_manifest {
     struct primitives_t : logic_primitive_hypotheses<reader_t, expr_pool> {
         using logic_primitive_hypotheses<reader_t, expr_pool>::logic_primitive_hypotheses;
     };
-    struct leaves_t : pw_hypotheses_union<parities_t, covers_t, primitives_t> {
-        using pw_hypotheses_union<parities_t, covers_t, primitives_t>::pw_hypotheses_union;
+    struct leaves_t : pw_combined_proposer<parities_t, covers_t, primitives_t> {
+        using pw_combined_proposer<parities_t, covers_t, primitives_t>::pw_combined_proposer;
     };
-    struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_size,
+    struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
                                                              kernel_t::literals_t, expr_pool> {
-        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_size, kernel_t::literals_t,
+        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer, kernel_t::literals_t,
                                                expr_pool>::logic_bidecomposition_hypotheses;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         leaves_t,
         compositions_t>;
     struct hypotheses_t : hypotheses_base_t {

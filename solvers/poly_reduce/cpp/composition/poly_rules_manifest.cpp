@@ -3,29 +3,29 @@
 
 poly_rules_manifest::poly_rules_manifest(kernel_t& kernel)
     : low_level_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.poly_symbols_, kernel.limits_.max_exponent)
-    , collector_(kernel.expander_, kernel.renderer_, kernel.renderer_, kernel.sizes_)
-    , horner_(kernel.expander_, kernel.horner_, kernel.sizes_)
+    , collector_(kernel.expander_, kernel.renderer_, kernel.renderer_, kernel.cost_measurer_)
+    , horner_(kernel.expander_, kernel.horner_, kernel.cost_measurer_)
     , factor_(kernel.expander_, kernel.divisibility_, kernel.arithmetic_, kernel.linear_factors_, kernel.renderer_,
-              kernel.renderer_, kernel.exprs_, kernel.sizes_,
+              kernel.renderer_, kernel.exprs_, kernel.cost_measurer_,
               kernel.poly_symbols_, kernel.limits_.max_factor_candidates, kernel.limits_.max_constant_divisors,
               kernel.limits_.max_constant_divisor)
     , power_(kernel.expander_, kernel.roots_, kernel.renderer_, kernel.renderer_, kernel.exprs_, kernel.literals_,
-             kernel.sizes_, kernel.poly_symbols_, kernel.limits_.max_power_degree)
+             kernel.cost_measurer_, kernel.poly_symbols_, kernel.limits_.max_power_degree)
     , splitter_(kernel.expander_, kernel.renderer_, kernel.exprs_, kernel.literals_, kernel.poly_symbols_)
-    , like_terms_(kernel.expander_, kernel.literals_, kernel.exprs_, kernel.literals_, kernel.sizes_,
+    , like_terms_(kernel.expander_, kernel.literals_, kernel.exprs_, kernel.literals_, kernel.cost_measurer_,
                   kernel.poly_symbols_)
     , rat_symbols_{.quotient = kernel.symbols_.intern_symbol("div")}
-    , quotients_(kernel.expander_, kernel.arithmetic_, kernel.arithmetic_, kernel.renderer_, kernel.exprs_, kernel.sizes_,
+    , quotients_(kernel.expander_, kernel.arithmetic_, kernel.arithmetic_, kernel.renderer_, kernel.exprs_, kernel.cost_measurer_,
                  rat_symbols_)
     , fractions_(kernel.expander_, kernel.arithmetic_, kernel.arithmetic_, kernel.arithmetic_, kernel.arithmetic_,
-                 kernel.arithmetic_, kernel.arithmetic_, kernel.literals_, kernel.renderer_, kernel.exprs_, kernel.sizes_,
+                 kernel.arithmetic_, kernel.arithmetic_, kernel.literals_, kernel.renderer_, kernel.exprs_, kernel.cost_measurer_,
                  rat_symbols_, kernel.poly_symbols_)
     , linear_solver_()
     , holes_(kernel.expander_, kernel.renderer_, kernel.renderer_, kernel.arithmetic_, kernel.arithmetic_,
-             kernel.arithmetic_, kernel.arithmetic_, kernel.roots_, kernel.exprs_, kernel.exprs_, kernel.sizes_,
+             kernel.arithmetic_, kernel.arithmetic_, kernel.roots_, kernel.exprs_, kernel.exprs_, kernel.cost_measurer_,
              linear_solver_, intern_hole_symbols(kernel))
     , quotient_holes_(kernel.expander_, kernel.arithmetic_, linear_solver_, kernel.renderer_, kernel.exprs_,
-                      kernel.sizes_, rat_symbols_, intern_hole_symbols(kernel))
+                      kernel.cost_measurer_, rat_symbols_, intern_hole_symbols(kernel))
     , quotient_hole_scopes_(quotient_holes_, kernel.exprs_)
     , local_rules_(low_level_, collector_, horner_, factor_, power_, splitter_, like_terms_, quotients_, fractions_)
     , root_rules_(holes_, quotient_hole_scopes_)

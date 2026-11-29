@@ -198,7 +198,7 @@ outcome run_holed(const list_problem& p, const std::vector<list_sample>& samples
     list_fit_manifest m{samples, k_poly_default_limits, k_poly_fit_default_limits, k_frontier};
     const std::vector<pw_data_point> points = find_points(m, p, samples);
     const expr* initial = m.rule_set_.piecewise_.builder_.build(points, 0);
-    list_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.sizes_, initial, k_frontier};
+    list_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, initial, k_frontier};
     while (search.rewrites() < k_rewrites && search.next()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     bool sound = true;
@@ -291,7 +291,7 @@ outcome run_program(const program_problem& p) {
     const auto start = std::chrono::steady_clock::now();
     list_fit_manifest m{{}, k_poly_default_limits, k_poly_fit_default_limits, k_frontier};
     const expr* initial = parse_program(m, p.text);
-    list_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.sizes_, initial, k_frontier};
+    list_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, initial, k_frontier};
     while (search.rewrites() < k_rewrites && search.next()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::map<uint32_t, const expr*> bindings;

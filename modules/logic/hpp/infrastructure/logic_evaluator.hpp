@@ -23,7 +23,7 @@ struct logic_evaluator {
                     logic_symbols symbols,
                     std::vector<uint32_t> variables);
     std::optional<const expr*> evaluate_at(const expr* e, const expr* input);
-    std::optional<bool> holds_at(const expr* condition, const expr* input);
+    std::optional<bool> evaluate_condition_at(const expr* condition, const expr* input);
 private:
     std::optional<bool> find_truth(const expr* e, const std::vector<const expr*>& coordinates);
 
@@ -47,13 +47,13 @@ LOGIC_EVALUATOR_TEMPLATE LOGIC_EVALUATOR::logic_evaluator(
     , variables_(std::move(variables)) {}
 
 LOGIC_EVALUATOR_TEMPLATE std::optional<const expr*> LOGIC_EVALUATOR::evaluate_at(const expr* e, const expr* input) {
-    const std::optional<bool> truth = holds_at(e, input);
+    const std::optional<bool> truth = evaluate_condition_at(e, input);
     if (!truth.has_value())
         return std::nullopt;
     return make_literal_.make_literal(integer(truth.value() ? 1 : 0));
 }
 
-LOGIC_EVALUATOR_TEMPLATE std::optional<bool> LOGIC_EVALUATOR::holds_at(const expr* condition, const expr* input) {
+LOGIC_EVALUATOR_TEMPLATE std::optional<bool> LOGIC_EVALUATOR::evaluate_condition_at(const expr* condition, const expr* input) {
     const expr::functor* point = std::get_if<expr::functor>(&input->content);
     if (point == nullptr || point->args.size() != variables_.size())
         return std::nullopt;

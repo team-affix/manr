@@ -138,9 +138,9 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_LINEAR_FA
     poly_polynomial shifted;
     for (const auto& [monomial, coefficient] : polynomial.terms) {
         // the term's expansion so far, as monomial -> coefficient
-        std::map<poly_monomial, integer, poly_monomial_order> partial{{poly_monomial{}, coefficient}};
+        std::map<poly_monomial, integer, poly_monomial_comparer> partial{{poly_monomial{}, coefficient}};
         for (const poly_power& power : monomial.powers) {
-            std::map<poly_monomial, integer, poly_monomial_order> next;
+            std::map<poly_monomial, integer, poly_monomial_comparer> next;
             const integer& offset = point.at(power.variable);
             integer binomial = 1;
             for (uint32_t k = 0; k <= power.exponent; ++k) {

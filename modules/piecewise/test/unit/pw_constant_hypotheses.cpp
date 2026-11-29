@@ -10,16 +10,16 @@ using ::testing::Return;
 
 namespace {
 
-struct MockGetCost {
-    MOCK_METHOD(size_t, cost, (const expr*));
+struct MockMeasureCost {
+    MOCK_METHOD(size_t, measure_cost, (const expr*));
 };
 
 struct PwConstantHypothesesTest : ::testing::Test {
     PwConstantHypothesesTest() {
-        ON_CALL(get_cost, cost(_)).WillByDefault(Return(1));
+        ON_CALL(measure_cost, measure_cost(_)).WillByDefault(Return(1));
     }
-    NiceMock<MockGetCost> get_cost;
-    pw_constant_hypotheses<MockGetCost> hypotheses{get_cost};
+    NiceMock<MockMeasureCost> measure_cost;
+    pw_constant_hypotheses<MockMeasureCost> hypotheses{measure_cost};
     expr_pool pool{};
     const expr* a = pool.make_functor(1, {});
     const expr* b = pool.make_functor(2, {});
@@ -36,7 +36,7 @@ TEST_F(PwConstantHypothesesTest, TheOutputThatDropsTheMostIsTheOnlyOneProposed) 
 
 TEST_F(PwConstantHypothesesTest, ALargeOutputSavesLessThanItsBranchesSize) {
     // b's branch is 1 + 1 + 50 nodes but b stays as the catch-all; two branches of c save 2 * 3 - 1
-    ON_CALL(get_cost, cost(b)).WillByDefault(Return(50));
+    ON_CALL(measure_cost, measure_cost(b)).WillByDefault(Return(50));
     hypotheses.propose_hypotheses({{.input = a, .output = b}, {.input = b, .output = c}, {.input = c, .output = c}}, out);
     EXPECT_EQ(out, std::vector<const expr*>{c});
 }

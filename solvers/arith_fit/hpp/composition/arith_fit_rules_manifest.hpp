@@ -13,10 +13,10 @@
 #include "infrastructure/arith_evaluator.hpp"
 #include "infrastructure/arith_sample_converter.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
-#include "infrastructure/proposer_union.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
+#include "infrastructure/combined_detector.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "rules/arith_simplifier.hpp"
 #include "value_objects/abs_symbols.hpp"
 #include "value_objects/arith_sample.hpp"
@@ -48,13 +48,13 @@ struct arith_fit_rules_manifest {
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
-    struct constants_t : pw_constant_hypotheses<expr_size> {
-        using pw_constant_hypotheses<expr_size>::pw_constant_hypotheses;
+    struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
+        using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
     struct lines_t : arith_linear_hypotheses<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
         using arith_linear_hypotheses<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::arith_linear_hypotheses;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         constants_t,
         lines_t>;
     struct hypotheses_t : hypotheses_base_t {
@@ -71,21 +71,21 @@ struct arith_fit_rules_manifest {
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         piecewise_t::binder_t,
         piecewise_t::absorber_t,
         simplifier_t>;
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    struct root_rules_t : proposer_union<> {
-        using proposer_union<>::proposer_union;
+    struct root_rules_t : combined_detector<> {
+        using combined_detector<>::combined_detector;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     arith_fit_rules_manifest(kernel_t& kernel, const std::vector<arith_sample>& samples);

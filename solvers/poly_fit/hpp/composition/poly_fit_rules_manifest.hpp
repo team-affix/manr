@@ -26,10 +26,10 @@
 #include "infrastructure/num_evaluator.hpp"
 #include "infrastructure/num_prime_table.hpp"
 #include "infrastructure/poly_interpolator.hpp"
-#include "infrastructure/proposer_union.hpp"
+#include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
-#include "infrastructure/pw_hypotheses_union.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/pw_combined_proposer.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "value_objects/abs_symbols.hpp"
 #include "value_objects/expr.hpp"
 #include "value_objects/logic_symbols.hpp"
@@ -103,20 +103,20 @@ struct poly_fit_rules_manifest {
     };
     using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
     using combinations_base_t =
-        logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_size, kernel_t::literals_t,
+        logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_cost_measurer, kernel_t::literals_t,
                                    kernel_t::literals_t, expr_pool>;
     struct combinations_t : combinations_base_t {
         using combinations_base_t::combinations_base_t;
     };
-    struct conditions_union_t : pw_hypotheses_union<primes_t, combinations_t> {
-        using pw_hypotheses_union<primes_t, combinations_t>::pw_hypotheses_union;
+    struct conditions_union_t : pw_combined_proposer<primes_t, combinations_t> {
+        using pw_combined_proposer<primes_t, combinations_t>::pw_combined_proposer;
     };
-    using guarded_base_t = pw_guarded_hypotheses<conditions_union_t, atoms_t, fit_t::hypotheses_t, fit_t::interpolations_t, body_t, expr_size,
+    using guarded_base_t = pw_guarded_hypotheses<conditions_union_t, atoms_t, fit_t::hypotheses_t, fit_t::interpolations_t, body_t, expr_cost_measurer,
                                                  kernel_t::literals_t, expr_pool>;
     struct guarded_t : guarded_base_t {
         using guarded_base_t::guarded_base_t;
     };
-    using hypotheses_base_t = pw_hypotheses_union<
+    using hypotheses_base_t = pw_combined_proposer<
         guarded_t,
         iterations_t,
         primes_t>;
@@ -131,21 +131,21 @@ struct poly_fit_rules_manifest {
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         piecewise_t::binder_t,
         piecewise_t::absorber_t,
         poly_rules_manifest::local_rules_t>;
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    struct root_rules_t : proposer_union<> {
-        using proposer_union<>::proposer_union;
+    struct root_rules_t : combined_detector<> {
+        using combined_detector<>::combined_detector;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     poly_fit_rules_manifest(kernel_t& kernel,

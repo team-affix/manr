@@ -26,7 +26,7 @@ struct num_evaluator {
                   IFindPrimality& find_primality,
                   num_symbols symbols);
     std::optional<const expr*> evaluate_at(const expr* e, const expr* input);
-    std::optional<bool> holds_at(const expr* condition, const expr* input);
+    std::optional<bool> evaluate_condition_at(const expr* condition, const expr* input);
 private:
     std::optional<integer> find_argument(const expr* e, const expr* input);
 
@@ -80,11 +80,11 @@ NUM_EVALUATOR_TEMPLATE std::optional<const expr*> NUM_EVALUATOR::evaluate_at(con
     return make_literal_.make_literal(integer(primality.value() ? 1 : 0));
 }
 
-NUM_EVALUATOR_TEMPLATE std::optional<bool> NUM_EVALUATOR::holds_at(const expr* condition, const expr* input) {
+NUM_EVALUATOR_TEMPLATE std::optional<bool> NUM_EVALUATOR::evaluate_condition_at(const expr* condition, const expr* input) {
     const expr::functor* f = std::get_if<expr::functor>(&condition->content);
     const bool primality = f != nullptr && f->args.size() == 1 && f->id == symbols_.is_prime;
     if (!primality)
-        return holds_inner_at_.holds_at(condition, input);
+        return holds_inner_at_.evaluate_condition_at(condition, input);
     const std::optional<integer> argument = find_argument(f->args[0], input);
     if (!argument.has_value())
         return std::nullopt;

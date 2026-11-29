@@ -32,8 +32,8 @@ struct MockProposeValues {
 struct MockEvaluateAt {
     MOCK_METHOD(std::optional<const expr*>, evaluate_at, (const expr*, const expr*));
 };
-struct MockFindCost {
-    MOCK_METHOD(size_t, cost, (const expr*));
+struct MockMeasureCost {
+    MOCK_METHOD(size_t, measure_cost, (const expr*));
 };
 struct MockMakeLiteral {
     MOCK_METHOD(const expr*, make_literal, (const integer&));
@@ -56,13 +56,13 @@ struct PwGuardedHypothesesTest : ::testing::Test {
     ::testing::NiceMock<MockProposeAtoms> atoms;
     ::testing::NiceMock<MockProposeValues> values;
     ::testing::NiceMock<MockEvaluateAt> evaluate_at;
-    ::testing::NiceMock<MockFindCost> find_cost;
+    ::testing::NiceMock<MockMeasureCost> measure_cost;
     ::testing::NiceMock<MockMakeLiteral> make_literal;
     pw_symbols symbols{.piecewise = 7, .branch = 8, .region = 9};
     using guarded_t = pw_guarded_hypotheses<MockProposeConditions, MockProposeAtoms, MockProposeValues,
-                                            MockProposeValues, MockEvaluateAt, MockFindCost, MockMakeLiteral,
+                                            MockProposeValues, MockEvaluateAt, MockMeasureCost, MockMakeLiteral,
                                             expr_pool>;
-    guarded_t guarded{conditions, atoms, values, values, evaluate_at, find_cost, make_literal, pool, symbols, 1, 8, 1, 4, 24, 2};
+    guarded_t guarded{conditions, atoms, values, values, evaluate_at, measure_cost, make_literal, pool, symbols, 1, 8, 1, 4, 24, 2};
     const expr* zero = pool.make_functor(100, {});
     const expr* one = pool.make_functor(101, {});
     const expr* five = pool.make_functor(105, {});
@@ -119,8 +119,8 @@ TEST_F(PwGuardedHypothesesTest, AModelThatReproducesMostPointsIsADefault) {
             found.push_back(condition);
         }));
     // the other readings (each output as a value) are larger, and only the smallest are proposed
-    ON_CALL(find_cost, cost(_)).WillByDefault(Return(10));
-    ON_CALL(find_cost, cost(guarded_by(model))).WillByDefault(Return(1));
+    ON_CALL(measure_cost, measure_cost(_)).WillByDefault(Return(10));
+    ON_CALL(measure_cost, measure_cost(guarded_by(model))).WillByDefault(Return(1));
     guarded.propose_hypotheses({point(1, one), point(2, two), point(3, five)}, out);
     EXPECT_THAT(out, Contains(guarded_by(model)));
 }
@@ -175,8 +175,8 @@ TEST_F(PwGuardedHypothesesTest, ANestedReadingOfTheOtherPointsIsSplicedIntoOnePi
                                                                 pool.make_functor(symbols.region, {condition, model}),
                                                                 five});
     // only the smallest readings are proposed: make it the smallest
-    ON_CALL(find_cost, cost(_)).WillByDefault(Return(10));
-    ON_CALL(find_cost, cost(spliced)).WillByDefault(Return(1));
+    ON_CALL(measure_cost, measure_cost(_)).WillByDefault(Return(10));
+    ON_CALL(measure_cost, measure_cost(spliced)).WillByDefault(Return(1));
     guarded.propose_hypotheses(
         {point(1, zero), point(2, five), point(3, zero), point(4, five), point(5, seven), point(6, zero)}, out);
     EXPECT_THAT(out, Contains(spliced));
@@ -185,7 +185,7 @@ TEST_F(PwGuardedHypothesesTest, ANestedReadingOfTheOtherPointsIsSplicedIntoOnePi
 TEST_F(PwGuardedHypothesesTest, AFewRepeatedOutputsAmongManyAreNotPeeled) {
     // 0 at keys 1, 2; 5 at keys 3, 4; six other outputs: with outputs common from two points, the common outputs
     // cover less than half
-    guarded_t sparse{conditions, atoms, values, values, evaluate_at, find_cost, make_literal, pool, symbols, 2, 8, 2, 4, 24, 2};
+    guarded_t sparse{conditions, atoms, values, values, evaluate_at, measure_cost, make_literal, pool, symbols, 2, 8, 2, 4, 24, 2};
     std::vector<pw_data_point> points{point(1, zero), point(2, zero), point(3, five), point(4, five)};
     for (uint32_t key = 5; key <= 10; ++key)
         points.push_back(point(key, pool.make_functor(110 + key, {})));

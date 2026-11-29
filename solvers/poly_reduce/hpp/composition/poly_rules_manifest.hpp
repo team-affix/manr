@@ -6,10 +6,10 @@
 #include "composition/poly_kernel_manifest.hpp"
 #include "infrastructure/arith_linear_solver.hpp"
 #include "infrastructure/expr_pool.hpp"
-#include "infrastructure/expr_size.hpp"
-#include "infrastructure/hole_scope_proposer.hpp"
-#include "infrastructure/proposer_union.hpp"
-#include "infrastructure/subterm_proposer.hpp"
+#include "infrastructure/expr_cost_measurer.hpp"
+#include "infrastructure/hole_scope_detector.hpp"
+#include "infrastructure/combined_detector.hpp"
+#include "infrastructure/subterm_detector.hpp"
 #include "rules/poly_collector.hpp"
 #include "rules/poly_component_splitter.hpp"
 #include "rules/poly_factor_detector.hpp"
@@ -35,21 +35,21 @@ struct poly_rules_manifest {
     struct low_level_t : poly_local_rules<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
         using poly_local_rules<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::poly_local_rules;
     };
-    using collector_base_t = poly_collector<kernel_t::expander_t, kernel_t::renderer_t, kernel_t::renderer_t, expr_size>;
+    using collector_base_t = poly_collector<kernel_t::expander_t, kernel_t::renderer_t, kernel_t::renderer_t, expr_cost_measurer>;
     struct collector_t : collector_base_t {
         using collector_base_t::collector_base_t;
     };
-    struct horner_t : poly_horner_detector<kernel_t::expander_t, kernel_t::horner_t, expr_size> {
-        using poly_horner_detector<kernel_t::expander_t, kernel_t::horner_t, expr_size>::poly_horner_detector;
+    struct horner_t : poly_horner_detector<kernel_t::expander_t, kernel_t::horner_t, expr_cost_measurer> {
+        using poly_horner_detector<kernel_t::expander_t, kernel_t::horner_t, expr_cost_measurer>::poly_horner_detector;
     };
     using factor_base_t = poly_factor_detector<kernel_t::expander_t, poly_divisibility_filter, poly_arithmetic,
                                                kernel_t::linear_factors_t, kernel_t::renderer_t, kernel_t::renderer_t,
-                                               expr_pool, expr_size>;
+                                               expr_pool, expr_cost_measurer>;
     struct factor_t : factor_base_t {
         using factor_base_t::factor_base_t;
     };
     using power_base_t = poly_power_detector<kernel_t::expander_t, kernel_t::roots_t, kernel_t::renderer_t,
-                                             kernel_t::renderer_t, expr_pool, kernel_t::literals_t, expr_size>;
+                                             kernel_t::renderer_t, expr_pool, kernel_t::literals_t, expr_cost_measurer>;
     struct power_t : power_base_t {
         using power_base_t::power_base_t;
     };
@@ -59,40 +59,40 @@ struct poly_rules_manifest {
                                       kernel_t::literals_t>::poly_component_splitter;
     };
     struct like_terms_t
-        : poly_like_terms<kernel_t::expander_t, kernel_t::literals_t, expr_pool, kernel_t::literals_t, expr_size> {
+        : poly_like_terms<kernel_t::expander_t, kernel_t::literals_t, expr_pool, kernel_t::literals_t, expr_cost_measurer> {
         using poly_like_terms<kernel_t::expander_t, kernel_t::literals_t, expr_pool, kernel_t::literals_t,
-                              expr_size>::poly_like_terms;
+                              expr_cost_measurer>::poly_like_terms;
     };
     using quotients_base_t = rat_quotient_canceller<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
-                                                    kernel_t::renderer_t, expr_pool, expr_size>;
+                                                    kernel_t::renderer_t, expr_pool, expr_cost_measurer>;
     struct quotients_t : quotients_base_t {
         using quotients_base_t::quotients_base_t;
     };
     using fractions_base_t = rat_fraction_combiner<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
                                                    poly_arithmetic, poly_arithmetic, poly_arithmetic, poly_arithmetic,
-                                                   kernel_t::literals_t, kernel_t::renderer_t, expr_pool, expr_size>;
+                                                   kernel_t::literals_t, kernel_t::renderer_t, expr_pool, expr_cost_measurer>;
     struct fractions_t : fractions_base_t {
         using fractions_base_t::fractions_base_t;
     };
     using holes_base_t = poly_hole_binder<kernel_t::expander_t, kernel_t::renderer_t, kernel_t::renderer_t,
                                           poly_arithmetic, poly_arithmetic, poly_arithmetic, poly_arithmetic,
-                                          kernel_t::roots_t, expr_pool, expr_pool, expr_size,
+                                          kernel_t::roots_t, expr_pool, expr_pool, expr_cost_measurer,
                                           arith_linear_solver>;
     struct holes_t : holes_base_t {
         using holes_base_t::holes_base_t;
     };
     using quotient_holes_base_t = rat_hole_binder<kernel_t::expander_t, poly_arithmetic, arith_linear_solver,
-                                                  kernel_t::renderer_t, expr_pool, expr_size>;
+                                                  kernel_t::renderer_t, expr_pool, expr_cost_measurer>;
     struct quotient_holes_t : quotient_holes_base_t {
         using quotient_holes_base_t::quotient_holes_base_t;
     };
     // the quotient hole binder at every subterm holding all of its holes (a quotient inside a sum)
-    struct quotient_hole_scopes_t : hole_scope_proposer<quotient_holes_t, expr_pool> {
-        using hole_scope_proposer<quotient_holes_t, expr_pool>::hole_scope_proposer;
+    struct quotient_hole_scopes_t : hole_scope_detector<quotient_holes_t, expr_pool> {
+        using hole_scope_detector<quotient_holes_t, expr_pool>::hole_scope_detector;
     };
 
     // ---- the rule lists ----
-    using local_rules_base_t = proposer_union<
+    using local_rules_base_t = combined_detector<
         low_level_t,
         collector_t,
         horner_t,
@@ -105,17 +105,17 @@ struct poly_rules_manifest {
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    using root_rules_base_t = proposer_union<
+    using root_rules_base_t = combined_detector<
         holes_t,
         quotient_hole_scopes_t>;
     struct root_rules_t : root_rules_base_t {
         using root_rules_base_t::root_rules_base_t;
     };
-    struct subterms_t : subterm_proposer<local_rules_t, expr_pool> {
-        using subterm_proposer<local_rules_t, expr_pool>::subterm_proposer;
+    struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
+        using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
     };
-    struct rules_t : proposer_union<subterms_t, root_rules_t> {
-        using proposer_union<subterms_t, root_rules_t>::proposer_union;
+    struct rules_t : combined_detector<subterms_t, root_rules_t> {
+        using combined_detector<subterms_t, root_rules_t>::combined_detector;
     };
 
     poly_rules_manifest(kernel_t& kernel);

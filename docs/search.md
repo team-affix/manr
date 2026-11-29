@@ -6,7 +6,7 @@ expression larger, or no smaller. A search that scores each rewrite by the expre
 the collapse coming. What matters is the size of the expression many rewrites later. That is future reward, and it
 is why MANR has Monte Carlo tree search.
 
-Both searches take the same capabilities (`IDetect`, `IGetCost`, an initial expression) and expose the same pull
+Both searches take the same capabilities (`IDetect`, `IMeasureCost`, an initial expression) and expose the same pull
 loop (`next()`, `best()`, `best_cost()`, a derivation). A manifest picks one. Rules only detect; performing a rewrite is
 the search's choice. MCTS performs only the rewrite it takes. Best-first performs every rewrite of the expression it
 expands, so each result is costed before anything is ordered by it.
@@ -34,7 +34,7 @@ Expansions are therefore credited with whatever collapse lies within `probing_de
   probe adds nothing beyond its own path.
 - **Every step proposes on the whole expression,** including detectors. Deep probes (around 1000 rewrites) cost
   `probing_depth` calls to `detect` per simulation, so detection cost matters here. Every MCTS manifest therefore
-  injects `detection_memo` as the search's detection: expressions are interned, so it detects each expression once,
+  injects `memoizing_detector` as the search's detection: expressions are interned, so it detects each expression once,
   keeps its rewrites by address, and performs each rewrite at most once. Simulations restart from the same root, so
   most of their steps are on expressions already detected. Its memory grows with the distinct expressions detected
   and is never evicted.

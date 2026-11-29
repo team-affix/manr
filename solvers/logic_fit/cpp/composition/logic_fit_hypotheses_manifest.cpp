@@ -16,6 +16,6 @@ logic_fit_hypotheses_manifest::logic_fit_hypotheses_manifest(kernel_t& kernel,
     , covers_(reader_, cover_solver_, kernel.exprs_, logic_symbols_, variables_)
     , primitives_(reader_, kernel.exprs_, logic_symbols_, variables_)
     , leaves_(parities_, covers_, primitives_)
-    , compositions_(leaves_, reader_, evaluator_, kernel.sizes_, kernel.literals_, kernel.exprs_, logic_symbols_,
+    , compositions_(leaves_, reader_, evaluator_, kernel.cost_measurer_, kernel.literals_, kernel.exprs_, logic_symbols_,
                     point_symbol_, variables_, k_logic_condition_decompositions)
     , hypotheses_(leaves_, compositions_) {}

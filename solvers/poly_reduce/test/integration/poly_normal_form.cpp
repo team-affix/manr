@@ -66,7 +66,7 @@ TEST_F(PolyNormalFormIntegrationTest, TheRenderCostIsTheSizeOfWhatRenderBuilds) 
     for (const std::string text : {"0", "1", "-1", "x", "-x", "3*x^2*y - x*y + 7", "-2*x^3 + y^5 - 1", "x*y*z",
                                    "(x - y)^4", "(2*a - 3*b + 1)^3", "-(x^2)"}) {
         const poly_polynomial polynomial = normal_form(text);
-        EXPECT_EQ(kernel.renderer_.find_cost(polynomial), kernel.sizes_.cost(kernel.renderer_.render(polynomial)))
+        EXPECT_EQ(kernel.renderer_.find_cost(polynomial), kernel.cost_measurer_.measure_cost(kernel.renderer_.render(polynomial)))
             << text;
     }
 }

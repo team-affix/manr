@@ -507,7 +507,7 @@ TEST_F(ListDetectorsIntegrationTest, TheFilterDetectorReadsAConditionOfThreePred
     }
     const expr* smallest = out.front();
     for (const expr* proposal : out)
-        smallest = manifest.kernel_.sizes_.cost(proposal) < manifest.kernel_.sizes_.cost(smallest) ? proposal : smallest;
+        smallest = manifest.kernel_.cost_measurer_.measure_cost(proposal) < manifest.kernel_.cost_measurer_.measure_cost(smallest) ? proposal : smallest;
     EXPECT_EQ(rules.evaluator_.evaluate_at(smallest, rules.values_.make_list(input)),
               std::optional<const expr*>(rules.values_.make_list(expected)))
         << print(smallest);

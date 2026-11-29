@@ -19,7 +19,7 @@ prog_fit_rules_manifest::prog_fit_rules_manifest(kernel_t& kernel, const std::ve
     , binders_(kernel.literals_, abs_symbols_)
     , reducer_(indices_, indices_, binders_, kernel.literals_, kernel.exprs_, abs_symbols_)
     , points_(parse_samples(parser_, samples))
-    , constants_(kernel.sizes_)
+    , constants_(kernel.cost_measurer_)
     , programs_(interpreter_, matcher_, kernel.literals_, kernel.literals_, indices_, kernel.exprs_, prog_symbols_)
     , compositions_(programs_, programs_, interpreter_, matcher_, kernel.literals_, kernel.literals_, indices_,
                     kernel.exprs_, kernel.exprs_, prog_symbols_)
@@ -27,7 +27,7 @@ prog_fit_rules_manifest::prog_fit_rules_manifest(kernel_t& kernel, const std::ve
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literals_, kernel.exprs_, pw_symbols_,
                  prog_symbols_.point, kernel.poly_symbols_.add, kernel.poly_symbols_.sub, kernel.poly_symbols_.mul,
                  kernel.poly_symbols_.pow)
-    , helpers_(reducer_, indices_, indices_, binders_, kernel.exprs_, kernel.exprs_, kernel.sizes_, abs_symbols_)
+    , helpers_(reducer_, indices_, indices_, binders_, kernel.exprs_, kernel.exprs_, kernel.cost_measurer_, abs_symbols_)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, poly_rules_.local_rules_, helpers_)
     , root_rules_()
     , subterms_(local_rules_, kernel.exprs_)

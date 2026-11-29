@@ -15,7 +15,7 @@ MANR is a domain-specific symbolic expression reduction engine in C++20, the mos
   catch-all to a model is generalization, and holes inside the data (an unknown label `?1`, a list holding `?2`) lead
   to free-variable reductions in the domain itself. Reduction then tries to make the piecewise disappear,
   or to shrink it into regions (`when(condition, value)` branches) with one compact expression each.
-- **Objective.** Smallest node count (`expr_size`) for the fixed functor set.
+- **Objective.** Smallest node count (`expr_cost_measurer`) for the fixed functor set.
 - **Rules come in two kinds**, both behind the same `detect(e, out)` capability:
   low-level local rewrites (e.g. `arith_simplifier`), and high-level *detectors* that read the expression or data
   and propose a far-away result in one step (e.g. `arith_linear_hypotheses` feeding `pw_extension_binder`).
@@ -92,8 +92,8 @@ piecewise rules every fitting solver shares, `pw_fit_rules_manifest`).
     mcts_search           probing simulations (UCT in-tree, random past it), rewarded by smallest cost reached
     | best_first_search   or: expands the cheapest reached expression; bounded frontier, interned dedup
       <name>_rules_manifest::rules_t
-        subterm_proposer  lifts `local_rules_t` to every position; `root_rules_t` sees the whole expression
-          proposer_union  fans detect() out to the rules in a list
+        subterm_detector  lifts `local_rules_t` to every position; `root_rules_t` sees the whole expression
+          combined_detector fans detect() out to the rules in a list
             rules         piecewise_t::binder_t (proposals from `hypotheses_t`), absorber_t, arith_simplifier, ...
 ```
 
@@ -101,7 +101,7 @@ piecewise rules every fitting solver shares, `pw_fit_rules_manifest`).
   derivation map and rules all rely on this.
 - Rules detect, then rewrite: `detect(e, out)` does cheap checks and appends `rewrite` thunks
   (`std::function<const expr*()>`). Detection is certain: performing one always returns the whole result, never
-  nullptr. MCTS performs only the rewrite it takes; best-first performs all rewrites of the expression it expands. Local rules only look at the node they are handed; `subterm_proposer` wraps their rewrites to
+  nullptr. MCTS performs only the rewrite it takes; best-first performs all rewrites of the expression it expands. Local rules only look at the node they are handed; `subterm_detector` wraps their rewrites to
   rebuild the path to the root. See `docs/rule-design.md`.
 - Domains plug into the piecewise module through capabilities: `IEvaluateAt` (value of an expression at an input,
   as an interned expression, or nullopt) and `IProposeHypotheses` (candidate resolutions of an extension term given
@@ -200,7 +200,7 @@ Conventions from Atlas that MANR keeps:
 - Tests: mocks and the `<Component>Test` fixture in an anonymous namespace; behavior-sentence test names.
 
 MANR-specific:
-- `proposer_union` / `pw_hypotheses_union` are variadic: the indexed-capability rule (`IEater0, IEater1`) for any arity.
+- `combined_detector` / `pw_combined_proposer` are variadic: the indexed-capability rule (`IEater0, IEater1`) for any arity.
 - Rules that only make sense with real interning (literal identity, evaluation) are tested as integration tests.
 
 ## Working agreements

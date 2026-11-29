@@ -1,5 +1,5 @@
-#ifndef PW_HYPOTHESES_UNION_HPP
-#define PW_HYPOTHESES_UNION_HPP
+#ifndef PW_COMBINED_PROPOSER_HPP
+#define PW_COMBINED_PROPOSER_HPP
 
 #include <cstddef>
 #include <tuple>
@@ -8,10 +8,10 @@
 #include "value_objects/expr.hpp"
 #include "value_objects/pw_data_point.hpp"
 
-// Fans `propose_hypotheses` out to every injected hypothesis source in order. Mirrors `proposer_union`.
+// Fans `propose_hypotheses` out to every injected hypothesis source in order. Mirrors `combined_detector`.
 template<typename... IHypothesisSources>
-struct pw_hypotheses_union {
-    pw_hypotheses_union(IHypothesisSources&... sources);
+struct pw_combined_proposer {
+    pw_combined_proposer(IHypothesisSources&... sources);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     template<size_t... Indices>
@@ -22,25 +22,25 @@ private:
     std::tuple<IHypothesisSources&...> sources_;
 };
 
-#define PW_HYPOTHESES_UNION_TEMPLATE template<typename... IHypothesisSources>
-#define PW_HYPOTHESES_UNION          pw_hypotheses_union<IHypothesisSources...>
+#define PW_COMBINED_PROPOSER_TEMPLATE template<typename... IHypothesisSources>
+#define PW_COMBINED_PROPOSER          pw_combined_proposer<IHypothesisSources...>
 
-PW_HYPOTHESES_UNION_TEMPLATE PW_HYPOTHESES_UNION::pw_hypotheses_union(IHypothesisSources&... sources)
+PW_COMBINED_PROPOSER_TEMPLATE PW_COMBINED_PROPOSER::pw_combined_proposer(IHypothesisSources&... sources)
     : sources_(sources...) {}
 
-PW_HYPOTHESES_UNION_TEMPLATE void PW_HYPOTHESES_UNION::propose_hypotheses(
+PW_COMBINED_PROPOSER_TEMPLATE void PW_COMBINED_PROPOSER::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
     propose_each(std::index_sequence_for<IHypothesisSources...>{}, points, out);
 }
 
-PW_HYPOTHESES_UNION_TEMPLATE
+PW_COMBINED_PROPOSER_TEMPLATE
 template<size_t... Indices>
-void PW_HYPOTHESES_UNION::propose_each(
+void PW_COMBINED_PROPOSER::propose_each(
     std::index_sequence<Indices...>, const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
     (std::get<Indices>(sources_).propose_hypotheses(points, out), ...);
 }
 
-#undef PW_HYPOTHESES_UNION
-#undef PW_HYPOTHESES_UNION_TEMPLATE
+#undef PW_COMBINED_PROPOSER
+#undef PW_COMBINED_PROPOSER_TEMPLATE
 
 #endif

@@ -19,12 +19,12 @@
 //
 // so an expansion that leads to a big collapse within the probing depth is credited with the collapse.
 // The cheapest expression any simulation reached is kept, with the rewrites that led to it.
-template<typename IDetect, typename IGetCost, typename IChoose, typename ISetReward, typename ITerminate>
+template<typename IDetect, typename IMeasureCost, typename IChoose, typename ISetValue, typename ITerminate>
 struct mcts_search {
     mcts_search(IDetect& detect,
-                IGetCost& get_cost,
+                IMeasureCost& measure_cost,
                 IChoose& choose,
-                ISetReward& set_reward,
+                ISetValue& set_value,
                 ITerminate& terminate,
                 const expr* initial,
                 size_t probing_depth,
@@ -36,9 +36,9 @@ struct mcts_search {
     const std::vector<const expr*>& derivation() const;
 private:
     IDetect& detect_;
-    IGetCost& get_cost_;
+    IMeasureCost& measure_cost_;
     IChoose& choose_;
-    ISetReward& set_reward_;
+    ISetValue& set_value_;
     ITerminate& terminate_;
     const expr* initial_;
     size_t initial_cost_;
@@ -53,25 +53,25 @@ private:
 };
 
 #define MCTS_SEARCH_TEMPLATE \
-    template<typename IDetect, typename IGetCost, typename IChoose, typename ISetReward, typename ITerminate>
-#define MCTS_SEARCH mcts_search<IDetect, IGetCost, IChoose, ISetReward, ITerminate>
+    template<typename IDetect, typename IMeasureCost, typename IChoose, typename ISetValue, typename ITerminate>
+#define MCTS_SEARCH mcts_search<IDetect, IMeasureCost, IChoose, ISetValue, ITerminate>
 
 MCTS_SEARCH_TEMPLATE MCTS_SEARCH::mcts_search(
     IDetect& detect,
-    IGetCost& get_cost,
+    IMeasureCost& measure_cost,
     IChoose& choose,
-    ISetReward& set_reward,
+    ISetValue& set_value,
     ITerminate& terminate,
     const expr* initial,
     size_t probing_depth,
     size_t max_simulations)
     : detect_(detect)
-    , get_cost_(get_cost)
+    , measure_cost_(measure_cost)
     , choose_(choose)
-    , set_reward_(set_reward)
+    , set_value_(set_value)
     , terminate_(terminate)
     , initial_(initial)
-    , initial_cost_(get_cost.cost(initial))
+    , initial_cost_(measure_cost.measure_cost(initial))
     , probing_depth_(probing_depth)
     , max_simulations_(max_simulations)
     , detected_()
@@ -97,7 +97,7 @@ MCTS_SEARCH_TEMPLATE bool MCTS_SEARCH::next() {
         const expr* result = detected_[choose_.choose(choices_, choices_)]();
         DEBUG_ASSERT(result != nullptr);
         path_.push_back(result);
-        const size_t cost = get_cost_.cost(result);
+        const size_t cost = measure_cost_.measure_cost(result);
         if (cost < smallest_cost)
             smallest_cost = cost;
         if (cost >= best_cost_)
@@ -105,7 +105,7 @@ MCTS_SEARCH_TEMPLATE bool MCTS_SEARCH::next() {
         best_cost_ = cost;
         derivation_ = path_;
     }
-    set_reward_.set_value(static_cast<double>(initial_cost_ - smallest_cost) / static_cast<double>(initial_cost_));
+    set_value_.set_value(static_cast<double>(initial_cost_ - smallest_cost) / static_cast<double>(initial_cost_));
     terminate_.terminate();
     ++simulations_;
     return true;

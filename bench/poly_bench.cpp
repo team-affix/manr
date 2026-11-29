@@ -199,8 +199,8 @@ std::map<uint32_t, const expr*> parse_bindings(poly_kernel_manifest& kernel, con
 solved solve(const problem& p, bool fast) {
     poly_kernel_manifest sizing{k_poly_default_limits};
     const size_t bar = p.target.find('|');
-    const size_t input = sizing.sizes_.cost(sizing.parser_.parse(p.text));
-    const size_t target = sizing.sizes_.cost(sizing.parser_.parse(p.target.substr(0, bar)));
+    const size_t input = sizing.cost_measurer_.measure_cost(sizing.parser_.parse(p.text));
+    const size_t target = sizing.cost_measurer_.measure_cost(sizing.parser_.parse(p.target.substr(0, bar)));
     const bool skip_mcts = fast && p.name.rfind("wide", 0) == 0;
     const outcome skipped{.cost = input, .best = "(skipped)", .seconds = 0, .sound = true};
     solved run{.input = input, .target = target, .skip_mcts = skip_mcts, .results = {

@@ -48,18 +48,18 @@ ARITH_SIMPLIFIER_TEMPLATE void ARITH_SIMPLIFIER::detect(const expr* e, std::vect
     const bool lhs_one = lhs_value.has_value() && lhs_value.value() == 1;
     const bool rhs_one = rhs_value.has_value() && rhs_value.value() == 1;
     if (lhs_value.has_value() && rhs_value.has_value()) {
-        if (add) out.push_back(ready(make_literal_.make_literal(integer(lhs_value.value() + rhs_value.value()))));
-        if (sub) out.push_back(ready(make_literal_.make_literal(integer(lhs_value.value() - rhs_value.value()))));
-        if (mul) out.push_back(ready(make_literal_.make_literal(integer(lhs_value.value() * rhs_value.value()))));
+        if (add) out.push_back([result = make_literal_.make_literal(integer(lhs_value.value() + rhs_value.value()))]() { return result; });
+        if (sub) out.push_back([result = make_literal_.make_literal(integer(lhs_value.value() - rhs_value.value()))]() { return result; });
+        if (mul) out.push_back([result = make_literal_.make_literal(integer(lhs_value.value() * rhs_value.value()))]() { return result; });
         return;
     }
-    if (add && rhs_zero) out.push_back(ready(lhs));
-    if (add && lhs_zero) out.push_back(ready(rhs));
-    if (sub && rhs_zero) out.push_back(ready(lhs));
-    if (sub && lhs == rhs) out.push_back(ready(make_literal_.make_literal(0)));
-    if (mul && rhs_one) out.push_back(ready(lhs));
-    if (mul && lhs_one) out.push_back(ready(rhs));
-    if (mul && (lhs_zero || rhs_zero)) out.push_back(ready(make_literal_.make_literal(0)));
+    if (add && rhs_zero) out.push_back([lhs]() { return lhs; });
+    if (add && lhs_zero) out.push_back([rhs]() { return rhs; });
+    if (sub && rhs_zero) out.push_back([lhs]() { return lhs; });
+    if (sub && lhs == rhs) out.push_back([result = make_literal_.make_literal(0)]() { return result; });
+    if (mul && rhs_one) out.push_back([lhs]() { return lhs; });
+    if (mul && lhs_one) out.push_back([rhs]() { return rhs; });
+    if (mul && (lhs_zero || rhs_zero)) out.push_back([result = make_literal_.make_literal(0)]() { return result; });
 }
 
 #undef ARITH_SIMPLIFIER

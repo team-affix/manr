@@ -3,7 +3,7 @@
 arith_kernel_manifest::arith_kernel_manifest()
     : symbols_()
     , exprs_()
-    , sizes_()
+    , cost_measurer_()
     , arith_symbols_{
           .input = symbols_.intern_symbol("#0"),
           .add = symbols_.intern_symbol("add"),

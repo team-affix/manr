@@ -39,12 +39,12 @@ Programs are expressions too, and the laws of the vocabulary reduce them (`modul
 - `list_fold_law_rewriter`: `fold(lam(lam(cons(#0, #1))), b, xs)` is `append(xs, b)`, a fold whose step appends
   `cons(#0, nil)` is `append(reverse(xs), b)`, and `append` with `nil` is the other list (#72, #73).
 - `list_fold_map_fuser`: a fold over a map is one fold, the map's body substituted for the head (#74).
-- `list_nil_binder` (root, through `hole_scope_proposer`): a hole where a list goes is bound to `nil` (#72, #73).
+- `list_nil_binder` (root, through `hole_scope_detector`): a hole where a list goes is bound to `nil` (#72, #73).
 - `abs_helper_abstractor` (abstraction module): a fragment recurring around different arguments becomes a helper,
   `let(lam(F), ... app(#d, a) ...)` (#75); the evaluator reduces helpers away (`abs_evaluator`).
 
 Holes in a program are bound by the polynomial hole binder at any subterm holding every occurrence of its holes
-(`hole_scope_proposer`, the root list of `list_fit`), so a map's body is bound in place:
+(`hole_scope_detector`, the root list of `list_fit`), so a map's body is bound in place:
 `map(lam(#0 + ?0), map(lam(#0 - 1), xs))` fuses to `map(lam(#0 - 1 + ?0), xs)`, `?0 = 1` leaves the identity, and the
 map goes (#53). The benchmark's program problems start from a program instead of data (`parse_program` in
 `list_bench`), under best-first only.
@@ -231,7 +231,7 @@ accumulator (`#1`):
   single-threshold count steps are found. A factor that is not linear in `h` (`h^2 * acc`) needs the per-value
   factor reading in the table; a count on a condition other than one threshold needs the condition handed to the
   element domain.
-- **Detectors' drag.** MCTS no longer repeats detection on an expression it has seen (`detection_memo`), which
+- **Detectors' drag.** MCTS no longer repeats detection on an expression it has seen (`memoizing_detector`), which
   removed most of it: long sums, lengths and sums of squares under MCTS now take well under a second. What remains
   is the first detection of each new expression; the affine detector still tries every multiplier from both starts
   on data it cannot fit, and a necessary-condition filter (solving modulo a small prime before the exact solve)

@@ -27,9 +27,9 @@ struct PolyConditionEvaluatorIntegrationTest : ::testing::Test {
 }
 
 TEST_F(PolyConditionEvaluatorIntegrationTest, LessThanComparesBothSidesAtTheInput) {
-    EXPECT_EQ(rules.fit_.conditions_.holds_at(less("#1", "2"), point(1, 0)), std::optional<bool>{true});
-    EXPECT_EQ(rules.fit_.conditions_.holds_at(less("#1", "2"), point(2, 0)), std::optional<bool>{false});
-    EXPECT_EQ(rules.fit_.conditions_.holds_at(less("#1 * #0", "#1 + #0"), point(2, 3)), std::optional<bool>{false});
+    EXPECT_EQ(rules.fit_.conditions_.evaluate_condition_at(less("#1", "2"), point(1, 0)), std::optional<bool>{true});
+    EXPECT_EQ(rules.fit_.conditions_.evaluate_condition_at(less("#1", "2"), point(2, 0)), std::optional<bool>{false});
+    EXPECT_EQ(rules.fit_.conditions_.evaluate_condition_at(less("#1 * #0", "#1 + #0"), point(2, 3)), std::optional<bool>{false});
 }
 
 TEST_F(PolyConditionEvaluatorIntegrationTest, EqualityOfAResidueDecidesParityOfNegativesToo) {
@@ -37,13 +37,13 @@ TEST_F(PolyConditionEvaluatorIntegrationTest, EqualityOfAResidueDecidesParityOfN
     const expr* remainder = kernel.exprs_.make_functor(rules.fit_.modulo_symbol_,
                                                        {kernel.parser_.parse("#1"), kernel.literals_.make_literal(2)});
     const expr* even = kernel.exprs_.make_functor(rules.fit_.equal_symbol_, {remainder, kernel.literals_.make_literal(0)});
-    EXPECT_EQ(rules.fit_.conditions_.holds_at(even, point(-4, 0)), std::optional<bool>{true});
-    EXPECT_EQ(rules.fit_.conditions_.holds_at(even, point(-3, 0)), std::optional<bool>{false});
-    EXPECT_EQ(rules.fit_.conditions_.holds_at(even, point(6, 0)), std::optional<bool>{true});
+    EXPECT_EQ(rules.fit_.conditions_.evaluate_condition_at(even, point(-4, 0)), std::optional<bool>{true});
+    EXPECT_EQ(rules.fit_.conditions_.evaluate_condition_at(even, point(-3, 0)), std::optional<bool>{false});
+    EXPECT_EQ(rules.fit_.conditions_.evaluate_condition_at(even, point(6, 0)), std::optional<bool>{true});
 }
 
 TEST_F(PolyConditionEvaluatorIntegrationTest, AnythingButAComparisonIsUndecided) {
-    EXPECT_EQ(rules.fit_.conditions_.holds_at(manifest.kernel_.parser_.parse("#1"), point(1, 0)), std::nullopt);
+    EXPECT_EQ(rules.fit_.conditions_.evaluate_condition_at(manifest.kernel_.parser_.parse("#1"), point(1, 0)), std::nullopt);
 }
 
 TEST_F(PolyConditionEvaluatorIntegrationTest, APiecewiseIsEvaluatedThroughItsRegions) {

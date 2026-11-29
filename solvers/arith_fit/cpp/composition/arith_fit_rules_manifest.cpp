@@ -15,7 +15,7 @@ arith_fit_rules_manifest::arith_fit_rules_manifest(kernel_t& kernel, const std::
     , evaluator_(kernel.literals_, kernel.literals_, kernel.arith_symbols_)
     , binders_(kernel.literals_, abs_symbols_)
     , applying_(binders_, evaluator_)
-    , constants_(kernel.sizes_)
+    , constants_(kernel.cost_measurer_)
     , lines_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.arith_symbols_)
     , hypotheses_(constants_, lines_)
     , piecewise_(hypotheses_, applying_, function_maker_, kernel.literals_, kernel.exprs_, pw_symbols_, point_symbol_,

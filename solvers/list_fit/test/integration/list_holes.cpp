@@ -94,7 +94,7 @@ TEST_F(ListHolesIntegrationTest, AnInputHoleTheFilterStopsAtIsBoundSoTheFilterRe
     const expr* input = rules.values_.make_list({literal(4), manifest.kernel_.exprs_.make_var(1), literal(-5),
                                                  literal(7)});
     const expr* start = positives_with(input, rules.values_.make_list({literal(4), literal(7)}));
-    list_fit_manifest::search_t search{rules.rules_, manifest.kernel_.sizes_, start, 20000};
+    list_fit_manifest::search_t search{rules.rules_, manifest.kernel_.cost_measurer_, start, 20000};
     while (search.rewrites() < 3000 && search.next()) {}
     std::ostringstream os;
     manifest.kernel_.printer_.print(os, search.best());
