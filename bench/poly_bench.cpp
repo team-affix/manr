@@ -101,23 +101,23 @@ template<typename Manifest>
 outcome finish(Manifest& m, const expr* best, std::chrono::steady_clock::time_point start) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     const bool sound = best == m.initial_ || means_the_same(m.kernel_, best, m.initial_);
-    return outcome{.cost = m.search_.best_cost(), .best = print(m.kernel_, best), .seconds = seconds, .sound = sound};
+    return outcome{.cost = m.record_.best_cost(), .best = print(m.kernel_, best), .seconds = seconds, .sound = sound};
 }
 
 template<typename Manifest>
 outcome run_best_first(const std::string& text) {
     const auto start = std::chrono::steady_clock::now();
     Manifest m{text, k_poly_default_limits, k_frontier};
-    while (m.search_.rewrites() < k_rewrites && m.search_.next()) {}
-    return finish(m, m.search_.best(), start);
+    while (m.record_.steps() < k_rewrites && m.expander_.expand()) {}
+    return finish(m, m.record_.best(), start);
 }
 
 template<typename Manifest>
 outcome run_mcts(const std::string& text) {
     const auto start = std::chrono::steady_clock::now();
     Manifest m{text, k_poly_default_limits, k_probing_depth, k_simulations, k_exploration, 1};
-    while (m.search_.next()) {}
-    return finish(m, m.search_.best(), start);
+    while (m.simulator_.simulate()) {}
+    return finish(m, m.record_.best(), start);
 }
 
 std::string random_linear(std::mt19937& rng, const std::vector<std::string>& variables) {

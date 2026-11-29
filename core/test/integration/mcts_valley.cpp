@@ -4,11 +4,13 @@
 #include <variant>
 #include <vector>
 #include <gtest/gtest.h>
-#include "infrastructure/best_first_search.hpp"
+#include "infrastructure/best_first_expander.hpp"
+#include "infrastructure/derivation_tracer.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/mcts_path_walker.hpp"
-#include "infrastructure/mcts_search.hpp"
+#include "infrastructure/mcts_simulator.hpp"
+#include "infrastructure/search_record.hpp"
 #include "infrastructure/uct_value_manifest.hpp"
 #include "infrastructure/value_table.hpp"
 #include "infrastructure/visits_table.hpp"
@@ -57,7 +59,10 @@ using values_t = monte_carlo::value_table<uint64_t, double, std::unordered_map>;
 using uct_t = monte_carlo::uct_value_manifest<
     uint64_t, size_t, double, visits_t, visits_t, values_t, values_t, mcts_path_walker,
     std::vector<size_t>, std::vector<size_t>, std::mt19937>;
-using mcts_t = mcts_search<valley_rules, expr_cost_measurer, uct_t::chooser_t, uct_t::delta_t, uct_t::terminator_t>;
+using mcts_t = mcts_simulator<valley_rules, expr_cost_measurer, uct_t::chooser_t, uct_t::delta_t, uct_t::terminator_t,
+                              search_record, search_record, search_record, search_record, search_record, search_record>;
+using best_first_t = best_first_expander<valley_rules, expr_cost_measurer, search_record, search_record, search_record,
+                                         search_record, search_record>;
 
 struct MctsValleyIntegrationTest : ::testing::Test {
     expr_pool pool{};
@@ -68,22 +73,26 @@ struct MctsValleyIntegrationTest : ::testing::Test {
     values_t values{};
     std::mt19937 rng{7};
     uct_t uct{visits, visits, values, values, rng, 0.5, 0};
+    search_record record{};
+    derivation_tracer<search_record> tracer{record};
 };
 
 }
 
 TEST_F(MctsValleyIntegrationTest, ProbingSimulationsFindTheCollapseBehindTheExpansions) {
-    mcts_t search{rules, cost_measurer, uct.chooser, uct.delta, uct.terminator, initial, 20, 200};
-    while (search.next()) {}
-    EXPECT_EQ(search.best(), pool.make_functor(k_w, {}));
-    EXPECT_EQ(search.derivation().front(), initial);
-    EXPECT_EQ(search.derivation().back(), search.best());
+    mcts_t simulator{rules, cost_measurer, uct.chooser, uct.delta, uct.terminator, record, record, record, record,
+                     record, record, initial, 20, 200};
+    while (simulator.simulate()) {}
+    EXPECT_EQ(record.best(), pool.make_functor(k_w, {}));
+    const std::vector<const expr*> derivation = tracer.trace(record.best());
+    EXPECT_EQ(derivation.front(), initial);
+    EXPECT_EQ(derivation.back(), record.best());
 }
 
 // 200 simulations of at most 20 rewrites perform at most 4000 rewrites; best-first gets as many.
 TEST_F(MctsValleyIntegrationTest, BestFirstSpendsTheSameBudgetOnThePlateau) {
-    best_first_search<valley_rules, expr_cost_measurer> search{rules, cost_measurer, initial, 1000000};
+    best_first_t expander{rules, cost_measurer, record, record, record, record, record, initial, 1000000};
     for (size_t expansion = 0; expansion < 200 * 20; ++expansion)
-        search.next();
-    EXPECT_EQ(search.best(), initial);
+        expander.expand();
+    EXPECT_EQ(record.best(), initial);
 }

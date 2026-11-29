@@ -117,11 +117,11 @@ std::vector<pw_data_point> find_points(Manifest& m, const seq_problem& p, const 
 
 // Sound when every point's label matches the result's value there, under one binding of the holes, or the result
 // keeps the point's own case (a label holding a hole has no value).
-template<typename Manifest, typename Search>
-outcome finish(Manifest& m, Search& search, const std::vector<pw_data_point>& points,
+template<typename Manifest, typename Record>
+outcome finish(Manifest& m, Record& record, const std::vector<pw_data_point>& points,
                std::chrono::steady_clock::time_point start) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const expr* best = search.best();
+    const expr* best = record.best();
     const expr::functor& top = std::get<expr::functor>(best->content);
     bool sound = true;
     std::map<uint32_t, const expr*> bindings;
@@ -136,7 +136,7 @@ outcome finish(Manifest& m, Search& search, const std::vector<pw_data_point>& po
     }
     std::ostringstream os;
     m.kernel_.printer_.print(os, best);
-    return outcome{.input = "", .cost = search.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
+    return outcome{.input = "", .cost = record.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
 }
 
 // An "open list:" problem starts from the open-ended list of its terms, `cons(a0, ..., cons(ak, ?0))`, and is sound
@@ -157,10 +157,12 @@ outcome run_open_list(const seq_problem& p, const std::vector<poly_sample>& samp
                                : kernel.exprs_.make_var(static_cast<uint32_t>(std::distance(unknown.begin(), hole) + 1));
         list = kernel.exprs_.make_functor(kernel.symbols_.intern_symbol("cons"), {term, list});
     }
-    seq_fit_manifest::search_t search{m.rule_set_.rules_, kernel.cost_measurer_, list, k_frontier};
-    while (search.rewrites() < k_rewrites && search.next()) {}
+    search_record record{};
+    seq_fit_manifest::expander_t expander{m.rule_set_.rules_, kernel.cost_measurer_, record, record, record, record, record,
+        list, k_frontier};
+    while (record.steps() < k_rewrites && expander.expand()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const expr* best = search.best();
+    const expr* best = record.best();
     const expr::functor& top = std::get<expr::functor>(best->content);
     const seq_symbols& symbols = m.rule_set_.seq_symbols_;
     bool sound = best == list;
@@ -184,7 +186,7 @@ outcome run_open_list(const seq_problem& p, const std::vector<poly_sample>& samp
     std::ostringstream os;
     kernel.printer_.print(input, list);
     kernel.printer_.print(os, best);
-    return outcome{.input = input.str(), .cost = search.best_cost(), .best = os.str(), .seconds = seconds,
+    return outcome{.input = input.str(), .cost = record.best_cost(), .best = os.str(), .seconds = seconds,
                    .sound = sound};
 }
 
@@ -196,14 +198,16 @@ outcome run_best_first(const seq_problem& p, const std::vector<poly_sample>& sam
     std::ostringstream input;
     m.kernel_.printer_.print(input, m.rule_set_.piecewise_.builder_.build(points, 0));
     if (p.holes.empty()) {
-        while (m.search_.rewrites() < k_rewrites && m.search_.next()) {}
-        outcome reached = finish(m, m.search_, points, start);
+        while (m.record_.steps() < k_rewrites && m.expander_.expand()) {}
+        outcome reached = finish(m, m.record_, points, start);
         reached.input = input.str();
         return reached;
     }
-    seq_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
-    while (search.rewrites() < k_rewrites && search.next()) {}
-    outcome reached = finish(m, search, points, start);
+    search_record record{};
+    seq_fit_manifest::expander_t expander{m.rule_set_.rules_, m.kernel_.cost_measurer_, record, record, record, record, record,
+        m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
+    while (record.steps() < k_rewrites && expander.expand()) {}
+    outcome reached = finish(m, record, points, start);
     reached.input = input.str();
     return reached;
 }
@@ -212,8 +216,8 @@ outcome run_mcts(const std::vector<poly_sample>& samples) {
     const auto start = std::chrono::steady_clock::now();
     seq_fit_mcts_manifest m{samples, k_poly_default_limits, k_poly_fit_default_limits, k_probing_depth,
                             k_simulations, k_exploration, 1};
-    while (m.search_.next()) {}
-    return finish(m, m.search_, m.rule_set_.fit_.converter_.convert(samples), start);
+    while (m.simulator_.simulate()) {}
+    return finish(m, m.record_, m.rule_set_.fit_.converter_.convert(samples), start);
 }
 
 // An expression as text: `name(a, b, ...)` is a functor over its arguments, anything else polynomial text.
@@ -260,14 +264,16 @@ outcome run_expression(const expression_problem& p) {
     const auto start = std::chrono::steady_clock::now();
     seq_fit_manifest m{{}, k_poly_default_limits, k_poly_fit_default_limits, k_frontier};
     const expr* initial = parse_expression(m, p.text);
-    seq_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, initial, k_frontier};
-    while (search.rewrites() < k_rewrites && search.next()) {}
+    search_record record{};
+    seq_fit_manifest::expander_t expander{m.rule_set_.rules_, m.kernel_.cost_measurer_, record, record, record, record, record,
+        initial, k_frontier};
+    while (record.steps() < k_rewrites && expander.expand()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::map<uint32_t, const expr*> bindings;
     for (const auto& [hole, text] : p.bindings)
         bindings.emplace(hole, parse_expression(m, text));
     const expr* bound_input = m.rule_set_.piecewise_.matcher_.substitute_holes(initial, bindings);
-    const expr* bound_best = m.rule_set_.piecewise_.matcher_.substitute_holes(search.best(), bindings);
+    const expr* bound_best = m.rule_set_.piecewise_.matcher_.substitute_holes(record.best(), bindings);
     bool sound = true;
     for (int index = 0; index <= 12; ++index) {
         const expr* point = m.kernel_.exprs_.make_functor(m.rule_set_.point_symbol_, {m.kernel_.literals_.make_literal(index)});
@@ -278,8 +284,8 @@ outcome run_expression(const expression_problem& p) {
     std::ostringstream input;
     std::ostringstream os;
     m.kernel_.printer_.print(input, initial);
-    m.kernel_.printer_.print(os, search.best());
-    return outcome{.input = input.str(), .cost = search.best_cost(), .best = os.str(), .seconds = seconds,
+    m.kernel_.printer_.print(os, record.best());
+    return outcome{.input = input.str(), .cost = record.best_cost(), .best = os.str(), .seconds = seconds,
                    .sound = sound};
 }
 

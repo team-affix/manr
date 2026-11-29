@@ -88,9 +88,9 @@ piecewise rules every fitting solver shares, `pw_fit_rules_manifest`).
 
 ```
 <name>_runtime            non-templated facade: next() pull loop, best(), derivation(). Owns one manifest_.
-  <name>_manifest         owns kernel_, rule_set_ and search_
-    mcts_search           probing simulations (UCT in-tree, random past it), rewarded by smallest cost reached
-    | best_first_search   or: expands the cheapest reached expression; bounded frontier, interned dedup
+  <name>_manifest         owns kernel_, rule_set_, record_ (search_record), the search and tracer_
+    mcts_simulator        simulate(): probing simulations (UCT in-tree, random past it), rewarded by smallest cost
+    | best_first_expander or expand(): expands the cheapest reached expression; bounded frontier, interned dedup
       <name>_rules_manifest::rules_t
         subterm_detector  lifts `local_rules_t` to every position; `root_rules_t` sees the whole expression
           combined_detector fans detect() out to the rules in a list
@@ -193,7 +193,7 @@ their own `runtime/` folder). The rules apply to `bench/` too.
 Conventions from Atlas that MANR keeps:
 - Out-of-line template definitions use a `#define X_TEMPLATE` / `#define X` macro pair, `#undef`'d at the end.
 - Manifests name component types as nested structs inheriting the instantiation
-  (`struct search_t : best_first_search<...> { using best_first_search<...>::best_first_search; };`), and declare
+  (`struct expander_t : best_first_expander<...> { using best_first_expander<...>::best_first_expander; };`), and declare
   members (trailing `_`) in dependency order.
 - Comma-first constructor init lists. `std::optional` read with `.has_value()` / `.value()`. Locals `const`.
 - Value objects use `auto operator<=>(const T&) const = default;` and are built with designated initializers.

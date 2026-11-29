@@ -8,7 +8,6 @@
 #include <gmock/gmock.h>
 #include "composition/logic_fit_manifest.hpp"
 #include "composition/logic_fit_runtime.hpp"
-#include "infrastructure/best_first_search.hpp"
 #include "value_objects/poly_default_limits.hpp"
 
 using ::testing::Contains;
@@ -51,9 +50,11 @@ struct LogicFormulasIntegrationTest : ::testing::Test {
         return texts;
     }
     std::string reduced(const expr* e) {
-        best_first_search<logic_fit_rules_manifest::rules_t, expr_cost_measurer> search(rules.rules_, kernel.cost_measurer_, e, 20000);
-        while (search.rewrites() < 500 && search.next()) {}
-        return print(search.best());
+        search_record record{};
+        logic_fit_manifest::expander_t expander{rules.rules_, kernel.cost_measurer_, record, record, record, record, record,
+                                                e, 20000};
+        while (record.steps() < 500 && expander.expand()) {}
+        return print(record.best());
     }
     // the truth table of a formula without holes, row r giving #2, #1, #0 as bits 0, 1, 2
     std::vector<bool> table(const expr* e) {

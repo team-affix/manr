@@ -5,4 +5,7 @@ poly_baseline_manifest::poly_baseline_manifest(
     : kernel_(limits)
     , rule_set_(kernel_)
     , initial_(kernel_.parser_.parse(problem))
-    , search_(rule_set_.rules_, kernel_.cost_measurer_, initial_, frontier_capacity) {}
+    , record_()
+    , expander_(rule_set_.rules_, kernel_.cost_measurer_, record_, record_, record_, record_, record_, initial_,
+                frontier_capacity)
+    , tracer_(record_) {}

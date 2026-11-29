@@ -12,7 +12,9 @@
 #include "infrastructure/memoizing_detector.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/mcts_path_walker.hpp"
-#include "infrastructure/mcts_search.hpp"
+#include "infrastructure/mcts_simulator.hpp"
+#include "infrastructure/derivation_tracer.hpp"
+#include "infrastructure/search_record.hpp"
 #include "infrastructure/uct_value_manifest.hpp"
 #include "infrastructure/value_table.hpp"
 #include "infrastructure/visits_table.hpp"
@@ -35,10 +37,14 @@ struct seq_fit_mcts_manifest {
     struct memo_t : memoizing_detector<rule_set_t::rules_t> {
         using memoizing_detector<rule_set_t::rules_t>::memoizing_detector;
     };
-    using search_base_t = mcts_search<memo_t, expr_cost_measurer, uct_base_t::chooser_t, uct_base_t::delta_t,
-                                      uct_base_t::terminator_t>;
-    struct search_t : search_base_t {
-        using search_base_t::search_base_t;
+    using simulator_base_t = mcts_simulator<memo_t, expr_cost_measurer, uct_base_t::chooser_t, uct_base_t::delta_t,
+                                            uct_base_t::terminator_t, search_record, search_record, search_record,
+                                            search_record, search_record, search_record>;
+    struct simulator_t : simulator_base_t {
+        using simulator_base_t::simulator_base_t;
+    };
+    struct tracer_t : derivation_tracer<search_record> {
+        using derivation_tracer<search_record>::derivation_tracer;
     };
 
     seq_fit_mcts_manifest(const std::vector<poly_sample>& samples,
@@ -56,7 +62,9 @@ struct seq_fit_mcts_manifest {
     std::mt19937 rng_;
     uct_t uct_;
     memo_t memo_;
-    search_t search_;
+    search_record record_;
+    simulator_t simulator_;
+    tracer_t tracer_;
 };
 
 #endif

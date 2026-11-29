@@ -1,7 +1,8 @@
 #include <string>
 #include <vector>
 #include "composition/poly_rules_manifest.hpp"
-#include "infrastructure/best_first_search.hpp"
+#include "infrastructure/best_first_expander.hpp"
+#include "infrastructure/search_record.hpp"
 #include "poly_kernel_fixture.hpp"
 
 using ::testing::Contains;
@@ -31,10 +32,11 @@ struct RatQuotientsIntegrationTest : PolyKernelFixture {
         return print_all(perform(out));
     }
     std::string reduced(const std::string& text) {
-        best_first_search<poly_rules_manifest::rules_t, expr_cost_measurer> search(rules.rules_, kernel.cost_measurer_, parse(text),
-                                                                          20000);
-        while (search.rewrites() < 2000 && search.next()) {}
-        return print(search.best());
+        search_record record{};
+        best_first_expander<poly_rules_manifest::rules_t, expr_cost_measurer, search_record, search_record, search_record, search_record, search_record> expander{
+            rules.rules_, kernel.cost_measurer_, record, record, record, record, record, parse(text), 20000};
+        while (record.steps() < 2000 && expander.expand()) {}
+        return print(record.best());
     }
 };
 

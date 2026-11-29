@@ -6,14 +6,18 @@ expression larger, or no smaller. A search that scores each rewrite by the expre
 the collapse coming. What matters is the size of the expression many rewrites later. That is future reward, and it
 is why MANR has Monte Carlo tree search.
 
-Both searches take the same capabilities (`IDetect`, `IMeasureCost`, an initial expression) and expose the same pull
-loop (`next()`, `best()`, `best_cost()`, a derivation). A manifest picks one. Rules only detect; performing a rewrite is
+Both searches take the same capabilities (`IDetect`, `IMeasureCost`, an initial expression) and record into the same
+passive store, `search_record`: the cheapest expression and its cost, the expression each reached expression was
+first rewritten from, and the steps taken (rewrites performed for best-first, simulations for MCTS). Each is a doer of
+one verb: `best_first_expander::expand()` and `mcts_simulator::simulate()`, each false once the search is spent.
+`derivation_tracer::trace(reached)` walks the recorded parents back to the initial expression. A manifest picks one
+search and holds `record_`, the search and `tracer_`. Rules only detect; performing a rewrite is
 the search's choice. MCTS performs only the rewrite it takes. Best-first performs every rewrite of the expression it
 expands, so each result is costed before anything is ordered by it.
 
-## `mcts_search`: probing simulations
+## `mcts_simulator`: probing simulations
 
-Each `next()` is one simulation from the initial expression:
+Each `simulate()` is one simulation from the initial expression:
 
 1. The current expression's rewrites are detected. Inside the MCTS tree, UCT (`team-affix/mcts`,
    `uct_value_manifest`) picks one by index; past the tree's frontier, one is picked uniformly at random. Only the
@@ -26,7 +30,11 @@ Expansions are therefore credited with whatever collapse lies within `probing_de
 
 - **Smallest cost reached, not the cost at the end.** Any prefix of a derivation is itself a derivation. A
   simulation that passes through a small expression and then wanders off has still found that expression, and
-  `best()` keeps it. Scoring the end of the probe instead would be a one-line change in `mcts_search::next()`.
+  the record keeps it. Scoring the end of the probe instead would be a one-line change in
+  `mcts_simulator::simulate()`.
+- **Derivations are first-reach chains.** An expression's parent is the expression it was first reached from, in
+  any simulation, so the derivation of the best is a valid chain of rewrites from the initial expression, not
+  necessarily the probe that found it.
 - **Tree MCTS.** Nodes are named by their path of choices (`mcts_path_walker`, a 64-bit hash), so two routes to
   the same expression keep separate statistics. Sharing statistics across transpositions is possible because
   expressions are interned, but a node's reward then mixes in costs from different prefixes.
@@ -44,9 +52,9 @@ Expansions are therefore credited with whatever collapse lies within `probing_de
 
 Not built yet: root advancement and smarter rollout policies (`plans.md`, search).
 
-## `best_first_search`: cost-ordered frontier
+## `best_first_expander`: cost-ordered frontier
 
-The frontier holds reached expressions not yet expanded, keyed by their own cost. Each `next()` expands the cheapest:
+The frontier holds reached expressions not yet expanded, keyed by their own cost. Each `expand()` expands the cheapest:
 it detects that expression's rewrites and performs all of them, queuing each new result. Expressions are interned,
 so one reached twice is queued and detected once. Detection, the expensive part, runs only on expanded expressions.
 

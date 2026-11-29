@@ -158,11 +158,11 @@ std::vector<pw_data_point> find_points(Manifest& m, const fit_problem& p, const 
 
 // Sound when every point's label matches the result's value there, under one binding of the holes, or the result
 // keeps the point's own case (a label holding a hole has no value).
-template<typename Manifest, typename Search>
-outcome finish(Manifest& m, Search& search, const std::vector<pw_data_point>& points,
+template<typename Manifest, typename Record>
+outcome finish(Manifest& m, Record& record, const std::vector<pw_data_point>& points,
                std::chrono::steady_clock::time_point start) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const expr* best = search.best();
+    const expr* best = record.best();
     const expr::functor& top = std::get<expr::functor>(best->content);
     bool sound = true;
     std::map<uint32_t, const expr*> bindings;
@@ -177,7 +177,7 @@ outcome finish(Manifest& m, Search& search, const std::vector<pw_data_point>& po
     }
     std::ostringstream os;
     m.kernel_.printer_.print(os, best);
-    return outcome{.input = "", .cost = search.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
+    return outcome{.input = "", .cost = record.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
 }
 
 // A problem with holes starts from its own piecewise, with a search of its own.
@@ -188,14 +188,16 @@ outcome run_best_first(const fit_problem& p, const std::vector<poly_sample>& sam
     std::ostringstream input;
     m.kernel_.printer_.print(input, m.rule_set_.piecewise_.builder_.build(points, 0));
     if (p.holes.empty()) {
-        while (m.search_.rewrites() < k_rewrites && m.search_.next()) {}
-        outcome reached = finish(m, m.search_, points, start);
+        while (m.record_.steps() < k_rewrites && m.expander_.expand()) {}
+        outcome reached = finish(m, m.record_, points, start);
         reached.input = input.str();
         return reached;
     }
-    poly_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
-    while (search.rewrites() < k_rewrites && search.next()) {}
-    outcome reached = finish(m, search, points, start);
+    search_record record{};
+    poly_fit_manifest::expander_t expander{m.rule_set_.rules_, m.kernel_.cost_measurer_, record, record, record, record, record,
+        m.rule_set_.piecewise_.builder_.build(points, 0), k_frontier};
+    while (record.steps() < k_rewrites && expander.expand()) {}
+    outcome reached = finish(m, record, points, start);
     reached.input = input.str();
     return reached;
 }
@@ -204,8 +206,8 @@ outcome run_mcts(const fit_problem& p, const std::vector<poly_sample>& samples) 
     const auto start = std::chrono::steady_clock::now();
     poly_fit_mcts_manifest m{p.variables.size(), samples, k_poly_default_limits, k_poly_fit_default_limits,
                              k_probing_depth, k_simulations, k_exploration, 1};
-    while (m.search_.next()) {}
-    return finish(m, m.search_, m.rule_set_.fit_.converter_.convert(samples), start);
+    while (m.simulator_.simulate()) {}
+    return finish(m, m.record_, m.rule_set_.fit_.converter_.convert(samples), start);
 }
 
 std::string cell(const outcome& o, size_t target) {

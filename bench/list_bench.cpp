@@ -170,7 +170,7 @@ bool reproduces_holed(Manifest& m, const expr* best, const pw_data_point& point)
 template<typename Manifest>
 outcome finish(Manifest& m, const std::vector<list_sample>& samples, std::chrono::steady_clock::time_point start) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const expr* best = m.search_.best();
+    const expr* best = m.record_.best();
     bool sound = true;
     for (const pw_data_point& point : m.rule_set_.converter_.convert(samples)) {
         const std::optional<const expr*> value = m.rule_set_.pw_evaluator_.evaluate_at(best, point.input);
@@ -178,7 +178,7 @@ outcome finish(Manifest& m, const std::vector<list_sample>& samples, std::chrono
     }
     std::ostringstream os;
     m.kernel_.printer_.print(os, best);
-    return outcome{.input = "", .cost = m.search_.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
+    return outcome{.input = "", .cost = m.record_.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
 }
 
 outcome run_best_first(const std::vector<list_sample>& samples) {
@@ -186,7 +186,7 @@ outcome run_best_first(const std::vector<list_sample>& samples) {
     list_fit_manifest m{samples, k_poly_default_limits, k_poly_fit_default_limits, k_frontier};
     std::ostringstream input;
     m.kernel_.printer_.print(input, m.rule_set_.initial_);
-    while (m.search_.rewrites() < k_rewrites && m.search_.next()) {}
+    while (m.record_.steps() < k_rewrites && m.expander_.expand()) {}
     outcome reached = finish(m, samples, start);
     reached.input = input.str();
     return reached;
@@ -198,17 +198,19 @@ outcome run_holed(const list_problem& p, const std::vector<list_sample>& samples
     list_fit_manifest m{samples, k_poly_default_limits, k_poly_fit_default_limits, k_frontier};
     const std::vector<pw_data_point> points = find_points(m, p, samples);
     const expr* initial = m.rule_set_.piecewise_.builder_.build(points, 0);
-    list_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, initial, k_frontier};
-    while (search.rewrites() < k_rewrites && search.next()) {}
+    search_record record{};
+    list_fit_manifest::expander_t expander{m.rule_set_.rules_, m.kernel_.cost_measurer_, record, record, record, record, record,
+        initial, k_frontier};
+    while (record.steps() < k_rewrites && expander.expand()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     bool sound = true;
     for (const pw_data_point& point : points)
-        sound = sound && reproduces_holed(m, search.best(), point);
+        sound = sound && reproduces_holed(m, record.best(), point);
     std::ostringstream input;
     std::ostringstream os;
     m.kernel_.printer_.print(input, initial);
-    m.kernel_.printer_.print(os, search.best());
-    return outcome{.input = input.str(), .cost = search.best_cost(), .best = os.str(), .seconds = seconds,
+    m.kernel_.printer_.print(os, record.best());
+    return outcome{.input = input.str(), .cost = record.best_cost(), .best = os.str(), .seconds = seconds,
                    .sound = sound};
 }
 
@@ -216,7 +218,7 @@ outcome run_mcts(const std::vector<list_sample>& samples) {
     const auto start = std::chrono::steady_clock::now();
     list_fit_mcts_manifest m{samples, k_poly_default_limits, k_poly_fit_default_limits, k_probing_depth,
                              k_simulations, k_exploration, 1};
-    while (m.search_.next()) {}
+    while (m.simulator_.simulate()) {}
     return finish(m, samples, start);
 }
 
@@ -291,17 +293,19 @@ outcome run_program(const program_problem& p) {
     const auto start = std::chrono::steady_clock::now();
     list_fit_manifest m{{}, k_poly_default_limits, k_poly_fit_default_limits, k_frontier};
     const expr* initial = parse_program(m, p.text);
-    list_fit_manifest::search_t search{m.rule_set_.rules_, m.kernel_.cost_measurer_, initial, k_frontier};
-    while (search.rewrites() < k_rewrites && search.next()) {}
+    search_record record{};
+    list_fit_manifest::expander_t expander{m.rule_set_.rules_, m.kernel_.cost_measurer_, record, record, record, record, record,
+        initial, k_frontier};
+    while (record.steps() < k_rewrites && expander.expand()) {}
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::map<uint32_t, const expr*> bindings;
     for (const auto& [hole, text] : p.bindings)
         bindings.emplace(hole, parse_program(m, text));
     // helpers (`let`, `app`) are beta-reduced away before evaluating
     const expr* bound_input = m.rule_set_.piecewise_.matcher_.substitute_holes(initial, bindings);
-    const std::optional<const expr*> reduced = m.rule_set_.reducer_.reduce(search.best());
+    const std::optional<const expr*> reduced = m.rule_set_.reducer_.reduce(record.best());
     const expr* bound_best = m.rule_set_.piecewise_.matcher_.substitute_holes(
-        reduced.has_value() ? reduced.value() : search.best(), bindings);
+        reduced.has_value() ? reduced.value() : record.best(), bindings);
     std::vector<list_sample> lists;
     for (const list_t& list : all_lists(-3, 3, 3))
         lists.push_back(list_sample{.input = list, .output = list, .output_is_list = true});
@@ -322,8 +326,8 @@ outcome run_program(const program_problem& p) {
     std::ostringstream input;
     std::ostringstream os;
     m.kernel_.printer_.print(input, initial);
-    m.kernel_.printer_.print(os, search.best());
-    return outcome{.input = input.str(), .cost = search.best_cost(), .best = os.str(), .seconds = seconds,
+    m.kernel_.printer_.print(os, record.best());
+    return outcome{.input = input.str(), .cost = record.best_cost(), .best = os.str(), .seconds = seconds,
                    .sound = sound};
 }
 

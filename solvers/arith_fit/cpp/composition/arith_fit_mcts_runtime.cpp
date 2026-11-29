@@ -10,7 +10,7 @@ arith_fit_mcts_runtime::arith_fit_mcts_runtime(
     : manifest_(samples, probing_depth, max_simulations, exploration_constant, seed) {}
 
 bool arith_fit_mcts_runtime::next() {
-    return manifest_.search_.next();
+    return manifest_.simulator_.simulate();
 }
 
 std::string arith_fit_mcts_runtime::initial() const {
@@ -18,20 +18,20 @@ std::string arith_fit_mcts_runtime::initial() const {
 }
 
 std::string arith_fit_mcts_runtime::best() const {
-    return print(manifest_.search_.best());
+    return print(manifest_.record_.best());
 }
 
 size_t arith_fit_mcts_runtime::best_cost() const {
-    return manifest_.search_.best_cost();
+    return manifest_.record_.best_cost();
 }
 
 size_t arith_fit_mcts_runtime::simulations() const {
-    return manifest_.search_.simulations();
+    return manifest_.record_.steps();
 }
 
 std::vector<std::string> arith_fit_mcts_runtime::derivation() const {
     std::vector<std::string> steps;
-    for (const expr* step : manifest_.search_.derivation())
+    for (const expr* step : manifest_.tracer_.trace(manifest_.record_.best()))
         steps.push_back(print(step));
     return steps;
 }

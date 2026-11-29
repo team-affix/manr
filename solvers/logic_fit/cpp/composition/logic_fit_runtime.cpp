@@ -9,7 +9,7 @@ logic_fit_runtime::logic_fit_runtime(
     : manifest_(arity, samples, limits, frontier_capacity) {}
 
 bool logic_fit_runtime::next() {
-    return manifest_.search_.next();
+    return manifest_.expander_.expand();
 }
 
 std::string logic_fit_runtime::initial() const {
@@ -17,20 +17,20 @@ std::string logic_fit_runtime::initial() const {
 }
 
 std::string logic_fit_runtime::best() const {
-    return print(manifest_.search_.best());
+    return print(manifest_.record_.best());
 }
 
 size_t logic_fit_runtime::best_cost() const {
-    return manifest_.search_.best_cost();
+    return manifest_.record_.best_cost();
 }
 
 size_t logic_fit_runtime::rewrites() const {
-    return manifest_.search_.rewrites();
+    return manifest_.record_.steps();
 }
 
 std::vector<std::string> logic_fit_runtime::derivation() const {
     std::vector<std::string> steps;
-    for (const expr* step : manifest_.search_.derivation(manifest_.search_.best()))
+    for (const expr* step : manifest_.tracer_.trace(manifest_.record_.best()))
         steps.push_back(print(step));
     return steps;
 }

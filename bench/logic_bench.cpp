@@ -105,7 +105,7 @@ std::vector<poly_sample> sample(const logic_problem& p) {
 template<typename Manifest>
 outcome finish(Manifest& m, const std::vector<poly_sample>& samples, std::chrono::steady_clock::time_point start) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const expr* best = m.search_.best();
+    const expr* best = m.record_.best();
     bool sound = true;
     for (const pw_data_point& point : m.rule_set_.converter_.convert(samples)) {
         const std::optional<const expr*> value = m.rule_set_.pw_evaluator_.evaluate_at(best, point.input);
@@ -113,7 +113,7 @@ outcome finish(Manifest& m, const std::vector<poly_sample>& samples, std::chrono
     }
     std::ostringstream os;
     m.kernel_.printer_.print(os, best);
-    return outcome{.input = "", .cost = m.search_.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
+    return outcome{.input = "", .cost = m.record_.best_cost(), .best = os.str(), .seconds = seconds, .sound = sound};
 }
 
 outcome run_best_first(const logic_problem& p, const std::vector<poly_sample>& samples) {
@@ -121,7 +121,7 @@ outcome run_best_first(const logic_problem& p, const std::vector<poly_sample>& s
     logic_fit_manifest m{p.variables.size(), samples, k_poly_default_limits, k_frontier};
     std::ostringstream input;
     m.kernel_.printer_.print(input, m.rule_set_.initial_);
-    while (m.search_.rewrites() < k_rewrites && m.search_.next()) {}
+    while (m.record_.steps() < k_rewrites && m.expander_.expand()) {}
     outcome reached = finish(m, samples, start);
     reached.input = input.str();
     return reached;
@@ -131,7 +131,7 @@ outcome run_mcts(const logic_problem& p, const std::vector<poly_sample>& samples
     const auto start = std::chrono::steady_clock::now();
     logic_fit_mcts_manifest m{p.variables.size(), samples, k_poly_default_limits, k_probing_depth, k_simulations,
                               k_exploration, 1};
-    while (m.search_.next()) {}
+    while (m.simulator_.simulate()) {}
     return finish(m, samples, start);
 }
 

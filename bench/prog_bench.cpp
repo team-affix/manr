@@ -350,29 +350,29 @@ bool reproduces(Manifest& m, const expr* best) {
     return true;
 }
 
-template<typename Manifest, typename Search>
-outcome finish(Manifest& m, Search& search, std::chrono::steady_clock::time_point start) {
+template<typename Manifest, typename Record>
+outcome finish(Manifest& m, Record& record, std::chrono::steady_clock::time_point start) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     std::ostringstream input;
     std::ostringstream os;
     m.kernel_.printer_.print(input, m.rule_set_.initial_);
-    m.kernel_.printer_.print(os, search.best());
-    return outcome{.input = input.str(), .cost = search.best_cost(), .best = os.str(), .seconds = seconds,
-                   .sound = reproduces(m, search.best())};
+    m.kernel_.printer_.print(os, record.best());
+    return outcome{.input = input.str(), .cost = record.best_cost(), .best = os.str(), .seconds = seconds,
+                   .sound = reproduces(m, record.best())};
 }
 
 outcome run_best_first(const prog_problem& p) {
     const auto start = std::chrono::steady_clock::now();
     prog_fit_manifest m{p.samples, k_poly_default_limits, k_frontier};
-    while (m.search_.rewrites() < k_rewrites && m.search_.next()) {}
-    return finish(m, m.search_, start);
+    while (m.record_.steps() < k_rewrites && m.expander_.expand()) {}
+    return finish(m, m.record_, start);
 }
 
 outcome run_mcts(const prog_problem& p) {
     const auto start = std::chrono::steady_clock::now();
     prog_fit_mcts_manifest m{p.samples, k_poly_default_limits, k_probing_depth, k_simulations, k_exploration, 1};
-    while (m.search_.next()) {}
-    return finish(m, m.search_, start);
+    while (m.simulator_.simulate()) {}
+    return finish(m, m.record_, start);
 }
 
 std::string cell(const outcome& o, size_t target) {

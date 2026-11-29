@@ -16,10 +16,10 @@ struct PolyGuardedFittingIntegrationTest : ::testing::Test {
     };
     static fit run(const std::vector<poly_sample>& samples) {
         poly_fit_manifest manifest{1, samples, k_poly_default_limits, k_poly_fit_default_limits, 20000};
-        while (manifest.search_.rewrites() < 3000 && manifest.search_.next()) {}
+        while (manifest.record_.steps() < 3000 && manifest.expander_.expand()) {}
         std::ostringstream os;
-        manifest.kernel_.printer_.print(os, manifest.search_.best());
-        return fit{.cost = manifest.search_.best_cost(), .best = os.str()};
+        manifest.kernel_.printer_.print(os, manifest.record_.best());
+        return fit{.cost = manifest.record_.best_cost(), .best = os.str()};
     }
 };
 
