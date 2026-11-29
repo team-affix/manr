@@ -11,27 +11,30 @@
 // Detector: expand-and-collect in one step. Detection decides by exact render cost whether the subterm's expanded
 // normal form is smaller; the rewrite only renders it. Finds cancellations hidden behind expansions:
 // `(x+1)^2 - (x-1)^2` -> `4 * x`.
-template<typename IFindPolynomial, typename IRender, typename IFindRenderCost, typename IMeasureCost>
+template<typename IFindPolynomial, typename IRender, typename IMeasureRenderCost, typename IMeasureCost>
 struct poly_collector {
-    poly_collector(IFindPolynomial& find_polynomial, IRender& render, IFindRenderCost& find_render_cost,
+    poly_collector(IFindPolynomial& find_polynomial, IRender& render, IMeasureRenderCost& measure_render_cost,
                    IMeasureCost& measure_cost);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     IFindPolynomial& find_polynomial_;
     IRender& render_;
-    IFindRenderCost& find_render_cost_;
+    IMeasureRenderCost& measure_render_cost_;
     IMeasureCost& measure_cost_;
 };
 
 #define POLY_COLLECTOR_TEMPLATE \
-    template<typename IFindPolynomial, typename IRender, typename IFindRenderCost, typename IMeasureCost>
-#define POLY_COLLECTOR poly_collector<IFindPolynomial, IRender, IFindRenderCost, IMeasureCost>
+    template<typename IFindPolynomial, typename IRender, typename IMeasureRenderCost, typename IMeasureCost>
+#define POLY_COLLECTOR poly_collector<IFindPolynomial, IRender, IMeasureRenderCost, IMeasureCost>
 
 POLY_COLLECTOR_TEMPLATE POLY_COLLECTOR::poly_collector(
-    IFindPolynomial& find_polynomial, IRender& render, IFindRenderCost& find_render_cost, IMeasureCost& measure_cost)
+    IFindPolynomial& find_polynomial,
+    IRender& render,
+    IMeasureRenderCost& measure_render_cost,
+    IMeasureCost& measure_cost)
     : find_polynomial_(find_polynomial)
     , render_(render)
-    , find_render_cost_(find_render_cost)
+    , measure_render_cost_(measure_render_cost)
     , measure_cost_(measure_cost) {}
 
 POLY_COLLECTOR_TEMPLATE void POLY_COLLECTOR::detect(const expr* e, std::vector<rewrite>& out) {
@@ -41,7 +44,7 @@ POLY_COLLECTOR_TEMPLATE void POLY_COLLECTOR::detect(const expr* e, std::vector<r
     const std::optional<poly_polynomial> polynomial = find_polynomial_.find_polynomial(e);
     if (!polynomial.has_value())
         return;
-    if (find_render_cost_.find_cost(polynomial.value()) >= measure_cost_.measure_cost(e))
+    if (measure_render_cost_.measure_cost(polynomial.value()) >= measure_cost_.measure_cost(e))
         return;
     out.push_back([this, collect = polynomial.value()]() { return render_.render(collect); });
 }

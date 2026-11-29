@@ -33,14 +33,14 @@ TEST_F(PolySoundnessIntegrationTest, EveryProposalPreservesThePolynomial) {
     size_t checked = 0;
     for (int sample = 0; sample < 300; ++sample) {
         const expr* e = parse(random_text(4));
-        const std::optional<poly_polynomial> before = kernel.expander_.find_polynomial(e);
+        const std::optional<poly_polynomial> before = kernel.polynomial_finder_.find_polynomial(e);
         ASSERT_TRUE(before.has_value());
         std::vector<rewrite> out;
         rules.rules_.detect(e, out);
         for (const rewrite& detected : out) {
             const expr* proposal = detected();
             ASSERT_NE(proposal, nullptr) << "a detected rewrite failed on " << print(e);
-            ASSERT_EQ(kernel.expander_.find_polynomial(proposal), before) << print(e) << "  ->  " << print(proposal);
+            ASSERT_EQ(kernel.polynomial_finder_.find_polynomial(proposal), before) << print(e) << "  ->  " << print(proposal);
             ++checked;
         }
     }

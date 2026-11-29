@@ -57,10 +57,10 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
                  kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,
                  kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
-    , closer_(body_finder_, kernel.expander_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, seq_symbols_,
+    , closer_(body_finder_, kernel.polynomial_finder_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, seq_symbols_,
               kernel.poly_symbols_)
     , linear_solver_()
-    , linear_closer_(body_finder_, kernel.expander_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_,
+    , linear_closer_(body_finder_, kernel.polynomial_finder_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_,
                      linear_solver_, kernel.cost_measurer_, seq_symbols_, kernel.poly_symbols_)
     , unfolder_(body_finder_, kernel.exprs_, seq_symbols_)
     , merger_(binder_counter_, kernel.literal_maker_, kernel.exprs_, abs_symbols_)
@@ -68,9 +68,9 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
                   point_symbol_, seq_symbols_.tabulation, pw_symbols_)
     , power_merger_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.cost_measurer_, seq_symbols_,
                     kernel.poly_symbols_)
-    , atoms_(kernel.expander_, kernel.arithmetic_, kernel.arithmetic_, kernel.renderer_, kernel.exprs_, kernel.exprs_,
-             kernel.cost_measurer_, kernel.poly_symbols_, intern_numbered(kernel, "hole_", 8),
-             intern_numbered(kernel, "%term", 8))
+    , atoms_(kernel.polynomial_finder_, kernel.subtractor_, kernel.quotient_finder_, kernel.renderer_, kernel.exprs_,
+             kernel.exprs_, kernel.cost_measurer_, kernel.hole_finder_, kernel.poly_symbols_,
+             intern_numbered(kernel, "hole_", 8), intern_numbered(kernel, "%term", 8))
     , atom_scopes_(atoms_, kernel.exprs_)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, closer_, linear_closer_, unfolder_, merger_,
                    poly_rules_.local_rules_, power_merger_)

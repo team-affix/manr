@@ -29,7 +29,7 @@ struct PolyKernelFixture : ::testing::Test {
         return os.str();
     }
 
-    poly_polynomial normal_form(const std::string& text) { return kernel.expander_.find_polynomial(parse(text)).value(); }
+    poly_polynomial normal_form(const std::string& text) { return kernel.polynomial_finder_.find_polynomial(parse(text)).value(); }
 
     // Performs every detected rewrite and keeps the results of those that found something.
     std::vector<const expr*> perform(const std::vector<rewrite>& rewrites) {

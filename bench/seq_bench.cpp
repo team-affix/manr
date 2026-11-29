@@ -29,7 +29,8 @@
 #include "composition/seq_fit_manifest.hpp"
 #include "composition/seq_fit_mcts_manifest.hpp"
 #include "infrastructure/num_prime_table.hpp"
-#include "infrastructure/poly_interpolator.hpp"
+#include "infrastructure/poly_monomial_evaluator.hpp"
+#include "infrastructure/poly_polynomial_evaluator.hpp"
 #include "value_objects/poly_default_limits.hpp"
 #include "value_objects/poly_fit_default_limits.hpp"
 
@@ -69,14 +70,15 @@ std::vector<poly_sample> sample(const seq_problem& p) {
     poly_kernel_manifest kernel{k_poly_default_limits};
     const std::vector<uint32_t> ids{kernel.symbols_.intern_symbol("i"), kernel.symbols_.intern_symbol("p1"),
                                     kernel.symbols_.intern_symbol("p2"), kernel.symbols_.intern_symbol("p3")};
-    const poly_interpolator evaluator{ids, k_poly_fit_default_max_unknowns};
+    const poly_monomial_evaluator monomial_evaluator{ids};
+    const poly_polynomial_evaluator<const poly_monomial_evaluator> evaluator{monomial_evaluator};
     // a number-theory primitive as the step names the sequence itself, read off the prime table
     num_prime_table table{k_num_default_max_value};
     const bool primes = p.step == "prime(i)";
     const bool primality = p.step == "is_prime(i)";
     const poly_polynomial step = primes || primality
                                      ? poly_polynomial{}
-                                     : kernel.expander_.find_polynomial(kernel.parser_.parse(p.step)).value();
+                                     : kernel.polynomial_finder_.find_polynomial(kernel.parser_.parse(p.step)).value();
     std::vector<integer> terms;
     for (int index = 0; index <= p.high; ++index) {
         if (primes || primality) {

@@ -38,26 +38,28 @@
 //
 // Each candidate is substituted into the normal form, and proposed when the render is smaller than the expression.
 // Nothing for an expression without holes, outside polynomial algebra, or holding a hole past `hole_symbols`.
-template<typename IFindPolynomial, typename IRender, typename IFindRenderCost, typename IAddPolynomials,
+template<typename IFindPolynomial, typename IRender, typename IMeasureRenderCost, typename IAddPolynomials,
          typename IMultiplyPolynomials, typename IPowerPolynomial, typename IFindQuotient, typename IFindRoots,
-         typename IMakeFunctor, typename IMakeVar, typename IMeasureCost, typename ISolveLinearSystem>
+         typename ISplitByDegree, typename IMakeFunctor, typename IMakeVar, typename IMeasureCost,
+         typename ISolveLinearSystem, typename IFindHole>
 struct poly_hole_binder {
     poly_hole_binder(IFindPolynomial& find_polynomial,
                      IRender& render,
-                     IFindRenderCost& find_render_cost,
+                     IMeasureRenderCost& measure_render_cost,
                      IAddPolynomials& add_polynomials,
                      IMultiplyPolynomials& multiply_polynomials,
                      IPowerPolynomial& power_polynomial,
                      IFindQuotient& find_quotient,
                      IFindRoots& find_roots,
+                     ISplitByDegree& split_by_degree,
                      IMakeFunctor& make_functor,
                      IMakeVar& make_var,
                      IMeasureCost& measure_cost,
                      ISolveLinearSystem& solve_linear_system,
+                     IFindHole& find_hole,
                      std::vector<uint32_t> hole_symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
-    std::vector<poly_polynomial> split_by_degree(const poly_polynomial& polynomial, uint32_t symbol);
     void collect_candidates(const std::vector<poly_polynomial>& by_degree, std::vector<poly_polynomial>& candidates);
     std::optional<poly_polynomial> substitute(const std::vector<poly_polynomial>& by_degree,
                                               const poly_polynomial& binding);
@@ -67,63 +69,69 @@ private:
     static poly_polynomial find_nearest_quotient(const poly_polynomial& dividend, const integer& divisor);
     static poly_polynomial negate(const poly_polynomial& polynomial);
     static std::optional<integer> find_constant(const poly_polynomial& polynomial);
-    static bool holds_hole(const expr* e);
     const expr* fill_holes(const expr* e, std::set<uint32_t>& holes, bool& known);
     const expr* free_holes(const expr* e);
 
     IFindPolynomial& find_polynomial_;
     IRender& render_;
-    IFindRenderCost& find_render_cost_;
+    IMeasureRenderCost& measure_render_cost_;
     IAddPolynomials& add_polynomials_;
     IMultiplyPolynomials& multiply_polynomials_;
     IPowerPolynomial& power_polynomial_;
     IFindQuotient& find_quotient_;
     IFindRoots& find_roots_;
+    ISplitByDegree& split_by_degree_;
     IMakeFunctor& make_functor_;
     IMakeVar& make_var_;
     IMeasureCost& measure_cost_;
     ISolveLinearSystem& solve_linear_system_;
+    IFindHole& find_hole_;
     std::vector<uint32_t> hole_symbols_;
 };
 
 #define POLY_HOLE_BINDER_TEMPLATE                                                                                 \
-    template<typename IFindPolynomial, typename IRender, typename IFindRenderCost, typename IAddPolynomials,      \
+    template<typename IFindPolynomial, typename IRender, typename IMeasureRenderCost, typename IAddPolynomials,      \
              typename IMultiplyPolynomials, typename IPowerPolynomial, typename IFindQuotient, typename IFindRoots, \
-             typename IMakeFunctor, typename IMakeVar, typename IMeasureCost, typename ISolveLinearSystem>
+             typename ISplitByDegree, typename IMakeFunctor, typename IMakeVar, typename IMeasureCost,             \
+             typename ISolveLinearSystem, typename IFindHole>
 #define POLY_HOLE_BINDER                                                                                         \
-    poly_hole_binder<IFindPolynomial, IRender, IFindRenderCost, IAddPolynomials, IMultiplyPolynomials,           \
-                     IPowerPolynomial, IFindQuotient, IFindRoots, IMakeFunctor, IMakeVar, IMeasureCost,           \
-                     ISolveLinearSystem>
+    poly_hole_binder<IFindPolynomial, IRender, IMeasureRenderCost, IAddPolynomials, IMultiplyPolynomials,           \
+                     IPowerPolynomial, IFindQuotient, IFindRoots, ISplitByDegree, IMakeFunctor, IMakeVar,         \
+                     IMeasureCost, ISolveLinearSystem, IFindHole>
 
 POLY_HOLE_BINDER_TEMPLATE POLY_HOLE_BINDER::poly_hole_binder(IFindPolynomial& find_polynomial,
                                                              IRender& render,
-                                                             IFindRenderCost& find_render_cost,
+                                                             IMeasureRenderCost& measure_render_cost,
                                                              IAddPolynomials& add_polynomials,
                                                              IMultiplyPolynomials& multiply_polynomials,
                                                              IPowerPolynomial& power_polynomial,
                                                              IFindQuotient& find_quotient,
                                                              IFindRoots& find_roots,
+                                                             ISplitByDegree& split_by_degree,
                                                              IMakeFunctor& make_functor,
                                                              IMakeVar& make_var,
                                                              IMeasureCost& measure_cost,
                                                              ISolveLinearSystem& solve_linear_system,
+                                                             IFindHole& find_hole,
                                                              std::vector<uint32_t> hole_symbols)
     : find_polynomial_(find_polynomial)
     , render_(render)
-    , find_render_cost_(find_render_cost)
+    , measure_render_cost_(measure_render_cost)
     , add_polynomials_(add_polynomials)
     , multiply_polynomials_(multiply_polynomials)
     , power_polynomial_(power_polynomial)
     , find_quotient_(find_quotient)
     , find_roots_(find_roots)
+    , split_by_degree_(split_by_degree)
     , make_functor_(make_functor)
     , make_var_(make_var)
     , measure_cost_(measure_cost)
     , solve_linear_system_(solve_linear_system)
+    , find_hole_(find_hole)
     , hole_symbols_(std::move(hole_symbols)) {}
 
 POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::detect(const expr* e, std::vector<rewrite>& out) {
-    if (!holds_hole(e))
+    if (find_hole_.find_hole(e) == nullptr)
         return;
     std::set<uint32_t> holes;
     bool known = true;
@@ -136,7 +144,8 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::detect(const expr* e, std::vect
     const size_t cost = measure_cost_.measure_cost(e);
     std::set<poly_polynomial> proposed;
     for (const uint32_t hole : holes) {
-        const std::vector<poly_polynomial> by_degree = split_by_degree(polynomial.value(), hole_symbols_[hole]);
+        const std::vector<poly_polynomial> by_degree =
+            split_by_degree_.split_by_degree(polynomial.value(), hole_symbols_[hole]);
         if (by_degree.size() < 2)
             continue;
         std::vector<poly_polynomial> candidates;
@@ -145,7 +154,7 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::detect(const expr* e, std::vect
             const std::optional<poly_polynomial> bound = substitute(by_degree, binding);
             if (!bound.has_value() || !proposed.insert(bound.value()).second)
                 continue;
-            if (find_render_cost_.find_cost(bound.value()) >= cost)
+            if (measure_render_cost_.measure_cost(bound.value()) >= cost)
                 continue;
             out.push_back([this, result = bound.value()]() { return free_holes(render_.render(result)); });
         }
@@ -156,7 +165,7 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::detect(const expr* e, std::vect
         const std::optional<poly_polynomial> bound = bind_jointly(polynomial.value(), holes, cancel_constant);
         if (!bound.has_value() || !proposed.insert(bound.value()).second)
             continue;
-        if (find_render_cost_.find_cost(bound.value()) >= cost)
+        if (measure_render_cost_.measure_cost(bound.value()) >= cost)
             continue;
         out.push_back([this, result = bound.value()]() { return free_holes(render_.render(result)); });
         return;
@@ -218,27 +227,6 @@ POLY_HOLE_BINDER_TEMPLATE std::optional<poly_polynomial> POLY_HOLE_BINDER::bind_
             bound.terms.erase(rest);
     }
     return bound;
-}
-
-// The coefficients of the polynomial in one variable, lowest degree first, each a polynomial in the others.
-POLY_HOLE_BINDER_TEMPLATE std::vector<poly_polynomial> POLY_HOLE_BINDER::split_by_degree(
-    const poly_polynomial& polynomial, uint32_t symbol) {
-    std::vector<poly_polynomial> by_degree(1);
-    for (const auto& [monomial, coefficient] : polynomial.terms) {
-        poly_monomial rest;
-        uint32_t degree = 0;
-        for (const poly_power& power : monomial.powers) {
-            if (power.variable == symbol) {
-                degree = power.exponent;
-                continue;
-            }
-            rest.powers.push_back(power);
-        }
-        if (by_degree.size() <= degree)
-            by_degree.resize(degree + 1);
-        by_degree[degree].terms.emplace(rest, coefficient);
-    }
-    return by_degree;
 }
 
 POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::collect_candidates(const std::vector<poly_polynomial>& by_degree,
@@ -351,15 +339,6 @@ POLY_HOLE_BINDER_TEMPLATE std::optional<integer> POLY_HOLE_BINDER::find_constant
     if (!constant)
         return std::nullopt;
     return polynomial.terms.begin()->second;
-}
-
-POLY_HOLE_BINDER_TEMPLATE bool POLY_HOLE_BINDER::holds_hole(const expr* e) {
-    if (std::holds_alternative<expr::var>(e->content))
-        return true;
-    for (const expr* arg : std::get<expr::functor>(e->content).args)
-        if (holds_hole(arg))
-            return true;
-    return false;
 }
 
 // e with each hole `?k` replaced by the variable `hole_symbols[k]`; `known` is cleared by a hole past them

@@ -57,7 +57,7 @@ std::string print(poly_kernel_manifest& kernel, const expr* e) {
 // The expression as a fraction of polynomials (n, d), built independently of the rules: a polynomial p is (p, 1), and
 // sums, differences, products, quotients and powers of fractions combine by the usual rules of fractions.
 std::optional<std::pair<const expr*, const expr*>> find_fraction(poly_kernel_manifest& kernel, const expr* e) {
-    if (kernel.expander_.find_polynomial(e).has_value())
+    if (kernel.polynomial_finder_.find_polynomial(e).has_value())
         return std::make_pair(e, kernel.literal_maker_.make_literal(1));
     const expr::functor* f = std::get_if<expr::functor>(&e->content);
     if (f == nullptr || f->args.size() != 2)
@@ -90,10 +90,10 @@ bool means_the_same(poly_kernel_manifest& kernel, const expr* best, const expr* 
     if (!left.has_value() || !right.has_value())
         return false;
     const uint32_t mul = kernel.poly_symbols_.mul;
-    const auto cross = kernel.expander_.find_polynomial(
+    const auto cross = kernel.polynomial_finder_.find_polynomial(
         kernel.exprs_.make_functor(mul, {left.value().first, right.value().second}));
     return cross.has_value()
-           && cross == kernel.expander_.find_polynomial(
+           && cross == kernel.polynomial_finder_.find_polynomial(
                            kernel.exprs_.make_functor(mul, {right.value().first, left.value().second}));
 }
 
@@ -150,7 +150,7 @@ problem random_problem(std::mt19937& rng, const std::string& name, const std::ve
         case 2: target = random_linear(rng, variables) + "^2 * " + random_linear(rng, variables); break;
         default: target = random_linear(rng, {variables.front()}) + "^3 + " + random_linear(rng, {"w"}) + "^2"; break;
     }
-    const expr* expanded = kernel.renderer_.render(kernel.expander_.find_polynomial(kernel.parser_.parse(target)).value());
+    const expr* expanded = kernel.renderer_.render(kernel.polynomial_finder_.find_polynomial(kernel.parser_.parse(target)).value());
     return problem{.name = name, .text = print(kernel, expanded), .target = target};
 }
 

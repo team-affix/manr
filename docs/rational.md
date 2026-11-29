@@ -17,7 +17,7 @@ polynomials over the integers. This is its first piece.
 - **`rat_quotient_canceller`** (local rule, in the full polynomial rule set): a quotient of polynomials whose
   denominator divides the numerator is the quotient (`(x^2 - 1) / (x - 1)` is `x + 1`, `(x^2 + 2xy + y^2) / (x + y)`
   is `x + y`); otherwise numerator and denominator are both divided by their greatest common
-  divisor (`(x^2 - 1) / (x^2 + 2x + 1)` is `(x - 1) / (x + 1)`, `poly_arithmetic::find_gcd`). Fires only when smaller.
+  divisor (`(x^2 - 1) / (x^2 + 2x + 1)` is `(x - 1) / (x + 1)`, `poly_gcd_finder::find_gcd`). Fires only when smaller.
 
 - **`rat_fraction_combiner`** (local rule, beside the canceller): a sum, difference, product or power of quotients
   and polynomials read as one quotient and cancelled. Quotients over one denominator add their numerators
@@ -32,7 +32,7 @@ polynomials over the integers. This is its first piece.
   integer root of the numerator pins it (`(x^2 - 4) / (x - ?0)` is `x + 2` with `?0 = 2`, #44). Every binding is checked
   by exact division.
 
-The gcd works in any number of variables (`poly_arithmetic::find_gcd`: in one variable Euclid over the rationals; in
+The gcd works in any number of variables (`poly_gcd_finder::find_gcd`: in one variable Euclid over the rationals; in
 several, contents and Euclid on primitive parts by pseudo-remainders over a main variable), so
 `(x^2 - y^2) / (x^2 - 2xy + y^2)` is `(x + y) / (x - y)` (#39).
 

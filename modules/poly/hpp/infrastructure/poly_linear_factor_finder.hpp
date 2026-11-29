@@ -8,7 +8,7 @@
 #include <set>
 #include <utility>
 #include <vector>
-#include "infrastructure/poly_arithmetic.hpp"
+#include "value_objects/poly_default_max_terms.hpp"
 #include "value_objects/integer.hpp"
 #include "value_objects/poly_polynomial.hpp"
 

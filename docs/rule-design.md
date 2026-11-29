@@ -170,7 +170,7 @@ None of this has been applied yet. These are the most promising opportunities, w
 |---|---|---|
 | `poly_factor_detector` | exact division for each of up to ~100 candidate divisors | modular divisibility check per candidate; only survivors get exact division |
 | `poly_linear_factor_finder` | exact big-integer evaluation of every rational root candidate | check P(s/t) · t^n ≡ 0 mod p first |
-| `poly_root_extractor` | recomputes q^n exactly after every term it adds | filter first: degree divisible by n, leading coefficient an exact n-th power, P(a) an n-th power residue mod p at a few points |
+| `poly_root_finder` | recomputes q^n exactly after every term it adds | filter first: degree divisible by n, leading coefficient an exact n-th power, P(a) an n-th power residue mod p at a few points |
 | `poly_like_terms` | expands every summand fully just to compare them | compare cached modular fingerprints; expand only summands whose fingerprints match |
 | `poly_collector`, `poly_horner_detector` | expand and render, then compare sizes | Horner needs a variable of degree >= 2 and at least two terms; the collector can bound the expanded size from the term count before rendering |
 | every detector | `find_polynomial` on every subterm | skip subterms whose signature rules them out (no variables, a single node, or a total degree the detector can't use) |

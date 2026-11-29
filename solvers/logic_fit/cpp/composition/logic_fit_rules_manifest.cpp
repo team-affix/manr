@@ -21,7 +21,7 @@ logic_fit_rules_manifest::logic_fit_rules_manifest(
                      .multiplexer = kernel.symbols_.intern_symbol("mux")}
     , point_symbol_(kernel.symbols_.intern_symbol("point"))
     , variables_(intern_inputs(kernel, arity))
-    , converter_(kernel.literal_maker_, kernel.exprs_, kernel.literal_table_, point_symbol_, variables_.size())
+    , converter_(kernel.literal_maker_, kernel.exprs_, point_symbol_)
     , evaluator_(kernel.literal_table_, kernel.literal_maker_, logic_symbols_, variables_)
     , binder_counter_(kernel.literal_table_, abs_symbols_)
     , applying_(binder_counter_, evaluator_)

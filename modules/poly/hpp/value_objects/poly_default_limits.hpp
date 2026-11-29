@@ -1,13 +1,13 @@
 #ifndef POLY_DEFAULT_LIMITS_HPP
 #define POLY_DEFAULT_LIMITS_HPP
 
-#include "infrastructure/poly_arithmetic.hpp"
-#include "infrastructure/poly_divisibility_filter.hpp"
-#include "infrastructure/poly_expander.hpp"
+#include "infrastructure/poly_division_screener.hpp"
 #include "infrastructure/poly_linear_factor_finder.hpp"
-#include "infrastructure/poly_root_extractor.hpp"
+#include "infrastructure/poly_polynomial_finder.hpp"
+#include "infrastructure/poly_root_finder.hpp"
 #include "rules/poly_factor_detector.hpp"
 #include "rules/poly_power_detector.hpp"
+#include "value_objects/poly_default_max_terms.hpp"
 #include "value_objects/poly_limits.hpp"
 
 // Every rule's own default limits, gathered for callers that configure a whole solver at once. The values live with

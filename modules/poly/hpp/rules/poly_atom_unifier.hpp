@@ -25,7 +25,7 @@
 // of `atom_symbols`, each remaining hole for one of `hole_symbols`), so `exp(2, n) - exp(?0, n)` is 0 with `?0 = 2`.
 // This is unification run on the atoms the polynomial rules cannot see into, generic over every domain's terms.
 template<typename IFindPolynomial, typename ISubtractPolynomials, typename IFindQuotient, typename IRender,
-         typename IMakeFunctor, typename IMakeVar, typename IMeasureCost>
+         typename IMakeFunctor, typename IMakeVar, typename IMeasureCost, typename IFindHole>
 struct poly_atom_unifier {
     poly_atom_unifier(IFindPolynomial& find_polynomial,
                       ISubtractPolynomials& subtract_polynomials,
@@ -34,6 +34,7 @@ struct poly_atom_unifier {
                       IMakeFunctor& make_functor,
                       IMakeVar& make_var,
                       IMeasureCost& measure_cost,
+                      IFindHole& find_hole,
                       poly_symbols symbols,
                       std::vector<uint32_t> hole_symbols,
                       std::vector<uint32_t> atom_symbols);
@@ -48,7 +49,6 @@ private:
     const expr* fill(const expr* e, const std::map<const expr*, uint32_t>& atoms, bool& known);
     const expr* unfill(const expr* e, const std::map<uint32_t, const expr*>& atoms);
     const expr* normalize(const expr* e);
-    static bool holds_hole(const expr* e);
 
     IFindPolynomial& find_polynomial_;
     ISubtractPolynomials& subtract_polynomials_;
@@ -57,6 +57,7 @@ private:
     IMakeFunctor& make_functor_;
     IMakeVar& make_var_;
     IMeasureCost& measure_cost_;
+    IFindHole& find_hole_;
     poly_symbols symbols_;
     std::vector<uint32_t> hole_symbols_;
     std::vector<uint32_t> atom_symbols_;
@@ -64,10 +65,10 @@ private:
 
 #define POLY_ATOM_UNIFIER_TEMPLATE                                                                              \
     template<typename IFindPolynomial, typename ISubtractPolynomials, typename IFindQuotient, typename IRender, \
-             typename IMakeFunctor, typename IMakeVar, typename IMeasureCost>
+             typename IMakeFunctor, typename IMakeVar, typename IMeasureCost, typename IFindHole>
 #define POLY_ATOM_UNIFIER                                                                                 \
     poly_atom_unifier<IFindPolynomial, ISubtractPolynomials, IFindQuotient, IRender, IMakeFunctor, IMakeVar, \
-                      IMeasureCost>
+                      IMeasureCost, IFindHole>
 
 POLY_ATOM_UNIFIER_TEMPLATE POLY_ATOM_UNIFIER::poly_atom_unifier(IFindPolynomial& find_polynomial,
                                                                 ISubtractPolynomials& subtract_polynomials,
@@ -76,6 +77,7 @@ POLY_ATOM_UNIFIER_TEMPLATE POLY_ATOM_UNIFIER::poly_atom_unifier(IFindPolynomial&
                                                                 IMakeFunctor& make_functor,
                                                                 IMakeVar& make_var,
                                                                 IMeasureCost& measure_cost,
+                                                                IFindHole& find_hole,
                                                                 poly_symbols symbols,
                                                                 std::vector<uint32_t> hole_symbols,
                                                                 std::vector<uint32_t> atom_symbols)
@@ -86,12 +88,13 @@ POLY_ATOM_UNIFIER_TEMPLATE POLY_ATOM_UNIFIER::poly_atom_unifier(IFindPolynomial&
     , make_functor_(make_functor)
     , make_var_(make_var)
     , measure_cost_(measure_cost)
+    , find_hole_(find_hole)
     , symbols_(symbols)
     , hole_symbols_(std::move(hole_symbols))
     , atom_symbols_(std::move(atom_symbols)) {}
 
 POLY_ATOM_UNIFIER_TEMPLATE void POLY_ATOM_UNIFIER::detect(const expr* e, std::vector<rewrite>& out) {
-    if (!holds_hole(e))
+    if (find_hole_.find_hole(e) == nullptr)
         return;
     std::vector<const expr*> atoms;
     collect_atoms(e, atoms);
@@ -100,12 +103,13 @@ POLY_ATOM_UNIFIER_TEMPLATE void POLY_ATOM_UNIFIER::detect(const expr* e, std::ve
     const size_t cost = measure_cost_.measure_cost(e);
     std::set<const expr*> proposed;
     for (const expr* holed : atoms) {
-        if (!holds_hole(holed))
+        if (find_hole_.find_hole(holed) == nullptr)
             continue;
         const expr::functor& pattern = std::get<expr::functor>(holed->content);
         for (const expr* ground : atoms) {
             const expr::functor& target = std::get<expr::functor>(ground->content);
-            if (holds_hole(ground) || target.id != pattern.id || target.args.size() != pattern.args.size())
+            const bool ground_holds_hole = find_hole_.find_hole(ground) != nullptr;
+            if (ground_holds_hole || target.id != pattern.id || target.args.size() != pattern.args.size())
                 continue;
             bindings_t bindings;
             bool matched = true;
@@ -150,7 +154,7 @@ POLY_ATOM_UNIFIER_TEMPLATE bool POLY_ATOM_UNIFIER::match(const expr* pattern, co
         bindings.emplace(hole->index, target);
         return true;
     }
-    if (!holds_hole(bound))
+    if (find_hole_.find_hole(bound) == nullptr)
         return false;
     bool known = true;
     const expr* filled = fill(bound, {}, known);
@@ -286,16 +290,6 @@ POLY_ATOM_UNIFIER_TEMPLATE const expr* POLY_ATOM_UNIFIER::normalize(const expr* 
     if (!polynomial.has_value())
         return nullptr;
     return unfill(render_.render(polynomial.value()), to_atom);
-}
-
-POLY_ATOM_UNIFIER_TEMPLATE bool POLY_ATOM_UNIFIER::holds_hole(const expr* e) {
-    if (std::holds_alternative<expr::var>(e->content))
-        return true;
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    for (const expr* arg : f.args)
-        if (holds_hole(arg))
-            return true;
-    return false;
 }
 
 #undef POLY_ATOM_UNIFIER

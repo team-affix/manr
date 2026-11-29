@@ -49,8 +49,8 @@
 struct logic_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
     // ---- support: what the hypotheses and rules use ----
-    struct converter_t : poly_sample_converter<kernel_t::literal_maker_t, expr_pool, arith_literal_table> {
-        using poly_sample_converter<kernel_t::literal_maker_t, expr_pool, arith_literal_table>::poly_sample_converter;
+    struct converter_t : poly_sample_converter<kernel_t::literal_maker_t, expr_pool> {
+        using poly_sample_converter<kernel_t::literal_maker_t, expr_pool>::poly_sample_converter;
     };
     struct evaluator_t : logic_evaluator<arith_literal_table, kernel_t::literal_maker_t> {
         using logic_evaluator<arith_literal_table, kernel_t::literal_maker_t>::logic_evaluator;

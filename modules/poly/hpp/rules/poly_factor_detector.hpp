@@ -15,7 +15,7 @@
 #include "value_objects/rewrite.hpp"
 
 // Detector: factors a subterm as `d * (p / d)`. Detection decides: for each candidate divisor (at most
-// `max_candidates` examined), the cheap divisibility filter rejects most; survivors get the exact division and an
+// `max_candidates` examined), the cheap division screener rejects most; survivors get the exact division and an
 // exact render-cost check. Only a d that divides p, leaves a nontrivial quotient, and gives a result no larger than
 // the subterm becomes a rewrite. The rewrite only builds it. Candidates:
 //   content      gcd of the coefficients times the monomial every term shares: 6x^2y + 9xy^2 -> 3xy(2x + 3y)
@@ -31,15 +31,15 @@ constexpr size_t k_poly_default_max_factor_candidates = 128;
 constexpr size_t k_poly_default_max_constant_divisors = 16;
 constexpr uint64_t k_poly_default_max_constant_divisor = 1000;
 
-template<typename IFindPolynomial, typename IMayDivide, typename IFindQuotient, typename IFindLinearFactors,
-         typename IRender, typename IFindRenderCost, typename IMakeFunctor, typename IMeasureCost>
+template<typename IFindPolynomial, typename IScreenDivision, typename IFindQuotient, typename IFindLinearFactors,
+         typename IRender, typename IMeasureRenderCost, typename IMakeFunctor, typename IMeasureCost>
 struct poly_factor_detector {
     poly_factor_detector(IFindPolynomial& find_polynomial,
-                         IMayDivide& may_divide,
+                         IScreenDivision& screen_division,
                          IFindQuotient& find_quotient,
                          IFindLinearFactors& find_linear_factors,
                          IRender& render,
-                         IFindRenderCost& find_render_cost,
+                         IMeasureRenderCost& measure_render_cost,
                          IMakeFunctor& make_functor,
                          IMeasureCost& measure_cost,
                          poly_symbols symbols,
@@ -52,11 +52,11 @@ private:
     static poly_polynomial make_linear(uint32_t v, int a, uint32_t w, int b, const integer& constant);
 
     IFindPolynomial& find_polynomial_;
-    IMayDivide& may_divide_;
+    IScreenDivision& screen_division_;
     IFindQuotient& find_quotient_;
     IFindLinearFactors& find_linear_factors_;
     IRender& render_;
-    IFindRenderCost& find_render_cost_;
+    IMeasureRenderCost& measure_render_cost_;
     IMakeFunctor& make_functor_;
     IMeasureCost& measure_cost_;
     poly_symbols symbols_;
@@ -66,19 +66,19 @@ private:
 };
 
 #define POLY_FACTOR_DETECTOR_TEMPLATE                                                                         \
-    template<typename IFindPolynomial, typename IMayDivide, typename IFindQuotient, typename IFindLinearFactors, \
-             typename IRender, typename IFindRenderCost, typename IMakeFunctor, typename IMeasureCost>
+    template<typename IFindPolynomial, typename IScreenDivision, typename IFindQuotient, typename IFindLinearFactors, \
+             typename IRender, typename IMeasureRenderCost, typename IMakeFunctor, typename IMeasureCost>
 #define POLY_FACTOR_DETECTOR                                                                                \
-    poly_factor_detector<IFindPolynomial, IMayDivide, IFindQuotient, IFindLinearFactors, IRender, IFindRenderCost, \
-                         IMakeFunctor, IMeasureCost>
+    poly_factor_detector<IFindPolynomial, IScreenDivision, IFindQuotient, IFindLinearFactors, IRender,     \
+                         IMeasureRenderCost, IMakeFunctor, IMeasureCost>
 
 POLY_FACTOR_DETECTOR_TEMPLATE POLY_FACTOR_DETECTOR::poly_factor_detector(
     IFindPolynomial& find_polynomial,
-    IMayDivide& may_divide,
+    IScreenDivision& screen_division,
     IFindQuotient& find_quotient,
     IFindLinearFactors& find_linear_factors,
     IRender& render,
-    IFindRenderCost& find_render_cost,
+    IMeasureRenderCost& measure_render_cost,
     IMakeFunctor& make_functor,
     IMeasureCost& measure_cost,
     poly_symbols symbols,
@@ -86,11 +86,11 @@ POLY_FACTOR_DETECTOR_TEMPLATE POLY_FACTOR_DETECTOR::poly_factor_detector(
     size_t max_constant_divisors,
     uint64_t max_constant_divisor)
     : find_polynomial_(find_polynomial)
-    , may_divide_(may_divide)
+    , screen_division_(screen_division)
     , find_quotient_(find_quotient)
     , find_linear_factors_(find_linear_factors)
     , render_(render)
-    , find_render_cost_(find_render_cost)
+    , measure_render_cost_(measure_render_cost)
     , make_functor_(make_functor)
     , measure_cost_(measure_cost)
     , symbols_(symbols)
@@ -172,7 +172,7 @@ POLY_FACTOR_DETECTOR_TEMPLATE void POLY_FACTOR_DETECTOR::detect(const expr* e, s
         if (examined == max_candidates_)
             return;
         ++examined;
-        if (!may_divide_.may_divide(polynomial, candidate))
+        if (!screen_division_.screen(polynomial, candidate))
             continue;
         const std::optional<poly_polynomial> quotient = find_quotient_.find_quotient(polynomial, candidate);
         if (!quotient.has_value())
@@ -183,7 +183,7 @@ POLY_FACTOR_DETECTOR_TEMPLATE void POLY_FACTOR_DETECTOR::detect(const expr* e, s
         if (trivial)
             continue;
         const size_t factored_cost =
-            1 + find_render_cost_.find_cost(candidate) + find_render_cost_.find_cost(quotient.value());
+            1 + measure_render_cost_.measure_cost(candidate) + measure_render_cost_.measure_cost(quotient.value());
         if (factored_cost > cost)
             continue;
         out.push_back([this, candidate, quotient = quotient.value()]() {

@@ -13,49 +13,55 @@
 #include "value_objects/poly_symbols.hpp"
 
 // Evaluates a polynomial expression at an input `point(v1, ..., vk)`, binding the i-th variable to the i-th
-// coordinate. Goes through the normal form (memoized by the expander), so any shape the rules produce evaluates the
-// same. No value for anything outside polynomial algebra (extension terms, piecewises) or using other variables.
+// coordinate. Goes through the normal form (memoized by the polynomial finder), so any shape the rules produce
+// evaluates the same. No value for anything outside polynomial algebra (extension terms, piecewises) or using other variables.
 //
 // A coordinate holding a hole (an input `point(?1)` of data whose key is unknown) gives the residual: the polynomial
 // with the literal coordinates evaluated and the others substituted, `?1^2 + 1` for `#0^2 + 1` at `point(?1)`, which a
 // matcher solves against the label. Any other coordinate that is not a literal gives no value.
-template<typename IFindPolynomial, typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
+template<typename IFindPolynomial, typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor,
+         typename IFindHole>
 struct poly_point_evaluator {
     poly_point_evaluator(IFindPolynomial& find_polynomial,
                          IFindLiteralValue& find_literal_value,
                          IMakeLiteral& make_literal,
                          IMakeFunctor& make_functor,
+                         IFindHole& find_hole,
                          poly_symbols symbols,
                          std::vector<uint32_t> variables);
     std::optional<const expr*> evaluate_at(const expr* e, const expr* input);
 private:
     const expr* make_residual(const poly_polynomial& polynomial, const std::map<uint32_t, integer>& coordinates,
                               const std::map<uint32_t, const expr*>& unknowns);
-    bool holds_hole(const expr* e);
 
     IFindPolynomial& find_polynomial_;
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
+    IFindHole& find_hole_;
     poly_symbols symbols_;
     std::vector<uint32_t> variables_;
 };
 
-#define POLY_POINT_EVALUATOR_TEMPLATE \
-    template<typename IFindPolynomial, typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
-#define POLY_POINT_EVALUATOR poly_point_evaluator<IFindPolynomial, IFindLiteralValue, IMakeLiteral, IMakeFunctor>
+#define POLY_POINT_EVALUATOR_TEMPLATE                                                                         \
+    template<typename IFindPolynomial, typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, \
+             typename IFindHole>
+#define POLY_POINT_EVALUATOR \
+    poly_point_evaluator<IFindPolynomial, IFindLiteralValue, IMakeLiteral, IMakeFunctor, IFindHole>
 
 POLY_POINT_EVALUATOR_TEMPLATE POLY_POINT_EVALUATOR::poly_point_evaluator(
     IFindPolynomial& find_polynomial,
     IFindLiteralValue& find_literal_value,
     IMakeLiteral& make_literal,
     IMakeFunctor& make_functor,
+    IFindHole& find_hole,
     poly_symbols symbols,
     std::vector<uint32_t> variables)
     : find_polynomial_(find_polynomial)
     , find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
+    , find_hole_(find_hole)
     , symbols_(symbols)
     , variables_(std::move(variables)) {}
 
@@ -75,7 +81,7 @@ POLY_POINT_EVALUATOR_TEMPLATE std::optional<const expr*> POLY_POINT_EVALUATOR::e
             coordinates.emplace(variables_[index], coordinate.value());
             continue;
         }
-        if (!holds_hole(point->args[index]))
+        if (find_hole_.find_hole(point->args[index]) == nullptr)
             return std::nullopt;
         unknowns.emplace(variables_[index], point->args[index]);
     }
@@ -128,15 +134,6 @@ POLY_POINT_EVALUATOR_TEMPLATE const expr* POLY_POINT_EVALUATOR::make_residual(
         sum = sum == nullptr ? term : make_functor_.make_functor(symbols_.add, {sum, term});
     }
     return sum == nullptr ? make_literal_.make_literal(integer(0)) : sum;
-}
-
-POLY_POINT_EVALUATOR_TEMPLATE bool POLY_POINT_EVALUATOR::holds_hole(const expr* e) {
-    if (std::holds_alternative<expr::var>(e->content))
-        return true;
-    for (const expr* arg : std::get<expr::functor>(e->content).args)
-        if (holds_hole(arg))
-            return true;
-    return false;
 }
 
 #undef POLY_POINT_EVALUATOR

@@ -1,5 +1,5 @@
-#ifndef POLY_EXPANDER_HPP
-#define POLY_EXPANDER_HPP
+#ifndef POLY_POLYNOMIAL_FINDER_HPP
+#define POLY_POLYNOMIAL_FINDER_HPP
 
 #include <cstdint>
 #include <optional>
@@ -19,8 +19,8 @@ template<typename IFindLiteralValue,
          typename ISubtractPolynomials,
          typename IMultiplyPolynomials,
          typename IPowerPolynomial>
-struct poly_expander {
-    poly_expander(IFindLiteralValue& find_literal_value,
+struct poly_polynomial_finder {
+    poly_polynomial_finder(IFindLiteralValue& find_literal_value,
                   IAddPolynomials& add_polynomials,
                   ISubtractPolynomials& subtract_polynomials,
                   IMultiplyPolynomials& multiply_polynomials,
@@ -41,13 +41,14 @@ private:
     std::unordered_map<const expr*, std::optional<poly_polynomial>> polynomials_;
 };
 
-#define POLY_EXPANDER_TEMPLATE                                                                  \
+#define POLY_POLYNOMIAL_FINDER_TEMPLATE                                                                  \
     template<typename IFindLiteralValue, typename IAddPolynomials, typename ISubtractPolynomials, \
              typename IMultiplyPolynomials, typename IPowerPolynomial>
-#define POLY_EXPANDER \
-    poly_expander<IFindLiteralValue, IAddPolynomials, ISubtractPolynomials, IMultiplyPolynomials, IPowerPolynomial>
+#define POLY_POLYNOMIAL_FINDER                                                                          \
+    poly_polynomial_finder<IFindLiteralValue, IAddPolynomials, ISubtractPolynomials, IMultiplyPolynomials, \
+                           IPowerPolynomial>
 
-POLY_EXPANDER_TEMPLATE POLY_EXPANDER::poly_expander(
+POLY_POLYNOMIAL_FINDER_TEMPLATE POLY_POLYNOMIAL_FINDER::poly_polynomial_finder(
     IFindLiteralValue& find_literal_value,
     IAddPolynomials& add_polynomials,
     ISubtractPolynomials& subtract_polynomials,
@@ -64,7 +65,7 @@ POLY_EXPANDER_TEMPLATE POLY_EXPANDER::poly_expander(
     , max_exponent_(max_exponent)
     , polynomials_() {}
 
-POLY_EXPANDER_TEMPLATE std::optional<poly_polynomial> POLY_EXPANDER::find_polynomial(const expr* e) {
+POLY_POLYNOMIAL_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_POLYNOMIAL_FINDER::find_polynomial(const expr* e) {
     const auto found = polynomials_.find(e);
     if (found != polynomials_.end())
         return found->second;
@@ -73,7 +74,7 @@ POLY_EXPANDER_TEMPLATE std::optional<poly_polynomial> POLY_EXPANDER::find_polyno
     return expanded;
 }
 
-POLY_EXPANDER_TEMPLATE std::optional<poly_polynomial> POLY_EXPANDER::expand(const expr* e) {
+POLY_POLYNOMIAL_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_POLYNOMIAL_FINDER::expand(const expr* e) {
     const expr::functor* f = std::get_if<expr::functor>(&e->content);
     if (f == nullptr)
         return std::nullopt;
@@ -110,7 +111,7 @@ POLY_EXPANDER_TEMPLATE std::optional<poly_polynomial> POLY_EXPANDER::expand(cons
     return std::nullopt;
 }
 
-#undef POLY_EXPANDER
-#undef POLY_EXPANDER_TEMPLATE
+#undef POLY_POLYNOMIAL_FINDER
+#undef POLY_POLYNOMIAL_FINDER_TEMPLATE
 
 #endif

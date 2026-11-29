@@ -1,5 +1,5 @@
-#ifndef POLY_ROOT_EXTRACTOR_HPP
-#define POLY_ROOT_EXTRACTOR_HPP
+#ifndef POLY_ROOT_FINDER_HPP
+#define POLY_ROOT_FINDER_HPP
 
 #include <cstdint>
 #include <optional>
@@ -19,54 +19,58 @@ template<typename IAddPolynomials,
          typename ISubtractPolynomials,
          typename IMultiplyPolynomials,
          typename IPowerPolynomial,
-         typename IFindQuotient>
-struct poly_root_extractor {
-    poly_root_extractor(IAddPolynomials& add_polynomials,
+         typename IFindQuotient,
+         typename IFindIntegerRoot>
+struct poly_root_finder {
+    poly_root_finder(IAddPolynomials& add_polynomials,
                         ISubtractPolynomials& subtract_polynomials,
                         IMultiplyPolynomials& multiply_polynomials,
                         IPowerPolynomial& power_polynomial,
                         IFindQuotient& find_quotient,
+                        IFindIntegerRoot& find_integer_root,
                         size_t max_starts = k_poly_default_max_root_starts);
     std::vector<poly_root> find_roots(const poly_polynomial& polynomial, uint32_t degree);
 private:
     std::optional<poly_root> find_root_from(const poly_polynomial& polynomial, uint32_t degree, const poly_polynomial& start);
-    static std::optional<integer> find_integer_root(const integer& value, uint32_t degree);
 
     IAddPolynomials& add_polynomials_;
     ISubtractPolynomials& subtract_polynomials_;
     IMultiplyPolynomials& multiply_polynomials_;
     IPowerPolynomial& power_polynomial_;
     IFindQuotient& find_quotient_;
+    IFindIntegerRoot& find_integer_root_;
     size_t max_starts_;
 };
 
-#define POLY_ROOT_EXTRACTOR_TEMPLATE                                                                       \
+#define POLY_ROOT_FINDER_TEMPLATE                                                                       \
     template<typename IAddPolynomials, typename ISubtractPolynomials, typename IMultiplyPolynomials, \
-             typename IPowerPolynomial, typename IFindQuotient>
-#define POLY_ROOT_EXTRACTOR                                                                       \
-    poly_root_extractor<IAddPolynomials, ISubtractPolynomials, IMultiplyPolynomials, IPowerPolynomial, \
-                        IFindQuotient>
+             typename IPowerPolynomial, typename IFindQuotient, typename IFindIntegerRoot>
+#define POLY_ROOT_FINDER                                                                       \
+    poly_root_finder<IAddPolynomials, ISubtractPolynomials, IMultiplyPolynomials, IPowerPolynomial, \
+                        IFindQuotient, IFindIntegerRoot>
 
-POLY_ROOT_EXTRACTOR_TEMPLATE POLY_ROOT_EXTRACTOR::poly_root_extractor(
+POLY_ROOT_FINDER_TEMPLATE POLY_ROOT_FINDER::poly_root_finder(
     IAddPolynomials& add_polynomials,
     ISubtractPolynomials& subtract_polynomials,
     IMultiplyPolynomials& multiply_polynomials,
     IPowerPolynomial& power_polynomial,
     IFindQuotient& find_quotient,
+    IFindIntegerRoot& find_integer_root,
     size_t max_starts)
     : add_polynomials_(add_polynomials)
     , subtract_polynomials_(subtract_polynomials)
     , multiply_polynomials_(multiply_polynomials)
     , power_polynomial_(power_polynomial)
     , find_quotient_(find_quotient)
+    , find_integer_root_(find_integer_root)
     , max_starts_(max_starts) {}
 
-POLY_ROOT_EXTRACTOR_TEMPLATE std::vector<poly_root> POLY_ROOT_EXTRACTOR::find_roots(
+POLY_ROOT_FINDER_TEMPLATE std::vector<poly_root> POLY_ROOT_FINDER::find_roots(
     const poly_polynomial& polynomial, uint32_t degree) {
     std::vector<poly_root> roots;
     size_t starts = 0;
     for (auto term = polynomial.terms.rbegin(); term != polynomial.terms.rend() && starts < max_starts_; ++term) {
-        const std::optional<integer> coefficient = find_integer_root(term->second, degree);
+        const std::optional<integer> coefficient = find_integer_root_.find_integer_root(term->second, degree);
         if (!coefficient.has_value())
             continue;
         poly_monomial monomial;
@@ -88,7 +92,7 @@ POLY_ROOT_EXTRACTOR_TEMPLATE std::vector<poly_root> POLY_ROOT_EXTRACTOR::find_ro
     return roots;
 }
 
-POLY_ROOT_EXTRACTOR_TEMPLATE std::optional<poly_root> POLY_ROOT_EXTRACTOR::find_root_from(
+POLY_ROOT_FINDER_TEMPLATE std::optional<poly_root> POLY_ROOT_FINDER::find_root_from(
     const poly_polynomial& polynomial, uint32_t degree, const poly_polynomial& start) {
     poly_polynomial scale;
     scale.terms.emplace(poly_monomial{}, integer(degree));
@@ -130,27 +134,7 @@ POLY_ROOT_EXTRACTOR_TEMPLATE std::optional<poly_root> POLY_ROOT_EXTRACTOR::find_
     return poly_root{.root = root, .degree = degree, .remainder = remainder.value()};
 }
 
-// The exact integer n-th root of value, if it has one, by bisection on [1, 2^(bits / n + 1)].
-POLY_ROOT_EXTRACTOR_TEMPLATE std::optional<integer> POLY_ROOT_EXTRACTOR::find_integer_root(
-    const integer& value, uint32_t degree) {
-    const bool even = degree % 2 == 0;
-    if (value == 0 || (even && value < 0))
-        return std::nullopt;
-    const integer magnitude = boost::multiprecision::abs(value);
-    integer low = 1;
-    integer high = integer(1) << (boost::multiprecision::msb(magnitude) / degree + 1);
-    while (low <= high) {
-        const integer middle = (low + high) / 2;
-        const integer raised = boost::multiprecision::pow(middle, degree);
-        if (raised == magnitude)
-            return value < 0 ? integer(-middle) : middle;
-        if (raised < magnitude) low = middle + 1;
-        else high = middle - 1;
-    }
-    return std::nullopt;
-}
-
-#undef POLY_ROOT_EXTRACTOR
-#undef POLY_ROOT_EXTRACTOR_TEMPLATE
+#undef POLY_ROOT_FINDER
+#undef POLY_ROOT_FINDER_TEMPLATE
 
 #endif

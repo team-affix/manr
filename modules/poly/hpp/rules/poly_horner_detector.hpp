@@ -37,7 +37,7 @@ POLY_HORNER_DETECTOR_TEMPLATE void POLY_HORNER_DETECTOR::detect(const expr* e, s
     const std::optional<poly_polynomial> polynomial = find_polynomial_.find_polynomial(e);
     if (!polynomial.has_value() || polynomial.value().terms.size() < 2)
         return;
-    const expr* horner = render_horner_.render_horner(polynomial.value());
+    const expr* horner = render_horner_.render(polynomial.value());
     if (measure_cost_.measure_cost(horner) >= measure_cost_.measure_cost(e))
         return;
     out.push_back([horner]() { return horner; });

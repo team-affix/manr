@@ -1,7 +1,6 @@
 #ifndef POLY_ITERATION_HYPOTHESES_HPP
 #define POLY_ITERATION_HYPOTHESES_HPP
 
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -29,6 +28,7 @@ template<typename IFindSamples,
          typename IInterpolate,
          typename IEvaluatePolynomial,
          typename IRender,
+         typename IFindIntegerRoot,
          typename IMakeIndex,
          typename IMakeFunctor>
 struct poly_iteration_hypotheses {
@@ -36,6 +36,7 @@ struct poly_iteration_hypotheses {
                               IInterpolate& interpolate,
                               IEvaluatePolynomial& evaluate_polynomial,
                               IRender& render,
+                              IFindIntegerRoot& find_integer_root,
                               IMakeIndex& make_index,
                               IMakeFunctor& make_functor,
                               abs_symbols symbols,
@@ -47,12 +48,12 @@ private:
     std::optional<dense_t> find_root(const dense_t& target, size_t degree, size_t count) const;
     static dense_t iterate(const dense_t& g, size_t count);
     static dense_t multiply(const dense_t& left, const dense_t& right);
-    static std::optional<integer> find_integer_root(const integer& value, size_t order);
 
     IFindSamples& find_samples_;
     IInterpolate& interpolate_;
     IEvaluatePolynomial& evaluate_polynomial_;
     IRender& render_;
+    IFindIntegerRoot& find_integer_root_;
     IMakeIndex& make_index_;
     IMakeFunctor& make_functor_;
     abs_symbols symbols_;
@@ -61,15 +62,17 @@ private:
 
 #define POLY_ITERATION_HYPOTHESES_TEMPLATE                                                                     \
     template<typename IFindSamples, typename IInterpolate, typename IEvaluatePolynomial, typename IRender, \
-             typename IMakeIndex, typename IMakeFunctor>
+             typename IFindIntegerRoot, typename IMakeIndex, typename IMakeFunctor>
 #define POLY_ITERATION_HYPOTHESES \
-    poly_iteration_hypotheses<IFindSamples, IInterpolate, IEvaluatePolynomial, IRender, IMakeIndex, IMakeFunctor>
+    poly_iteration_hypotheses<IFindSamples, IInterpolate, IEvaluatePolynomial, IRender, IFindIntegerRoot, IMakeIndex, \
+                              IMakeFunctor>
 
 POLY_ITERATION_HYPOTHESES_TEMPLATE POLY_ITERATION_HYPOTHESES::poly_iteration_hypotheses(
     IFindSamples& find_samples,
     IInterpolate& interpolate,
     IEvaluatePolynomial& evaluate_polynomial,
     IRender& render,
+    IFindIntegerRoot& find_integer_root,
     IMakeIndex& make_index,
     IMakeFunctor& make_functor,
     abs_symbols symbols,
@@ -78,6 +81,7 @@ POLY_ITERATION_HYPOTHESES_TEMPLATE POLY_ITERATION_HYPOTHESES::poly_iteration_hyp
     , interpolate_(interpolate)
     , evaluate_polynomial_(evaluate_polynomial)
     , render_(render)
+    , find_integer_root_(find_integer_root)
     , make_index_(make_index)
     , make_functor_(make_functor)
     , symbols_(symbols)
@@ -142,7 +146,8 @@ POLY_ITERATION_HYPOTHESES::find_root(const dense_t& target, size_t degree, size_
     size_t order = 0;
     for (size_t layer = 0, power = 1; layer < count; ++layer, power *= degree)
         order += power;
-    const std::optional<integer> magnitude = find_integer_root(abs(target.back()), order);
+    const std::optional<integer> magnitude =
+        find_integer_root_.find_integer_root(abs(target.back()), static_cast<uint32_t>(order));
     if (!magnitude.has_value())
         return std::nullopt;
     for (const integer& lead : {magnitude.value(), integer(-magnitude.value())}) {
@@ -187,17 +192,6 @@ POLY_ITERATION_HYPOTHESES_TEMPLATE typename POLY_ITERATION_HYPOTHESES::dense_t P
         for (size_t second = 0; second < right.size(); ++second)
             product[first + second] += left[first] * right[second];
     return product;
-}
-
-// The non-negative integer r with r^order = value, or nothing.
-POLY_ITERATION_HYPOTHESES_TEMPLATE std::optional<integer> POLY_ITERATION_HYPOTHESES::find_integer_root(
-    const integer& value, size_t order) {
-    const double estimate = std::pow(value.template convert_to<double>(), 1.0 / static_cast<double>(order));
-    const integer near = integer(static_cast<long long>(std::llround(estimate)));
-    for (const integer& candidate : {integer(near - 1), near, integer(near + 1)})
-        if (candidate >= 0 && boost::multiprecision::pow(candidate, static_cast<unsigned>(order)) == value)
-            return candidate;
-    return std::nullopt;
 }
 
 #undef POLY_ITERATION_HYPOTHESES

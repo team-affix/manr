@@ -16,7 +16,7 @@
 template<typename IMakeFunctor, typename IMakeLiteral, typename IRender>
 struct poly_horner_renderer {
     poly_horner_renderer(IMakeFunctor& make_functor, IMakeLiteral& make_literal, IRender& render, poly_symbols symbols);
-    const expr* render_horner(const poly_polynomial& polynomial);
+    const expr* render(const poly_polynomial& polynomial);
 private:
     const expr* make_power(uint32_t variable, uint32_t exponent);
 
@@ -36,7 +36,7 @@ POLY_HORNER_RENDERER_TEMPLATE POLY_HORNER_RENDERER::poly_horner_renderer(
     , render_(render)
     , symbols_(symbols) {}
 
-POLY_HORNER_RENDERER_TEMPLATE const expr* POLY_HORNER_RENDERER::render_horner(const poly_polynomial& polynomial) {
+POLY_HORNER_RENDERER_TEMPLATE const expr* POLY_HORNER_RENDERER::render(const poly_polynomial& polynomial) {
     std::map<uint32_t, uint32_t> degrees;
     for (const auto& [monomial, coefficient] : polynomial.terms)
         for (const poly_power& power : monomial.powers)
@@ -73,14 +73,14 @@ POLY_HORNER_RENDERER_TEMPLATE const expr* POLY_HORNER_RENDERER::render_horner(co
         const integer value = constant ? coefficient.terms.begin()->second : integer(0);
         if (!started) {
             started = true;
-            nested = constant && value == 1 ? nullptr : render_horner(coefficient);
+            nested = constant && value == 1 ? nullptr : render(coefficient);
             continue;
         }
         if (constant && value < 0) {
             nested = make_functor_.make_functor(symbols_.sub, {nested, make_literal_.make_literal(integer(-value))});
             continue;
         }
-        nested = make_functor_.make_functor(symbols_.add, {nested, render_horner(coefficient)});
+        nested = make_functor_.make_functor(symbols_.add, {nested, render(coefficient)});
     }
     if (previous == 0)
         return nested;

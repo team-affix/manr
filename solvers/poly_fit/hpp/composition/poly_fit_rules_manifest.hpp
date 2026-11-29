@@ -29,7 +29,6 @@
 #include "infrastructure/num_condition_atoms.hpp"
 #include "infrastructure/num_evaluator.hpp"
 #include "infrastructure/num_prime_table.hpp"
-#include "infrastructure/poly_interpolator.hpp"
 #include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
 #include "infrastructure/pw_combined_proposer.hpp"
@@ -104,10 +103,11 @@ struct poly_fit_rules_manifest {
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
-    struct iterations_t : poly_iteration_hypotheses<fit_t::converter_t, poly_interpolator, poly_interpolator,
-                                                    kernel_t::renderer_t, index_maker_t, expr_pool> {
-        using poly_iteration_hypotheses<fit_t::converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                        index_maker_t, expr_pool>::poly_iteration_hypotheses;
+    using iterations_base_t = poly_iteration_hypotheses<fit_t::sample_finder_t, fit_t::interpolator_t,
+                                                         fit_t::polynomial_evaluator_t, kernel_t::renderer_t,
+                                                         poly_integer_root_finder, index_maker_t, expr_pool>;
+    struct iterations_t : iterations_base_t {
+        using iterations_base_t::iterations_base_t;
     };
     using primes_base_t = num_prime_hypotheses<arith_literal_table, num_prime_table, num_prime_table, expr_pool>;
     struct primes_t : primes_base_t {

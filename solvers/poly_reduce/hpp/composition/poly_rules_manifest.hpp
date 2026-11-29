@@ -35,56 +35,62 @@ struct poly_rules_manifest {
     struct low_level_t : poly_local_rules<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
         using poly_local_rules<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::poly_local_rules;
     };
-    using collector_base_t = poly_collector<kernel_t::expander_t, kernel_t::renderer_t, kernel_t::renderer_t, expr_cost_measurer>;
+    using collector_base_t = poly_collector<kernel_t::polynomial_finder_t, kernel_t::renderer_t,
+                                            poly_render_cost_measurer, expr_cost_measurer>;
     struct collector_t : collector_base_t {
         using collector_base_t::collector_base_t;
     };
-    struct horner_t : poly_horner_detector<kernel_t::expander_t, kernel_t::horner_t, expr_cost_measurer> {
-        using poly_horner_detector<kernel_t::expander_t, kernel_t::horner_t, expr_cost_measurer>::poly_horner_detector;
+    struct horner_t : poly_horner_detector<kernel_t::polynomial_finder_t, kernel_t::horner_t, expr_cost_measurer> {
+        using poly_horner_detector<kernel_t::polynomial_finder_t, kernel_t::horner_t, expr_cost_measurer>::poly_horner_detector;
     };
-    using factor_base_t = poly_factor_detector<kernel_t::expander_t, poly_divisibility_filter, poly_arithmetic,
-                                               kernel_t::linear_factors_t, kernel_t::renderer_t, kernel_t::renderer_t,
-                                               expr_pool, expr_cost_measurer>;
+    using factor_base_t = poly_factor_detector<kernel_t::polynomial_finder_t, poly_division_screener,
+                                               kernel_t::quotient_finder_t, kernel_t::linear_factors_t,
+                                               kernel_t::renderer_t, poly_render_cost_measurer, expr_pool,
+                                               expr_cost_measurer>;
     struct factor_t : factor_base_t {
         using factor_base_t::factor_base_t;
     };
-    using power_base_t = poly_power_detector<kernel_t::expander_t, kernel_t::roots_t, kernel_t::renderer_t,
-                                             kernel_t::renderer_t, expr_pool, kernel_t::literal_maker_t,
+    using power_base_t = poly_power_detector<kernel_t::polynomial_finder_t, kernel_t::roots_t, kernel_t::renderer_t,
+                                             poly_render_cost_measurer, expr_pool, kernel_t::literal_maker_t,
                                              expr_cost_measurer>;
     struct power_t : power_base_t {
         using power_base_t::power_base_t;
     };
     struct splitter_t
-        : poly_component_splitter<kernel_t::expander_t, kernel_t::renderer_t, expr_pool, kernel_t::literal_maker_t> {
-        using poly_component_splitter<kernel_t::expander_t, kernel_t::renderer_t, expr_pool,
+        : poly_component_splitter<kernel_t::polynomial_finder_t, kernel_t::renderer_t, expr_pool, kernel_t::literal_maker_t> {
+        using poly_component_splitter<kernel_t::polynomial_finder_t, kernel_t::renderer_t, expr_pool,
                                       kernel_t::literal_maker_t>::poly_component_splitter;
     };
     struct like_terms_t
-        : poly_like_terms<kernel_t::expander_t, arith_literal_table, expr_pool, kernel_t::literal_maker_t,
+        : poly_like_terms<kernel_t::polynomial_finder_t, arith_literal_table, expr_pool, kernel_t::literal_maker_t,
                           expr_cost_measurer> {
-        using poly_like_terms<kernel_t::expander_t, arith_literal_table, expr_pool, kernel_t::literal_maker_t,
+        using poly_like_terms<kernel_t::polynomial_finder_t, arith_literal_table, expr_pool, kernel_t::literal_maker_t,
                               expr_cost_measurer>::poly_like_terms;
     };
-    using quotients_base_t = rat_quotient_canceller<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
-                                                    kernel_t::renderer_t, expr_pool, expr_cost_measurer>;
+    using quotients_base_t = rat_quotient_canceller<kernel_t::polynomial_finder_t, kernel_t::quotient_finder_t,
+                                                    kernel_t::gcd_finder_t, kernel_t::renderer_t, expr_pool,
+                                                    expr_cost_measurer>;
     struct quotients_t : quotients_base_t {
         using quotients_base_t::quotients_base_t;
     };
-    using fractions_base_t = rat_fraction_combiner<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
-                                                   poly_arithmetic, poly_arithmetic, poly_arithmetic, poly_arithmetic,
+    using fractions_base_t = rat_fraction_combiner<kernel_t::polynomial_finder_t, poly_adder, poly_subtractor,
+                                                   kernel_t::multiplier_t, kernel_t::exponentiator_t,
+                                                   kernel_t::quotient_finder_t, kernel_t::gcd_finder_t,
                                                    arith_literal_table, kernel_t::renderer_t, expr_pool,
                                                    expr_cost_measurer>;
     struct fractions_t : fractions_base_t {
         using fractions_base_t::fractions_base_t;
     };
-    using holes_base_t = poly_hole_binder<kernel_t::expander_t, kernel_t::renderer_t, kernel_t::renderer_t,
-                                          poly_arithmetic, poly_arithmetic, poly_arithmetic, poly_arithmetic,
-                                          kernel_t::roots_t, expr_pool, expr_pool, expr_cost_measurer,
-                                          arith_linear_solver>;
+    using holes_base_t = poly_hole_binder<kernel_t::polynomial_finder_t, kernel_t::renderer_t,
+                                          poly_render_cost_measurer, poly_adder, kernel_t::multiplier_t,
+                                          kernel_t::exponentiator_t, kernel_t::quotient_finder_t, kernel_t::roots_t,
+                                          poly_degree_splitter, expr_pool, expr_pool, expr_cost_measurer,
+                                          arith_linear_solver, hole_finder>;
     struct holes_t : holes_base_t {
         using holes_base_t::holes_base_t;
     };
-    using quotient_holes_base_t = rat_hole_binder<kernel_t::expander_t, poly_arithmetic, arith_linear_solver,
+    using quotient_holes_base_t = rat_hole_binder<kernel_t::polynomial_finder_t, kernel_t::quotient_finder_t,
+                                                  arith_linear_solver,
                                                   kernel_t::renderer_t, expr_pool, expr_cost_measurer>;
     struct quotient_holes_t : quotient_holes_base_t {
         using quotient_holes_base_t::quotient_holes_base_t;

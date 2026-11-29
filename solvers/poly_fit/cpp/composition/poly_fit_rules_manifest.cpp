@@ -44,7 +44,8 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , applying_(binder_counter_, body_)
     , evaluator_(reducer_, applying_)
     , pw_evaluator_(evaluator_, fit_.conditions_, pw_symbols_)
-    , iterations_(fit_.converter_, fit_.interpolator_, fit_.interpolator_, kernel.renderer_, index_maker_,
+    , iterations_(fit_.sample_finder_, fit_.interpolator_, fit_.polynomial_evaluator_, kernel.renderer_,
+                  kernel.integer_root_finder_, index_maker_,
                   kernel.exprs_, abs_symbols_)
     , primes_(kernel.literal_table_, prime_table_, prime_table_, kernel.exprs_, num_symbols_,
               kernel.symbols_.intern_symbol("#0"))

@@ -22,13 +22,13 @@ constexpr uint32_t k_poly_default_max_power_degree = 8;
 // Detection decides: for each degree with a possible starting term (a monomial that is an n-th power), it extracts
 // the roots and keeps the smallest q^n + r, by exact render cost, if smaller than the subterm. The rewrite only
 // builds it. q is rendered expanded; other rules may factor it.
-template<typename IFindPolynomial, typename IFindRoots, typename IRender, typename IFindRenderCost,
+template<typename IFindPolynomial, typename IFindRoots, typename IRender, typename IMeasureRenderCost,
          typename IMakeFunctor, typename IMakeLiteral, typename IMeasureCost>
 struct poly_power_detector {
     poly_power_detector(IFindPolynomial& find_polynomial,
                         IFindRoots& find_roots,
                         IRender& render,
-                        IFindRenderCost& find_render_cost,
+                        IMeasureRenderCost& measure_render_cost,
                         IMakeFunctor& make_functor,
                         IMakeLiteral& make_literal,
                         IMeasureCost& measure_cost,
@@ -43,7 +43,7 @@ private:
     IFindPolynomial& find_polynomial_;
     IFindRoots& find_roots_;
     IRender& render_;
-    IFindRenderCost& find_render_cost_;
+    IMeasureRenderCost& measure_render_cost_;
     IMakeFunctor& make_functor_;
     IMakeLiteral& make_literal_;
     IMeasureCost& measure_cost_;
@@ -52,17 +52,17 @@ private:
 };
 
 #define POLY_POWER_DETECTOR_TEMPLATE                                                                            \
-    template<typename IFindPolynomial, typename IFindRoots, typename IRender, typename IFindRenderCost, \
+    template<typename IFindPolynomial, typename IFindRoots, typename IRender, typename IMeasureRenderCost, \
              typename IMakeFunctor, typename IMakeLiteral, typename IMeasureCost>
 #define POLY_POWER_DETECTOR                                                                                   \
-    poly_power_detector<IFindPolynomial, IFindRoots, IRender, IFindRenderCost, IMakeFunctor, IMakeLiteral, \
+    poly_power_detector<IFindPolynomial, IFindRoots, IRender, IMeasureRenderCost, IMakeFunctor, IMakeLiteral, \
                         IMeasureCost>
 
 POLY_POWER_DETECTOR_TEMPLATE POLY_POWER_DETECTOR::poly_power_detector(
     IFindPolynomial& find_polynomial,
     IFindRoots& find_roots,
     IRender& render,
-    IFindRenderCost& find_render_cost,
+    IMeasureRenderCost& measure_render_cost,
     IMakeFunctor& make_functor,
     IMakeLiteral& make_literal,
     IMeasureCost& measure_cost,
@@ -71,7 +71,7 @@ POLY_POWER_DETECTOR_TEMPLATE POLY_POWER_DETECTOR::poly_power_detector(
     : find_polynomial_(find_polynomial)
     , find_roots_(find_roots)
     , render_(render)
-    , find_render_cost_(find_render_cost)
+    , measure_render_cost_(measure_render_cost)
     , make_functor_(make_functor)
     , make_literal_(make_literal)
     , measure_cost_(measure_cost)
@@ -120,9 +120,9 @@ POLY_POWER_DETECTOR_TEMPLATE std::optional<poly_root> POLY_POWER_DETECTOR::find_
         if (root.root.terms.size() < 2 && !root.remainder.terms.empty())
             continue;
         // pow(q, n) is 2 nodes beyond q; a remainder adds an add/sub node and itself.
-        size_t cost = find_render_cost_.find_cost(root.root) + 2;
+        size_t cost = measure_render_cost_.measure_cost(root.root) + 2;
         if (!root.remainder.terms.empty())
-            cost += 1 + find_render_cost_.find_cost(find_magnitude(root.remainder));
+            cost += 1 + measure_render_cost_.measure_cost(find_magnitude(root.remainder));
         if (cost >= smallest_cost)
             continue;
         smallest = root;

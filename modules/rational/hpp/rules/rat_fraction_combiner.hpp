@@ -21,7 +21,7 @@ constexpr uint32_t k_rat_default_max_exponent = 16;
 // cancels it: quotients over one denominator add their numerators (`x / (x + 1) + 1 / (x + 1)` is 1), others meet
 // over the product of their denominators (`1 / (x - 1) - 1 / (x + 1)` is `2 / (x^2 - 1)`), a product folds its
 // factors into one quotient (`(x^2 + 1) / (x + 1) * (x + 1)` is `x^2 + 1`), and the result loses its common factor
-// (`poly_arithmetic::find_gcd`, in any number of variables) and integer content, with a positive leading coefficient
+// (`poly_gcd_finder::find_gcd`, in any number of variables) and integer content, with a positive leading coefficient
 // below. The combined form also has a value where a cancelled factor was 0 (`rat_quotient_canceller`). Fires only when
 // smaller, on an expression holding a quotient below its root (a lone quotient is the canceller's).
 template<typename IFindPolynomial, typename IAddPolynomials, typename ISubtractPolynomials,

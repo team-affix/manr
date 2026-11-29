@@ -115,12 +115,12 @@ struct seq_fit_rules_manifest {
         using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
                                     arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
     };
-    struct closer_t : seq_power_closer<body_finder_t, kernel_t::expander_t, arith_literal_table,
+    struct closer_t : seq_power_closer<body_finder_t, kernel_t::polynomial_finder_t, arith_literal_table,
                                        kernel_t::literal_maker_t, expr_pool> {
-        using seq_power_closer<body_finder_t, kernel_t::expander_t, arith_literal_table, kernel_t::literal_maker_t,
+        using seq_power_closer<body_finder_t, kernel_t::polynomial_finder_t, arith_literal_table, kernel_t::literal_maker_t,
                                expr_pool>::seq_power_closer;
     };
-    using linear_closer_base_t = seq_linear_closer<body_finder_t, kernel_t::expander_t, arith_literal_table,
+    using linear_closer_base_t = seq_linear_closer<body_finder_t, kernel_t::polynomial_finder_t, arith_literal_table,
                                                    kernel_t::literal_maker_t, expr_pool, arith_linear_solver,
                                                    expr_cost_measurer>;
     struct linear_closer_t : linear_closer_base_t {
@@ -140,8 +140,9 @@ struct seq_fit_rules_manifest {
         using seq_power_merger<arith_literal_table, kernel_t::literal_maker_t, expr_pool,
                                expr_cost_measurer>::seq_power_merger;
     };
-    using atoms_base_t = poly_atom_unifier<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
-                                           kernel_t::renderer_t, expr_pool, expr_pool, expr_cost_measurer>;
+    using atoms_base_t = poly_atom_unifier<kernel_t::polynomial_finder_t, poly_subtractor, kernel_t::quotient_finder_t,
+                                           kernel_t::renderer_t, expr_pool, expr_pool, expr_cost_measurer,
+                                           hole_finder>;
     struct atoms_t : atoms_base_t {
         using atoms_base_t::atoms_base_t;
     };

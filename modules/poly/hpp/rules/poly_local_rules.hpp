@@ -5,7 +5,7 @@
 #include <optional>
 #include <variant>
 #include <vector>
-#include "infrastructure/poly_expander.hpp"
+#include "infrastructure/poly_polynomial_finder.hpp"
 #include "value_objects/expr.hpp"
 #include "value_objects/integer.hpp"
 #include "value_objects/poly_symbols.hpp"
@@ -80,7 +80,7 @@ POLY_LOCAL_RULES_TEMPLATE void POLY_LOCAL_RULES::detect(const expr* e, std::vect
     if (lhs_value.has_value() && rhs_value.has_value()) {
         const integer& l = lhs_value.value();
         const integer& r = rhs_value.value();
-        // A power folds only for exponents the expander also accepts.
+        // A power folds only for exponents the polynomial finder also accepts.
         const bool foldable = !pow || (r >= 0 && r <= max_exponent_);
         if (add) out.push_back([result = make_literal_.make_literal(integer(l + r))]() { return result; });
         if (sub) out.push_back([result = make_literal_.make_literal(integer(l - r))]() { return result; });

@@ -23,7 +23,8 @@
 #include "composition/poly_fit_manifest.hpp"
 #include "composition/poly_fit_mcts_manifest.hpp"
 #include "composition/poly_kernel_manifest.hpp"
-#include "infrastructure/poly_interpolator.hpp"
+#include "infrastructure/poly_monomial_evaluator.hpp"
+#include "infrastructure/poly_polynomial_evaluator.hpp"
 #include "value_objects/poly_default_limits.hpp"
 #include "value_objects/poly_fit_default_limits.hpp"
 
@@ -91,10 +92,11 @@ std::vector<poly_sample> sample(const fit_problem& p) {
     std::vector<uint32_t> ids;
     for (const std::string& variable : p.variables)
         ids.push_back(kernel.symbols_.intern_symbol(variable));
-    const poly_interpolator evaluator{ids, k_poly_fit_default_max_unknowns};
+    const poly_monomial_evaluator monomial_evaluator{ids};
+    const poly_polynomial_evaluator<const poly_monomial_evaluator> evaluator{monomial_evaluator};
     std::vector<poly_polynomial> polynomials;
     for (const piece& part : p.pieces)
-        polynomials.push_back(kernel.expander_.find_polynomial(kernel.parser_.parse(part.text)).value());
+        polynomials.push_back(kernel.polynomial_finder_.find_polynomial(kernel.parser_.parse(part.text)).value());
     std::vector<poly_sample> samples;
     std::vector<int> coordinates(p.variables.size(), p.low);
     while (true) {
