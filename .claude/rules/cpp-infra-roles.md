@@ -11,9 +11,13 @@ An active infra DOES A THING. It is the doer of one verb.
 - It has exactly ONE public function, and that function is the verb: `normalizer::normalize(...)`,
   `parser::parse(...)`. Constructor and destructor aside, nothing else is public.
 - Everything else it needs is a private helper or an injected collaborator.
-- If you struggle to find the precise verb, RECONSIDER THE ARCHITECTURE. A type whose job takes a long, compound or
-  vague name (`list_fold_body_candidate_screener_and_proposer`, `data_handler`) does more than one thing or the wrong
-  thing. Do not settle for the long name: split the type or rethink its job until one short, precise verb names it.
+- Make the verb AS CLEAR AS POSSIBLE: a plain, conventional programming verb a reader understands at once (`parse`,
+  `evaluate`, `normalize`, `sort`, `merge`), never a confusing, invented or unconventional one (`transmogrify`,
+  `reconcile_shape`, `canonicalize_ish`).
+- If you struggle to find the precise verb, RECONSIDER THE ARCHITECTURE. A type whose job takes a long, compound,
+  vague, confusing or unconventional name (`list_fold_body_candidate_screener_and_proposer`, `data_handler`) does more
+  than one thing or the wrong thing. Do not settle for that name: split the type or rethink its job until one short,
+  clear verb names it.
 
 ```cpp
 // GOOD: the doer of one verb, one public function named for the verb
