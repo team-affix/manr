@@ -148,8 +148,10 @@ struct seq_fit_rules_manifest {
     struct unfolder_t : seq_unfolder<body_finder_t, expr_pool> {
         using seq_unfolder<body_finder_t, expr_pool>::seq_unfolder;
     };
-    struct open_lists_t : seq_open_list_reader<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
-        using seq_open_list_reader<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::seq_open_list_reader;
+    struct open_lists_t
+        : seq_open_list_reader<arith_literal_table, hole_finder, kernel_t::literal_maker_t, expr_pool> {
+        using seq_open_list_reader<arith_literal_table, hole_finder, kernel_t::literal_maker_t,
+                                   expr_pool>::seq_open_list_reader;
     };
     struct power_merger_t : seq_power_merger<arith_literal_table, kernel_t::literal_maker_t, expr_pool,
                                              expr_cost_measurer> {

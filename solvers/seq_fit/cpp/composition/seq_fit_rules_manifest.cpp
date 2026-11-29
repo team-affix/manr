@@ -67,8 +67,8 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
                      linear_solver_, kernel.cost_measurer_, seq_symbols_, kernel.poly_symbols_)
     , unfolder_(body_finder_, kernel.exprs_, seq_symbols_)
     , merger_(binder_counter_, kernel.literal_maker_, kernel.exprs_, abs_symbols_)
-    , open_lists_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.symbols_.intern_symbol("cons"),
-                  point_symbol_, seq_symbols_.tabulation, pw_symbols_)
+    , open_lists_(kernel.literal_table_, kernel.hole_finder_, kernel.literal_maker_, kernel.exprs_,
+                  kernel.symbols_.intern_symbol("cons"), point_symbol_, seq_symbols_.tabulation, pw_symbols_)
     , power_merger_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.cost_measurer_, seq_symbols_,
                     kernel.poly_symbols_)
     , atoms_(kernel.polynomial_finder_, kernel.subtractor_, kernel.quotient_finder_, kernel.renderer_, kernel.exprs_,
