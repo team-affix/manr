@@ -163,7 +163,7 @@ would get there anyway, not the only roads.
   then also a hole binder.
 - **An exhaustive floor.** Enumerate candidate expressions in order of size over the functor set and check each
   against the data (the evaluator) or the expression (a normal-form oracle, or evaluation on a finite domain). It is
-  minimal by construction and slow; `prog_enumerative_hypotheses` is one domain's instance of it.
+  minimal by construction and slow; `prog_enumerator` is one domain's instance of it.
 - **Search that interleaves.** The fast layer runs first; the complete layer gets a share of the budget, dovetailed
   (a growing share of time, never starved by detectors), in an e-graph or MCTS that keeps non-shrinking steps.
   Results from either layer compete on size as today.

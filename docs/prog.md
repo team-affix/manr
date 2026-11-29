@@ -36,24 +36,32 @@ to an input (`lams(k, b)` to `point(a1, ..., ak)`, the first `#(k-1)`, the last 
 coordinates as its indices. The enumerator and the decomposer write functions with `prog_lambda_maker` and check
 values against outputs with `prog_relation_matcher::match`.
 
-## The enumerator (`prog_enumerative_hypotheses`)
+## The enumerator (`prog_enumerator`)
 
-The one detector: the smallest program of the grammar that reproduces every sample, bottom-up by size.
+The one search: `prog_enumerator::enumerate(enumeration)` finds the smallest term of the grammar an enumeration
+(`prog_enumeration`) asks for, bottom-up by size. Three thin doers ask it:
+
+- `prog_program_finder::find_program(spec, max_size, max_terms)`: a program that meets a specification, over its first
+  24 environments (the probes; a candidate that matches them is checked on the rest);
+- `prog_hole_filler::fill_hole(hole)`: the content of a hole (`prog_hole`), over the hole's own scope (64 environments
+  at most), checked through its frames;
+- `prog_enumerative_hypotheses::propose_hypotheses`: the program of a whole data set, its specification built by
+  `prog_spec_builder::build_spec` (the samples without holes, a tuple input as several inputs). It needs three samples,
+  and results are memoized per sample set, at most three sets searched (the piecewise rules ask again for subsets).
 
 - **Types** are read from the values (integer, list of integers, list of lists, tree, record, list of records), and
   the grammar is typed: each production has a result type and argument types, lambda arguments a context of their own
   (the enclosing variables plus the parameters), two lambdas deep at most (a filter in a fold's step, a fold in a
   map's body).
 - **Observational equivalence**: a term is kept only when its values on its context's probe environments differ from
-  every smaller term's. At the top they are the samples' inputs (24 at most; a candidate that matches them is checked
-  on the rest); a lambda's parameters range over values pooled from the data.
+  every smaller term's. At the top they are the enumeration's (a program's probes, or a hole's scope); a lambda's
+  parameters range over values pooled from the data.
 - **Bounds**: body sizes (8 nodes for one parameter, 5 for more, less nested), base sizes (2), banks per type and size
   (2000, filled in grammar order: higher-order programs and list primitives first, arithmetic last), and a term
-  budget. Commutative operations are built in one order; operations on literals alone are skipped. Results are
-  memoized per sample set, and at most three sets are searched (the piecewise rules ask again for subsets).
-- **Deductions** read larger programs backwards from the outputs, over the terms built so far: `out = A op B` (+, -,
-  *: B's values looked up), `map`, `zipwith` and `scan` over small list terms (the body found by evaluating the body
-  bank on examples the outputs give), `fold` and `tfold` over the inputs (the base from the empty samples, the body
+  budget. Commutative operations are built in one order; operations on literals alone are skipped.
+- **Deductions** (for a program, not a hole's content) read larger programs backwards from the outputs, over the
+  terms built so far: `out = A op B` (+, -, *: B's values looked up), `map`, `zipwith` and `scan` over small list
+  terms (the body found by evaluating the body bank on examples the outputs give), `fold` and `tfold` over the inputs (the base from the empty samples, the body
   screened on one-element lists or nodes over two leaves), and folds of computed lists. The smallest candidate wins.
 
 ## Composition: decomposing the data (`prog_decomposing_hypotheses`)
@@ -71,7 +79,7 @@ and a budget of searches, not by the enumerator's size. Three kinds of step:
   kept, any nonzero value meaning kept); `append(A, B)` (the outputs split at an input's length); a tree map (an input
   tree of each output's shape: f's specification is each node's value to its image).
 - **Frames with a hole.** When the outputs do not determine the step's input, the step is a frame and the function
-  inside it a hole, enumerated in the hole's own scope (`prog_hole`, the enumerator's `fill_hole`) and checked through
+  inside it a hole, enumerated in the hole's own scope (`prog_hole`, `prog_hole_filler::fill_hole`) and checked through
   the frame: a count `length(filter(lam(□), L))`, a sum `fold(lam(lam(#1 + □)), 0, L)`, a tree sum, and under a
   `sort` (where the order is lost) `map(lam(□), L)` and `filter(lam(□), L)`.
 - **Helpers.** An output that combines one function of two inputs is `let(lam(g), c(app(#0, a), app(#0, b)))`, for c
@@ -79,8 +87,9 @@ and a budget of searches, not by the enumerator's size. Three kinds of step:
   searched at its own size instead of twice its size. A fragment that recurs in any found program is named as a
   helper afterwards by `abs_helper_abstractor` (wired into `prog_fit`), when that shrinks it.
 
-The specification at the top goes to the enumerator's own hypothesis source; below the top, each specification is
-first given to the enumerator (`find_program`, with a small budget), then split. Splits are memoized per
+The specification at the top is the data set's (`prog_spec_builder`), memoized per sample set as in the enumerator's
+hypothesis source; each specification is first given to the enumerator (`prog_program_finder::find_program`, with a
+large budget at the top and a small one below), then split. Splits are memoized per
 specification (a specification is not split inside itself, so a reverse of a reverse stops), and every result is
 checked on every sample.
 

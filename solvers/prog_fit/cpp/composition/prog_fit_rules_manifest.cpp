@@ -40,13 +40,17 @@ prog_fit_rules_manifest::prog_fit_rules_manifest(kernel_t& kernel, const std::ve
     , shifter_(index_table_, index_maker_, bound_counter_, kernel.exprs_)
     , substituter_(index_table_, shifter_, bound_counter_, kernel.exprs_)
     , reducer_(substituter_, shifter_, binder_counter_, kernel.literal_maker_, kernel.exprs_, abs_symbols_)
+    , spec_builder_(kernel.hole_finder_, prog_symbols_.point)
+    , enumerator_(interpreter_, matcher_, kernel.literal_table_, kernel.literal_maker_, index_maker_, kernel.exprs_,
+                  element_finder_, lambda_maker_, kernel.cost_measurer_, prog_symbols_)
+    , program_finder_(enumerator_)
+    , hole_filler_(enumerator_)
     , points_(parse_samples(parser_, samples))
     , constants_(kernel.cost_measurer_)
-    , programs_(interpreter_, matcher_, kernel.literal_table_, kernel.literal_maker_, index_maker_, kernel.exprs_,
-                element_finder_, lambda_maker_, kernel.cost_measurer_, kernel.hole_finder_, prog_symbols_)
-    , compositions_(programs_, programs_, interpreter_, matcher_, kernel.literal_table_, kernel.literal_maker_,
+    , programs_(spec_builder_, program_finder_)
+    , compositions_(program_finder_, hole_filler_, interpreter_, matcher_, kernel.literal_table_, kernel.literal_maker_,
                     index_maker_, kernel.exprs_, kernel.exprs_, element_finder_, list_maker_, lambda_maker_,
-                    kernel.cost_measurer_, kernel.hole_finder_, prog_symbols_)
+                    kernel.cost_measurer_, spec_builder_, prog_symbols_)
     , hypotheses_(constants_, compositions_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
                  kernel.exprs_, pw_symbols_, prog_symbols_.point, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,

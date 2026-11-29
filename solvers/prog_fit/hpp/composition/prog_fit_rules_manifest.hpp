@@ -23,10 +23,14 @@
 #include "infrastructure/abs_reducer.hpp"
 #include "infrastructure/abs_substituter.hpp"
 #include "infrastructure/prog_condition_evaluator.hpp"
+#include "infrastructure/prog_enumerator.hpp"
 #include "infrastructure/prog_evaluator.hpp"
+#include "infrastructure/prog_hole_filler.hpp"
 #include "infrastructure/prog_interpreter.hpp"
 #include "infrastructure/prog_lambda_maker.hpp"
+#include "infrastructure/prog_program_finder.hpp"
 #include "infrastructure/prog_relation_matcher.hpp"
+#include "infrastructure/prog_spec_builder.hpp"
 #include "infrastructure/prog_value_parser.hpp"
 #include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
@@ -43,10 +47,11 @@
 
 // The rules for fitting generic programs to data of any shape (integers, lists, nested lists, trees, records, tuples
 // of inputs), on a polynomial kernel: the samples, parsed from text (`prog_value_parser`), become a piecewise with an
-// open catch-all; the piecewise rules bind it to constants and to the smallest program the enumerator finds
-// (`prog_enumerative_hypotheses`), run by the decomposer that also finds programs of many steps
+// open catch-all; the piecewise rules bind it to constants and to programs of many steps found by the decomposer
 // (`prog_decomposing_hypotheses`: each step read off the outputs, the rest solved recursively, helpers used twice),
-// evaluated by the program interpreter; the polynomial rules compress bodies, and a fragment that recurs around
+// each step the smallest the enumerator finds (`prog_enumerator`, through `prog_program_finder` and
+// `prog_hole_filler`; `prog_enumerative_hypotheses` proposes its program for a whole data set), evaluated by the
+// program interpreter; the polynomial rules compress bodies, and a fragment that recurs around
 // different arguments is named once as a helper (`abs_helper_abstractor`).
 struct prog_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
@@ -101,22 +106,33 @@ struct prog_fit_rules_manifest {
         using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literal_maker_t,
                           expr_pool>::abs_reducer;
     };
+    struct spec_builder_t : prog_spec_builder<hole_finder> {
+        using prog_spec_builder<hole_finder>::prog_spec_builder;
+    };
+    using enumerator_base_t = prog_enumerator<interpreter_t, matcher_t, arith_literal_table, kernel_t::literal_maker_t,
+                                              index_maker_t, expr_pool, list_element_finder, lambda_maker_t,
+                                              expr_cost_measurer>;
+    struct enumerator_t : enumerator_base_t {
+        using enumerator_base_t::enumerator_base_t;
+    };
+    struct program_finder_t : prog_program_finder<enumerator_t> {
+        using prog_program_finder<enumerator_t>::prog_program_finder;
+    };
+    struct hole_filler_t : prog_hole_filler<enumerator_t> {
+        using prog_hole_filler<enumerator_t>::prog_hole_filler;
+    };
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
     struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
         using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
-    using programs_base_t = prog_enumerative_hypotheses<interpreter_t, matcher_t, arith_literal_table,
-                                                        kernel_t::literal_maker_t, index_maker_t, expr_pool,
-                                                        list_element_finder, lambda_maker_t, expr_cost_measurer,
-                                                        hole_finder>;
-    struct programs_t : programs_base_t {
-        using programs_base_t::programs_base_t;
+    struct programs_t : prog_enumerative_hypotheses<spec_builder_t, program_finder_t> {
+        using prog_enumerative_hypotheses<spec_builder_t, program_finder_t>::prog_enumerative_hypotheses;
     };
-    using compositions_base_t = prog_decomposing_hypotheses<programs_t, programs_t, interpreter_t, matcher_t,
+    using compositions_base_t = prog_decomposing_hypotheses<program_finder_t, hole_filler_t, interpreter_t, matcher_t,
                                                             arith_literal_table, kernel_t::literal_maker_t,
                                                             index_maker_t, expr_pool, expr_pool, list_element_finder,
                                                             list_maker_t, lambda_maker_t, expr_cost_measurer,
-                                                            hole_finder>;
+                                                            spec_builder_t>;
     struct compositions_t : compositions_base_t {
         using compositions_base_t::compositions_base_t;
     };
@@ -186,6 +202,10 @@ struct prog_fit_rules_manifest {
     shifter_t shifter_;
     substituter_t substituter_;
     reducer_t reducer_;
+    spec_builder_t spec_builder_;
+    enumerator_t enumerator_;
+    program_finder_t program_finder_;
+    hole_filler_t hole_filler_;
     std::vector<pw_data_point> points_;
     // hypotheses
     constants_t constants_;

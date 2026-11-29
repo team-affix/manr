@@ -28,8 +28,9 @@ constexpr uint32_t k_prog_hole_marker = 1u << 29;
 constexpr size_t k_prog_default_unbounded = 1u << 20;
 
 // Hypothesis source: programs found by decomposing the data top-down, so a program of many steps is found as many
-// small searches (`docs/prog.md`, composition). A specification (`prog_spec`: environments, outputs, a relation) is
-// solved by the enumerator (`find_program`) when small, else split by the step its outputs show:
+// small searches (`docs/prog.md`, composition). A specification (`prog_spec`: environments, outputs, a relation; at
+// the top, the data set's, from `build_spec`) is solved by the enumerator (`find_program`) when small, else split by
+// the step its outputs show:
 //
 // - a step whose input the outputs determine (its inverse is computed from the data, and the rest is a new
 //   specification, solved recursively): `reverse` (the outputs reversed); `sort` and `sort(unique(..))` (sorted
@@ -53,7 +54,7 @@ constexpr size_t k_prog_default_unbounded = 1u << 20;
 template<typename IFindProgram, typename IFillHole, typename IInterpret, typename IMatchRelation,
          typename IFindLiteralValue, typename IMakeLiteral, typename IMakeIndex, typename IMakeFunctor,
          typename IMakeVar, typename IFindElements, typename IMakeList, typename IMakeLambda, typename IMeasureCost,
-         typename IFindHole>
+         typename IBuildSpec>
 struct prog_decomposing_hypotheses {
     prog_decomposing_hypotheses(IFindProgram& find_program,
                                 IFillHole& fill_hole,
@@ -68,7 +69,7 @@ struct prog_decomposing_hypotheses {
                                 IMakeList& make_list,
                                 IMakeLambda& make_lambda,
                                 IMeasureCost& measure_cost,
-                                IFindHole& find_hole,
+                                IBuildSpec& build_spec,
                                 prog_symbols symbols,
                                 size_t max_depth = k_prog_default_max_depth,
                                 size_t top_terms = k_prog_default_top_terms,
@@ -114,7 +115,7 @@ private:
     IMakeList& make_list_;
     IMakeLambda& make_lambda_;
     IMeasureCost& measure_cost_;
-    IFindHole& find_hole_;
+    IBuildSpec& build_spec_;
     prog_symbols symbols_;
     size_t max_depth_;
     size_t top_terms_;
@@ -132,11 +133,11 @@ private:
     template<typename IFindProgram, typename IFillHole, typename IInterpret, typename IMatchRelation,        \
              typename IFindLiteralValue, typename IMakeLiteral, typename IMakeIndex, typename IMakeFunctor,   \
              typename IMakeVar, typename IFindElements, typename IMakeList, typename IMakeLambda,             \
-             typename IMeasureCost, typename IFindHole>
+             typename IMeasureCost, typename IBuildSpec>
 #define PROG_DECOMPOSING_HYPOTHESES                                                                             \
     prog_decomposing_hypotheses<IFindProgram, IFillHole, IInterpret, IMatchRelation, IFindLiteralValue,       \
                                 IMakeLiteral, IMakeIndex, IMakeFunctor, IMakeVar, IFindElements, IMakeList,   \
-                                IMakeLambda, IMeasureCost, IFindHole>
+                                IMakeLambda, IMeasureCost, IBuildSpec>
 
 PROG_DECOMPOSING_HYPOTHESES_TEMPLATE PROG_DECOMPOSING_HYPOTHESES::prog_decomposing_hypotheses(
     IFindProgram& find_program,
@@ -152,7 +153,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE PROG_DECOMPOSING_HYPOTHESES::prog_decomposi
     IMakeList& make_list,
     IMakeLambda& make_lambda,
     IMeasureCost& measure_cost,
-    IFindHole& find_hole,
+    IBuildSpec& build_spec,
     prog_symbols symbols,
     size_t max_depth,
     size_t top_terms,
@@ -174,7 +175,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE PROG_DECOMPOSING_HYPOTHESES::prog_decomposi
     , make_list_(make_list)
     , make_lambda_(make_lambda)
     , measure_cost_(measure_cost)
-    , find_hole_(find_hole)
+    , build_spec_(build_spec)
     , symbols_(symbols)
     , max_depth_(max_depth)
     , top_terms_(top_terms)
@@ -198,16 +199,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::propose_h
     if (known == memo_.end() && memo_.size() >= max_searches_)
         return;
     if (known == memo_.end()) {
-        // the samples without holes, their inputs as environments (a tuple is several inputs)
-        prog_spec spec{.envs = {}, .outputs = {}, .relation = k_prog_relation_equal};
-        for (const pw_data_point& point : points) {
-            if (find_hole_.find_hole(point.input) != nullptr || find_hole_.find_hole(point.output) != nullptr)
-                continue;
-            const expr::functor* f = std::get_if<expr::functor>(&point.input->content);
-            const bool tuple = f != nullptr && f->id == symbols_.point;
-            spec.envs.push_back(tuple ? f->args : values_t{point.input});
-            spec.outputs.push_back(point.output);
-        }
+        const prog_spec spec = build_spec_.build_spec(points);
         solves_ = 0;
         solved_.clear();
         const std::optional<const expr*> found =
