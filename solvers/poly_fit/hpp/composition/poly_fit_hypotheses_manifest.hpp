@@ -2,7 +2,6 @@
 #define POLY_FIT_HYPOTHESES_MANIFEST_HPP
 
 #include <cstdint>
-#include <string>
 #include <vector>
 #include "composition/poly_kernel_manifest.hpp"
 #include "hypotheses/poly_interpolation_hypotheses.hpp"
@@ -58,6 +57,9 @@ struct poly_fit_hypotheses_manifest {
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
+    struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
+        using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
+    };
     using interpolations_base_t =
         poly_interpolation_hypotheses<sample_finder_t, interpolator_t, polynomial_evaluator_t, kernel_t::renderer_t>;
     struct interpolations_t : interpolations_base_t {
@@ -74,9 +76,6 @@ struct poly_fit_hypotheses_manifest {
     struct residues_t : residues_base_t {
         using residues_base_t::residues_base_t;
     };
-    struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
-        using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
-    };
     using hypotheses_base_t = pw_combined_proposer<
         constants_t,
         interpolations_t,
@@ -87,7 +86,7 @@ struct poly_fit_hypotheses_manifest {
     };
 
     poly_fit_hypotheses_manifest(kernel_t& kernel,
-                                 const std::vector<std::string>& variables,
+                                 std::vector<uint32_t> variables,
                                  const poly_fit_limits& fit_limits,
                                  pw_symbols symbols,
                                  uint32_t point_symbol,
@@ -109,8 +108,6 @@ struct poly_fit_hypotheses_manifest {
     splits_t splits_;
     residues_t residues_;
     hypotheses_t hypotheses_;
-private:
-    static std::vector<uint32_t> intern_variables(kernel_t& kernel, const std::vector<std::string>& variables);
 };
 
 #endif

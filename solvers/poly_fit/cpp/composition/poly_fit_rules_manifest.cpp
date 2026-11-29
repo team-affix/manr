@@ -11,7 +11,7 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
                   .region = kernel.symbols_.intern_symbol("when")}
     , point_symbol_(kernel.symbols_.intern_symbol("point"))
     , less_symbol_(kernel.symbols_.intern_symbol("lt"))
-    , fit_(kernel, name_inputs(arity), fit_limits, pw_symbols_, point_symbol_, less_symbol_)
+    , fit_(kernel, kernel.input_interner_.intern_inputs(arity), fit_limits, pw_symbols_, point_symbol_, less_symbol_)
     , abs_symbols_{.lambda = kernel.symbols_.intern_symbol("lam"),
                    .lambdas = kernel.symbols_.intern_symbol("lams"),
                    .application = kernel.symbols_.intern_symbol("app"),
@@ -56,7 +56,9 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
               kernel.symbols_.intern_symbol("#0"))
     , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.symbols_.intern_symbol("#0"),
              less_symbol_, fit_.equal_symbol_, fit_.modulo_symbol_, num_symbols_.is_prime)
-    , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)
+    , condition_logic_(kernel, logic_symbols_,
+                       kernel.numbered_interner_.intern_numbered("%atom", condition_logic_t::k_condition_atoms),
+                       point_symbol_, condition_logic_t::k_condition_decompositions)
     , combinations_(atoms_, conditions_, connective_evaluator_, condition_logic_.hypotheses_, kernel.cost_measurer_,
                     kernel.literal_table_, kernel.literal_maker_, condition_logic_.point_maker_, kernel.exprs_,
                     logic_symbols_, condition_logic_.variables_)
@@ -66,26 +68,10 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
                kernel.literal_maker_, kernel.exprs_, assembler_, pw_symbols_)
     , hypotheses_(guarded_, iterations_, primes_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
-                 kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,
-                 kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
+                 kernel.exprs_, kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add,
+                 kernel.poly_symbols_.sub, kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, poly_rules_.local_rules_)
     , root_rules_()
     , subterms_(local_rules_, kernel.exprs_)
     , rules_(subterms_, root_rules_)
     , initial_(piecewise_.builder_.build(fit_.converter_.convert(samples), 0)) {}
-
-// The inputs' names, first to last: `#(arity-1)` down to `#0`.
-std::vector<std::string> poly_fit_rules_manifest::name_inputs(size_t arity) {
-    std::vector<std::string> names;
-    for (size_t position = 0; position < arity; ++position)
-        names.push_back("#" + std::to_string(arity - 1 - position));
-    return names;
-}
-
-// The placeholder inputs of a region condition's truth table over its atoms.
-std::vector<uint32_t> poly_fit_rules_manifest::intern_placeholders(kernel_t& kernel) {
-    std::vector<uint32_t> ids;
-    for (size_t index = 0; index < k_poly_condition_atoms; ++index)
-        ids.push_back(kernel.symbols_.intern_symbol("%atom" + std::to_string(index)));
-    return ids;
-}

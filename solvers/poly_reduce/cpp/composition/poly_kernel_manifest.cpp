@@ -3,6 +3,8 @@
 poly_kernel_manifest::poly_kernel_manifest(const poly_limits& limits)
     : limits_(limits)
     , symbols_()
+    , numbered_interner_(symbols_)
+    , input_interner_(symbols_)
     , exprs_()
     , cost_measurer_()
     , poly_symbols_{

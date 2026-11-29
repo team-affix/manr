@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <vector>
 #include "composition/poly_kernel_manifest.hpp"
-#include "composition/poly_rules_manifest.hpp"
+#include "composition/poly_reduce_rules_manifest.hpp"
 #include "infrastructure/memoizing_detector.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/mcts_path_walker.hpp"
@@ -18,14 +18,17 @@
 #include "infrastructure/uct_value_manifest.hpp"
 #include "infrastructure/value_table.hpp"
 #include "infrastructure/visits_table.hpp"
-#include "value_objects/expr.hpp"
 #include "value_objects/poly_limits.hpp"
 
 // Full rules (low-level + detectors) under Monte Carlo tree search. The problem is infix polynomial text.
 struct poly_reduce_mcts_manifest {
-    using rule_set_t = poly_rules_manifest;
-    struct visits_t : monte_carlo::visits_table<uint64_t, std::unordered_map> {};
-    struct values_t : monte_carlo::value_table<uint64_t, double, std::unordered_map> {};
+    using rule_set_t = poly_reduce_rules_manifest;
+    struct visits_t : monte_carlo::visits_table<uint64_t, std::unordered_map> {
+        using monte_carlo::visits_table<uint64_t, std::unordered_map>::visits_table;
+    };
+    struct values_t : monte_carlo::value_table<uint64_t, double, std::unordered_map> {
+        using monte_carlo::value_table<uint64_t, double, std::unordered_map>::value_table;
+    };
     using uct_base_t = monte_carlo::uct_value_manifest<
         uint64_t, size_t, double, visits_t, visits_t, values_t, values_t, mcts_path_walker,
         std::vector<size_t>, std::vector<size_t>, std::mt19937>;
@@ -46,15 +49,14 @@ struct poly_reduce_mcts_manifest {
     };
 
     poly_reduce_mcts_manifest(const std::string& problem,
-        const poly_limits& limits,
-        size_t probing_depth,
-        size_t max_simulations,
-        double exploration_constant,
-        uint32_t seed);
+                              const poly_limits& limits,
+                              size_t probing_depth,
+                              size_t max_simulations,
+                              double exploration_constant,
+                              uint32_t seed);
 
     poly_kernel_manifest kernel_;
     rule_set_t rule_set_;
-    const expr* initial_;
     visits_t visits_;
     values_t values_;
     std::mt19937 rng_;

@@ -1,8 +1,8 @@
 #ifndef SEQ_FIT_RULES_MANIFEST_HPP
 #define SEQ_FIT_RULES_MANIFEST_HPP
 
+#include <cstddef>
 #include <cstdint>
-#include <string>
 #include <vector>
 #include "composition/poly_fit_hypotheses_manifest.hpp"
 #include "composition/poly_kernel_manifest.hpp"
@@ -56,6 +56,8 @@
 // `unfold`. `rules_` is what a search injects and `initial_` is where it starts.
 struct seq_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
+    static constexpr size_t k_atom_symbols = 8;
+
     // ---- support: what the hypotheses and rules use ----
     using fit_t = poly_fit_hypotheses_manifest;
     struct binder_counter_t : abs_binder_counter<arith_literal_table> {
@@ -126,10 +128,10 @@ struct seq_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
-                                               kernel_t::literal_maker_t> {
-        using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
+    using piecewise_base_t = pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                                   kernel_t::literal_maker_t, expr_pool, expr_pool>;
+    struct piecewise_t : piecewise_base_t {
+        using piecewise_base_t::piecewise_base_t;
     };
     struct closer_t : seq_power_closer<body_finder_t, kernel_t::polynomial_finder_t, arith_literal_table,
                                        kernel_t::literal_maker_t, expr_pool> {
@@ -142,11 +144,11 @@ struct seq_fit_rules_manifest {
     struct linear_closer_t : linear_closer_base_t {
         using linear_closer_base_t::linear_closer_base_t;
     };
-    struct merger_t : abs_binder_merger<binder_counter_t, kernel_t::literal_maker_t, expr_pool> {
-        using abs_binder_merger<binder_counter_t, kernel_t::literal_maker_t, expr_pool>::abs_binder_merger;
-    };
     struct unfolder_t : seq_unfolder<body_finder_t, expr_pool> {
         using seq_unfolder<body_finder_t, expr_pool>::seq_unfolder;
+    };
+    struct merger_t : abs_binder_merger<binder_counter_t, kernel_t::literal_maker_t, expr_pool> {
+        using abs_binder_merger<binder_counter_t, kernel_t::literal_maker_t, expr_pool>::abs_binder_merger;
     };
     struct open_lists_t
         : seq_open_list_reader<arith_literal_table, hole_finder, kernel_t::literal_maker_t, expr_pool> {
@@ -226,6 +228,7 @@ struct seq_fit_rules_manifest {
     numbers_t numbers_;
     applying_t applying_;
     pw_evaluator_t pw_evaluator_;
+    arith_linear_solver linear_solver_;
     recurrences_t first_order_;
     recurrences_t second_order_;
     recurrences_t third_order_;
@@ -234,13 +237,12 @@ struct seq_fit_rules_manifest {
     // rules
     piecewise_t piecewise_;
     closer_t closer_;
-    arith_linear_solver linear_solver_;
     linear_closer_t linear_closer_;
     unfolder_t unfolder_;
     merger_t merger_;
     open_lists_t open_lists_;
     power_merger_t power_merger_;
-    // constructed last: the atom unifier interns its placeholder symbols, and interning order is behavior
+    // constructed last: the atom unifier's placeholder symbols are interned here, and interning order is behavior
     atoms_t atoms_;
     atom_scopes_t atom_scopes_;
     // the rule lists
@@ -249,8 +251,6 @@ struct seq_fit_rules_manifest {
     subterms_t subterms_;
     rules_t rules_;
     const expr* initial_;
-private:
-    static std::vector<uint32_t> intern_numbered(kernel_t& kernel, const std::string& prefix, size_t count);
 };
 
 #endif

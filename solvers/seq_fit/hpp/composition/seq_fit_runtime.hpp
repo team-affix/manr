@@ -14,9 +14,9 @@
 // print as infix polynomials, with recurrences, powers and any piecewise in prefix form.
 struct seq_fit_runtime {
     seq_fit_runtime(const std::vector<poly_sample>& samples,
-                     const poly_limits& limits,
-                     const poly_fit_limits& fit_limits,
-                     size_t frontier_capacity);
+                    const poly_limits& limits,
+                    const poly_fit_limits& fit_limits,
+                    size_t frontier_capacity);
     bool next();
     std::string initial() const;
     std::string best() const;

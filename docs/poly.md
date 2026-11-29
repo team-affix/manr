@@ -60,10 +60,12 @@ cancels a divisor or, over one variable, the common factor (`(x^2 - 1) / (x - 1)
 
 ## Solvers
 
-`poly_kernel_manifest` holds everything that is not a rule or a search. Rule sets: `poly_rules_manifest` (full) and
-`poly_local_rules_manifest` (low-level only). The four solver manifests are those two rule sets crossed with
-best-first and MCTS: `poly_reduce_manifest`, `poly_reduce_mcts_manifest`, `poly_baseline_manifest`,
-`poly_baseline_mcts_manifest`.
+`poly_kernel_manifest` holds everything that is not a rule or a search, including the interners of numbered and
+input symbols. Rule sets: `poly_rules_manifest` (full, borrowed by every other polynomial solver; it interns the hole
+symbols its binders read, `hole_symbols_`) and `poly_local_rules_manifest` (low-level only), each wrapped with the
+parsed problem (`initial_`) as `poly_reduce_rules_manifest` and `poly_baseline_rules_manifest`. The four solver
+manifests are those two rule sets crossed with best-first and MCTS: `poly_reduce_manifest`,
+`poly_reduce_mcts_manifest`, `poly_baseline_manifest`, `poly_baseline_mcts_manifest`.
 
 ## Benchmark
 

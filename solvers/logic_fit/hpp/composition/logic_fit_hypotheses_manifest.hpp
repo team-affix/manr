@@ -21,15 +21,16 @@
 #include "infrastructure/pw_combined_proposer.hpp"
 #include "value_objects/logic_symbols.hpp"
 
-constexpr size_t k_logic_condition_decompositions = 50;
-
 // Boolean function fitting over the given input symbols, as a hypothesis source another domain can own: given truth
 // table data (`point(b1, ..., bk) -> b` of 0s and 1s, unseen rows as don't cares), `hypotheses_` proposes parities,
 // covers, primitives and compositions of any depth over the inputs. A domain that reduces part of its problem to a
 // Boolean function (a condition over its own predicates) owns one, with placeholder inputs it then substitutes.
-// Conditions are small, so compositions get a small budget (`k_logic_condition_decompositions`).
+// Compositions get `max_decompositions`: a domain fitting its conditions passes the small `k_condition_decompositions`
+// (conditions are small) and `k_condition_atoms` placeholder inputs, the most atoms a condition combines.
 struct logic_fit_hypotheses_manifest {
     using kernel_t = poly_kernel_manifest;
+    static constexpr size_t k_condition_atoms = 6;
+    static constexpr size_t k_condition_decompositions = 50;
 
     // ---- support: what the hypotheses use ----
     struct leaf_conditions_t : logic_leaf_condition_evaluator<arith_literal_table> {
@@ -74,7 +75,8 @@ struct logic_fit_hypotheses_manifest {
     logic_fit_hypotheses_manifest(kernel_t& kernel,
                                   logic_symbols symbols,
                                   std::vector<uint32_t> variables,
-                                  uint32_t point_symbol);
+                                  uint32_t point_symbol,
+                                  size_t max_decompositions);
 
     logic_symbols logic_symbols_;
     std::vector<uint32_t> variables_;

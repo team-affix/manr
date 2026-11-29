@@ -1,6 +1,7 @@
 #ifndef POLY_RULES_MANIFEST_HPP
 #define POLY_RULES_MANIFEST_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 #include "composition/poly_kernel_manifest.hpp"
@@ -26,10 +27,13 @@
 // The full polynomial rule set over a kernel: the low-level local rules, every detector, and the cancelling and
 // combining of quotients of polynomials (`rational`), applied at every position; the hole binder, applied to the whole
 // expression (a binding substitutes everywhere), and the quotient hole binder, at every subterm holding all of its
-// holes. `rules_` is what a search injects; another solver that reduces polynomials borrows `local_rules_t` into its
-// own local rules.
+// holes. The binders read a hole `?k` as the variable `hole_k` (`hole_symbols_`, interned once here). `rules_` is what
+// a search injects; another solver that reduces polynomials borrows `local_rules_t` into its own local rules.
 struct poly_rules_manifest {
     using kernel_t = poly_kernel_manifest;
+    static constexpr size_t k_hole_symbols = 8;
+
+    // ---- support: what the rules use (the quotient symbol, the hole symbols, `arith_linear_solver`) ----
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
     struct low_level_t : poly_local_rules<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
@@ -129,6 +133,10 @@ struct poly_rules_manifest {
 
     poly_rules_manifest(kernel_t& kernel);
 
+    // support
+    rat_symbols rat_symbols_;
+    std::vector<uint32_t> hole_symbols_;
+    arith_linear_solver linear_solver_;
     // rules
     low_level_t low_level_;
     collector_t collector_;
@@ -137,10 +145,8 @@ struct poly_rules_manifest {
     power_t power_;
     splitter_t splitter_;
     like_terms_t like_terms_;
-    rat_symbols rat_symbols_;
     quotients_t quotients_;
     fractions_t fractions_;
-    arith_linear_solver linear_solver_;
     holes_t holes_;
     quotient_holes_t quotient_holes_;
     quotient_hole_scopes_t quotient_hole_scopes_;
@@ -149,8 +155,6 @@ struct poly_rules_manifest {
     root_rules_t root_rules_;
     subterms_t subterms_;
     rules_t rules_;
-private:
-    static std::vector<uint32_t> intern_hole_symbols(kernel_t& kernel);
 };
 
 #endif

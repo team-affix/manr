@@ -30,6 +30,7 @@
 #include "infrastructure/prog_lambda_maker.hpp"
 #include "infrastructure/prog_program_finder.hpp"
 #include "infrastructure/prog_relation_matcher.hpp"
+#include "infrastructure/prog_sample_converter.hpp"
 #include "infrastructure/prog_spec_builder.hpp"
 #include "infrastructure/prog_value_parser.hpp"
 #include "infrastructure/combined_detector.hpp"
@@ -55,6 +56,7 @@
 // different arguments is named once as a helper (`abs_helper_abstractor`).
 struct prog_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
+
     // ---- support: what the hypotheses and rules use ----
     struct index_maker_t : abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table, abs_index_table> {
         using abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table,
@@ -86,6 +88,9 @@ struct prog_fit_rules_manifest {
     struct parser_t : prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool, list_maker_t> {
         using prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool,
                                 list_maker_t>::prog_value_parser;
+    };
+    struct converter_t : prog_sample_converter<parser_t> {
+        using prog_sample_converter<parser_t>::prog_sample_converter;
     };
     struct matcher_t : prog_relation_matcher<arith_literal_table, list_element_finder> {
         using prog_relation_matcher<arith_literal_table, list_element_finder>::prog_relation_matcher;
@@ -121,6 +126,7 @@ struct prog_fit_rules_manifest {
     struct hole_filler_t : prog_hole_filler<enumerator_t> {
         using prog_hole_filler<enumerator_t>::prog_hole_filler;
     };
+
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
     struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
         using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
@@ -144,12 +150,11 @@ struct prog_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
-                                               kernel_t::literal_maker_t> {
-        using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
+    using piecewise_base_t = pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                                   kernel_t::literal_maker_t, expr_pool, expr_pool>;
+    struct piecewise_t : piecewise_base_t {
+        using piecewise_base_t::piecewise_base_t;
     };
-
     // a fragment that recurs around different arguments, named once as a helper (`let` and `app`)
     using helpers_base_t = abs_helper_abstractor<shifter_t, abs_index_table, index_maker_t, bound_counter_t, expr_pool,
                                                  expr_pool, expr_cost_measurer>;
@@ -166,9 +171,8 @@ struct prog_fit_rules_manifest {
     struct local_rules_t : local_rules_base_t {
         using local_rules_base_t::local_rules_base_t;
     };
-    using root_rules_base_t = combined_detector<>;
-    struct root_rules_t : root_rules_base_t {
-        using root_rules_base_t::root_rules_base_t;
+    struct root_rules_t : combined_detector<> {
+        using combined_detector<>::combined_detector;
     };
     struct subterms_t : subterm_detector<local_rules_t, expr_pool> {
         using subterm_detector<local_rules_t, expr_pool>::subterm_detector;
@@ -183,7 +187,6 @@ struct prog_fit_rules_manifest {
     pw_symbols pw_symbols_;
     abs_symbols abs_symbols_;
     prog_symbols prog_symbols_;
-    // support
     abs_index_table index_table_;
     index_maker_t index_maker_;
     list_symbols list_symbols_;
@@ -196,6 +199,7 @@ struct prog_fit_rules_manifest {
     pw_evaluator_t pw_evaluator_;
     function_maker_t function_maker_;
     parser_t parser_;
+    converter_t converter_;
     matcher_t matcher_;
     binder_counter_t binder_counter_;
     bound_counter_t bound_counter_;
@@ -206,8 +210,8 @@ struct prog_fit_rules_manifest {
     enumerator_t enumerator_;
     program_finder_t program_finder_;
     hole_filler_t hole_filler_;
+    // parsed before the piecewise rules make their literals: interning order is behavior
     std::vector<pw_data_point> points_;
-    // hypotheses
     constants_t constants_;
     programs_t programs_;
     compositions_t compositions_;
@@ -221,9 +225,6 @@ struct prog_fit_rules_manifest {
     subterms_t subterms_;
     rules_t rules_;
     const expr* initial_;
-private:
-    static prog_symbols intern_symbols(kernel_t& kernel);
-    static std::vector<pw_data_point> parse_samples(parser_t& parser, const std::vector<prog_sample>& samples);
 };
 
 #endif

@@ -36,8 +36,9 @@ list_fit_rules_manifest::list_fit_rules_manifest(
                      .multiplexer = kernel.symbols_.intern_symbol("mux")}
     , point_symbol_(kernel.symbols_.intern_symbol("point"))
     , less_symbol_(kernel.symbols_.intern_symbol("lt"))
-    , element_fit_(kernel, {"#0"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
-    , step_fit_(kernel, {"#0", "#1"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
+    , element_fit_(kernel, {list_symbols_.element}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
+    , step_fit_(kernel, {list_symbols_.head, list_symbols_.accumulator}, fit_limits, pw_symbols_, point_symbol_,
+                less_symbol_)
     , element_finder_(list_symbols_)
     , list_maker_(kernel.exprs_, list_symbols_)
     , binder_counter_(kernel.literal_table_, abs_symbols_)
@@ -70,7 +71,9 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , primes_(kernel.literal_table_, nth_prime_finder_, primality_finder_, kernel.exprs_, num_symbols_, list_symbols_.element)
     , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, list_symbols_.element, less_symbol_,
              element_fit_.equal_symbol_, element_fit_.modulo_symbol_, num_symbols_.is_prime)
-    , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)
+    , condition_logic_(kernel, logic_symbols_,
+                       kernel.numbered_interner_.intern_numbered("%atom", condition_logic_t::k_condition_atoms),
+                       point_symbol_, condition_logic_t::k_condition_decompositions)
     , combinations_(atoms_, conditions_, connective_evaluator_, condition_logic_.hypotheses_, kernel.cost_measurer_,
                     kernel.literal_table_, kernel.literal_maker_, condition_logic_.point_maker_, kernel.exprs_,
                     logic_symbols_, condition_logic_.variables_)
@@ -115,8 +118,8 @@ list_fit_rules_manifest::list_fit_rules_manifest(
                   product_folds_, count_folds_, map_filters_, selection_folds_, factor_folds_, sum_folds_,
                   listed_folds_, reversals_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
-                 kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,
-                 kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
+                 kernel.exprs_, kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add,
+                 kernel.poly_symbols_.sub, kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
     , index_table_()
     , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_default_indices)
     , bound_counter_(binder_counter_, abs_symbols_)
@@ -140,11 +143,3 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , subterms_(local_rules_, kernel.exprs_)
     , rules_(subterms_, root_rules_)
     , initial_(piecewise_.builder_.build(converter_.convert(samples), 0)) {}
-
-// The placeholder inputs of a condition's truth table over its atoms, one per atom a condition may combine.
-std::vector<uint32_t> list_fit_rules_manifest::intern_placeholders(kernel_t& kernel) {
-    std::vector<uint32_t> ids;
-    for (size_t index = 0; index < k_list_condition_atoms; ++index)
-        ids.push_back(kernel.symbols_.intern_symbol("%atom" + std::to_string(index)));
-    return ids;
-}

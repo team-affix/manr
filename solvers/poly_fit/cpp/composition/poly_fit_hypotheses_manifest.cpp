@@ -1,13 +1,14 @@
 #include "composition/poly_fit_hypotheses_manifest.hpp"
+#include <utility>
 
 poly_fit_hypotheses_manifest::poly_fit_hypotheses_manifest(
     kernel_t& kernel,
-    const std::vector<std::string>& variables,
+    std::vector<uint32_t> variables,
     const poly_fit_limits& fit_limits,
     pw_symbols symbols,
     uint32_t point_symbol,
     uint32_t less_symbol)
-    : variables_(intern_variables(kernel, variables))
+    : variables_(std::move(variables))
     , equal_symbol_(kernel.symbols_.intern_symbol("eq"))
     , modulo_symbol_(kernel.symbols_.intern_symbol("mod"))
     , converter_(kernel.literal_maker_, kernel.exprs_, point_symbol)
@@ -28,12 +29,3 @@ poly_fit_hypotheses_manifest::poly_fit_hypotheses_manifest(
     , residues_(sample_finder_, interpolator_, polynomial_evaluator_, kernel.renderer_, kernel.literal_maker_,
                 kernel.exprs_, variables_[0], symbols, equal_symbol_, modulo_symbol_, fit_limits.max_degree)
     , hypotheses_(constants_, interpolations_, splits_, residues_) {}
-
-std::vector<uint32_t> poly_fit_hypotheses_manifest::intern_variables(
-    kernel_t& kernel, const std::vector<std::string>& variables) {
-    std::vector<uint32_t> ids;
-    ids.reserve(variables.size());
-    for (const std::string& variable : variables)
-        ids.push_back(kernel.symbols_.intern_symbol(variable));
-    return ids;
-}

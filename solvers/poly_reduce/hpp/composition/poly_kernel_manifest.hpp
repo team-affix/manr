@@ -2,11 +2,13 @@
 #define POLY_KERNEL_MANIFEST_HPP
 
 #include <cstddef>
+#include "infrastructure/abs_input_interner.hpp"
 #include "infrastructure/arith_literal_maker.hpp"
 #include "infrastructure/arith_literal_table.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/hole_finder.hpp"
+#include "infrastructure/numbered_symbol_interner.hpp"
 #include "infrastructure/poly_adder.hpp"
 #include "infrastructure/poly_degree_splitter.hpp"
 #include "infrastructure/poly_division_screener.hpp"
@@ -29,10 +31,16 @@
 #include "value_objects/poly_limits.hpp"
 #include "value_objects/poly_symbols.hpp"
 
-// Everything about polynomials that is not a rule or a search: the pool, symbols, literals, holes, exact arithmetic,
-// the normal form oracle, renderers and their cost, root and linear-factor finding, and infix text in and out. Every
-// polynomial solver owns one.
+// Everything about polynomials that is not a rule or a search: the pool, symbols (and the interners of numbered and
+// input symbols), literals, holes, exact arithmetic, the normal form oracle, renderers and their cost, root and
+// linear-factor finding, and infix text in and out. Every polynomial solver owns one.
 struct poly_kernel_manifest {
+    struct numbered_interner_t : numbered_symbol_interner<symbol_table> {
+        using numbered_symbol_interner<symbol_table>::numbered_symbol_interner;
+    };
+    struct input_interner_t : abs_input_interner<symbol_table> {
+        using abs_input_interner<symbol_table>::abs_input_interner;
+    };
     struct literal_maker_t : arith_literal_maker<symbol_table, expr_pool, arith_literal_table> {
         using arith_literal_maker<symbol_table, expr_pool, arith_literal_table>::arith_literal_maker;
     };
@@ -80,6 +88,8 @@ struct poly_kernel_manifest {
 
     poly_limits limits_;
     symbol_table symbols_;
+    numbered_interner_t numbered_interner_;
+    input_interner_t input_interner_;
     expr_pool exprs_;
     expr_cost_measurer cost_measurer_;
     poly_symbols poly_symbols_;

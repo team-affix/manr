@@ -19,7 +19,7 @@ arith_fit_rules_manifest::arith_fit_rules_manifest(kernel_t& kernel, const std::
     , lines_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.arith_symbols_)
     , hypotheses_(constants_, lines_)
     , piecewise_(hypotheses_, applying_, function_maker_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_,
-                 pw_symbols_, point_symbol_, kernel.arith_symbols_.add, kernel.arith_symbols_.sub,
+                 kernel.exprs_, pw_symbols_, point_symbol_, kernel.arith_symbols_.add, kernel.arith_symbols_.sub,
                  kernel.arith_symbols_.mul, pow_symbol_)
     , simplifier_(kernel.literal_table_, kernel.literal_maker_, kernel.arith_symbols_)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, simplifier_)

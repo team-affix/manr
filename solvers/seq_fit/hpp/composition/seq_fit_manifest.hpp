@@ -27,9 +27,9 @@ struct seq_fit_manifest {
     };
 
     seq_fit_manifest(const std::vector<poly_sample>& samples,
-                      const poly_limits& limits,
-                      const poly_fit_limits& fit_limits,
-                      size_t frontier_capacity);
+                     const poly_limits& limits,
+                     const poly_fit_limits& fit_limits,
+                     size_t frontier_capacity);
 
     poly_kernel_manifest kernel_;
     rule_set_t rule_set_;

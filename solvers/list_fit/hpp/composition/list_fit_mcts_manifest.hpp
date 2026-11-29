@@ -25,8 +25,12 @@
 // simulations that are credited with the smallest expression they reach.
 struct list_fit_mcts_manifest {
     using rule_set_t = list_fit_rules_manifest;
-    struct visits_t : monte_carlo::visits_table<uint64_t, std::unordered_map> {};
-    struct values_t : monte_carlo::value_table<uint64_t, double, std::unordered_map> {};
+    struct visits_t : monte_carlo::visits_table<uint64_t, std::unordered_map> {
+        using monte_carlo::visits_table<uint64_t, std::unordered_map>::visits_table;
+    };
+    struct values_t : monte_carlo::value_table<uint64_t, double, std::unordered_map> {
+        using monte_carlo::value_table<uint64_t, double, std::unordered_map>::value_table;
+    };
     using uct_base_t = monte_carlo::uct_value_manifest<
         uint64_t, size_t, double, visits_t, visits_t, values_t, values_t, mcts_path_walker,
         std::vector<size_t>, std::vector<size_t>, std::mt19937>;

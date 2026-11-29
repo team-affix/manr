@@ -21,8 +21,8 @@ examples below that name an input (`x`, `xs`, `n`, `a`) mean its index: one inpu
   combined with the connectives (`logic_condition_evaluator`), the connectives' truth
   (`logic_connective_evaluator`), the table finder, the point maker (`logic_point_maker`: a row's input
   `point(...)`), the parity solver, the cover finder and their detectors.
-- `solvers/logic_fit`: the composition. The rule set, the reusable `logic_fit_hypotheses_manifest`, the solver
-  manifests and the runtime. It runs on a polynomial kernel for the pool, the literals and the printer.
+- `solvers/logic_fit`: the composition. The rule set, the reusable `logic_fit_hypotheses_manifest` (which the rule
+  set composes as `fit_t`, with the full decomposition budget), the solver manifests and the runtime. It runs on a polynomial kernel for the pool, the literals and the printer.
 
 ## Vocabulary
 

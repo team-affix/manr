@@ -63,10 +63,10 @@ struct arith_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, applying_t, function_maker_t, arith_literal_table,
-                                               kernel_t::literal_maker_t> {
-        using pw_fit_rules_manifest<hypotheses_t, applying_t, function_maker_t,
-                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
+    using piecewise_base_t = pw_fit_rules_manifest<hypotheses_t, applying_t, function_maker_t, arith_literal_table,
+                                                   kernel_t::literal_maker_t, expr_pool, expr_pool>;
+    struct piecewise_t : piecewise_base_t {
+        using piecewise_base_t::piecewise_base_t;
     };
     struct simplifier_t : arith_simplifier<arith_literal_table, kernel_t::literal_maker_t> {
         using arith_simplifier<arith_literal_table, kernel_t::literal_maker_t>::arith_simplifier;

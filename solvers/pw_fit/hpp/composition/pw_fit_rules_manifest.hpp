@@ -4,7 +4,6 @@
 #include <cstdint>
 #include "hypotheses/abs_closing_hypotheses.hpp"
 #include "infrastructure/arith_hole_solver.hpp"
-#include "infrastructure/expr_pool.hpp"
 #include "infrastructure/hole_collector.hpp"
 #include "infrastructure/hole_finder.hpp"
 #include "infrastructure/pw_assembler.hpp"
@@ -24,22 +23,22 @@
 // turns data points into the piecewise a search starts from, and `matcher_` and `substituter_` are how a test or a
 // benchmark checks that a result reproduces a sample.
 template<typename IProposeHypotheses, typename IEvaluateAt, typename IMakeFunction, typename IFindLiteralValue,
-         typename IMakeLiteral>
+         typename IMakeLiteral, typename IMakeFunctor, typename IMakeVar>
 struct pw_fit_rules_manifest {
     struct closing_t : abs_closing_hypotheses<IProposeHypotheses, IMakeFunction> {
         using abs_closing_hypotheses<IProposeHypotheses, IMakeFunction>::abs_closing_hypotheses;
     };
-    struct assembler_t : pw_assembler<expr_pool> {
-        using pw_assembler<expr_pool>::pw_assembler;
+    struct assembler_t : pw_assembler<IMakeFunctor> {
+        using pw_assembler<IMakeFunctor>::pw_assembler;
     };
-    struct builder_t : pw_builder<expr_pool, expr_pool, assembler_t> {
-        using pw_builder<expr_pool, expr_pool, assembler_t>::pw_builder;
+    struct builder_t : pw_builder<IMakeFunctor, IMakeVar, assembler_t> {
+        using pw_builder<IMakeFunctor, IMakeVar, assembler_t>::pw_builder;
     };
-    struct solver_t : arith_hole_solver<IFindLiteralValue, IMakeLiteral, expr_pool, hole_collector> {
-        using arith_hole_solver<IFindLiteralValue, IMakeLiteral, expr_pool, hole_collector>::arith_hole_solver;
+    struct solver_t : arith_hole_solver<IFindLiteralValue, IMakeLiteral, IMakeFunctor, hole_collector> {
+        using arith_hole_solver<IFindLiteralValue, IMakeLiteral, IMakeFunctor, hole_collector>::arith_hole_solver;
     };
-    struct substituter_t : pw_hole_substituter<expr_pool> {
-        using pw_hole_substituter<expr_pool>::pw_hole_substituter;
+    struct substituter_t : pw_hole_substituter<IMakeFunctor> {
+        using pw_hole_substituter<IMakeFunctor>::pw_hole_substituter;
     };
     struct matcher_t : pw_hole_matcher<solver_t, substituter_t, hole_finder> {
         using pw_hole_matcher<solver_t, substituter_t, hole_finder>::pw_hole_matcher;
@@ -61,7 +60,8 @@ struct pw_fit_rules_manifest {
                           IMakeFunction& make_function,
                           IFindLiteralValue& find_literal_value,
                           IMakeLiteral& make_literal,
-                          expr_pool& exprs,
+                          IMakeFunctor& make_functor,
+                          IMakeVar& make_var,
                           pw_symbols symbols,
                           uint32_t point_symbol,
                           uint32_t add_symbol,
@@ -84,16 +84,18 @@ struct pw_fit_rules_manifest {
 
 #define PW_FIT_RULES_MANIFEST_TEMPLATE                                                                              \
     template<typename IProposeHypotheses, typename IEvaluateAt, typename IMakeFunction, typename IFindLiteralValue, \
-             typename IMakeLiteral>
-#define PW_FIT_RULES_MANIFEST \
-    pw_fit_rules_manifest<IProposeHypotheses, IEvaluateAt, IMakeFunction, IFindLiteralValue, IMakeLiteral>
+             typename IMakeLiteral, typename IMakeFunctor, typename IMakeVar>
+#define PW_FIT_RULES_MANIFEST                                                                                       \
+    pw_fit_rules_manifest<IProposeHypotheses, IEvaluateAt, IMakeFunction, IFindLiteralValue, IMakeLiteral,          \
+                          IMakeFunctor, IMakeVar>
 
 PW_FIT_RULES_MANIFEST_TEMPLATE PW_FIT_RULES_MANIFEST::pw_fit_rules_manifest(IProposeHypotheses& propose_hypotheses,
                                                                             IEvaluateAt& evaluate_at,
                                                                             IMakeFunction& make_function,
                                                                             IFindLiteralValue& find_literal_value,
                                                                             IMakeLiteral& make_literal,
-                                                                            expr_pool& exprs,
+                                                                            IMakeFunctor& make_functor,
+                                                                            IMakeVar& make_var,
                                                                             pw_symbols symbols,
                                                                             uint32_t point_symbol,
                                                                             uint32_t add_symbol,
@@ -101,12 +103,12 @@ PW_FIT_RULES_MANIFEST_TEMPLATE PW_FIT_RULES_MANIFEST::pw_fit_rules_manifest(IPro
                                                                             uint32_t mul_symbol,
                                                                             uint32_t pow_symbol)
     : closing_(propose_hypotheses, make_function, point_symbol)
-    , assembler_(exprs, symbols)
-    , builder_(exprs, exprs, assembler_, symbols)
+    , assembler_(make_functor, symbols)
+    , builder_(make_functor, make_var, assembler_, symbols)
     , hole_collector_()
     , hole_finder_()
-    , solver_(find_literal_value, make_literal, exprs, hole_collector_, add_symbol, sub_symbol, mul_symbol, pow_symbol)
-    , substituter_(exprs)
+    , solver_(find_literal_value, make_literal, make_functor, hole_collector_, add_symbol, sub_symbol, mul_symbol, pow_symbol)
+    , substituter_(make_functor)
     , matcher_(solver_, substituter_, hole_finder_)
     , uncovered_finder_(evaluate_at, matcher_, substituter_, hole_finder_, hole_collector_, symbols,
                         {make_literal.make_literal(0), make_literal.make_literal(1)})

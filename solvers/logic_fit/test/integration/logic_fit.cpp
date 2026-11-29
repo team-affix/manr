@@ -90,30 +90,30 @@ TEST_F(LogicFitIntegrationTest, TheEvaluatorHasNoValueForAnotherLiteral) {
 }
 
 TEST_F(LogicFitIntegrationTest, TheParityDetectorReadsAnXorChain) {
-    rules.parities_.propose_hypotheses(points(table(parity)), out);
+    rules.fit_.parities_.propose_hypotheses(points(table(parity)), out);
     EXPECT_THAT(printed(), Contains("xor(xor(#2, #1), #0)"));
 }
 
 TEST_F(LogicFitIntegrationTest, TheParityDetectorReadsAroundOneWrongLabel) {
     std::vector<poly_sample> samples = table(parity);
     samples[5].output = 1 - samples[5].output;
-    rules.parities_.propose_hypotheses(points(samples), out);
+    rules.fit_.parities_.propose_hypotheses(points(samples), out);
     EXPECT_THAT(printed(), Contains("xor(xor(#2, #1), #0)"));
 }
 
 TEST_F(LogicFitIntegrationTest, TheParityDetectorRefutesMajority) {
-    rules.parities_.propose_hypotheses(points(table(majority)), out);
+    rules.fit_.parities_.propose_hypotheses(points(table(majority)), out);
     for (const expr* proposal : out)
         EXPECT_NE(print(proposal), "xor(xor(#2, #1), #0)");
 }
 
 TEST_F(LogicFitIntegrationTest, TheCoverDetectorFactorsMajority) {
-    rules.covers_.propose_hypotheses(points(table(majority)), out);
+    rules.fit_.covers_.propose_hypotheses(points(table(majority)), out);
     EXPECT_THAT(printed(), Contains("or(and(#2, or(#1, #0)), and(#1, #0))"));
 }
 
 TEST_F(LogicFitIntegrationTest, TheCoverDetectorReadsAMultiplexer) {
-    rules.covers_.propose_hypotheses(points(table(multiplexer)), out);
+    rules.fit_.covers_.propose_hypotheses(points(table(multiplexer)), out);
     EXPECT_THAT(printed(), Contains("or(and(#2, #1), and(not(#2), #0))"));
 }
 

@@ -4,7 +4,8 @@
 logic_fit_hypotheses_manifest::logic_fit_hypotheses_manifest(kernel_t& kernel,
                                                              logic_symbols symbols,
                                                              std::vector<uint32_t> variables,
-                                                             uint32_t point_symbol)
+                                                             uint32_t point_symbol,
+                                                             size_t max_decompositions)
     : logic_symbols_(symbols)
     , variables_(std::move(variables))
     , point_symbol_(point_symbol)
@@ -20,5 +21,5 @@ logic_fit_hypotheses_manifest::logic_fit_hypotheses_manifest(kernel_t& kernel,
     , primitives_(table_finder_, connective_evaluator_, kernel.exprs_, logic_symbols_, variables_)
     , leaves_(parities_, covers_, primitives_)
     , compositions_(leaves_, table_finder_, conditions_, kernel.cost_measurer_, kernel.literal_maker_, point_maker_,
-                    kernel.exprs_, logic_symbols_, variables_, k_logic_condition_decompositions)
+                    kernel.exprs_, logic_symbols_, variables_, max_decompositions)
     , hypotheses_(leaves_, compositions_) {}

@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <vector>
 #include "composition/logic_fit_hypotheses_manifest.hpp"
 #include "composition/poly_fit_hypotheses_manifest.hpp"
@@ -57,13 +56,12 @@
 // catch-all is closed over that piecewise's own inputs (`lam(b)` or `lams(k, b)`, k read from its keys), and once no
 // case is left the piecewise is that function. Evaluating a function at an input applies it. `rules_` is what a search
 // injects and `initial_` is where it starts.
-// The most atoms a region condition combines (the placeholder inputs of its truth table).
-constexpr size_t k_poly_condition_atoms = 6;
-
 struct poly_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
+
     // ---- support: what the hypotheses and rules use ----
     using fit_t = poly_fit_hypotheses_manifest;
+    using condition_logic_t = logic_fit_hypotheses_manifest;
     struct index_maker_t : abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table, abs_index_table> {
         using abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table,
                               abs_index_table>::abs_index_maker;
@@ -141,11 +139,11 @@ struct poly_fit_rules_manifest {
     struct atoms_t : atoms_base_t {
         using atoms_base_t::atoms_base_t;
     };
-    using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
+    using formulas_t = condition_logic_t::hypotheses_t;
     using combinations_base_t =
         logic_condition_hypotheses<atoms_t, conditions_t, logic_connective_evaluator, formulas_t, expr_cost_measurer,
-                                   arith_literal_table, kernel_t::literal_maker_t,
-                                   logic_fit_hypotheses_manifest::point_maker_t, expr_pool>;
+                                   arith_literal_table, kernel_t::literal_maker_t, condition_logic_t::point_maker_t,
+                                   expr_pool>;
     struct combinations_t : combinations_base_t {
         using combinations_base_t::combinations_base_t;
     };
@@ -169,10 +167,10 @@ struct poly_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
-                                               kernel_t::literal_maker_t> {
-        using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
+    using piecewise_base_t = pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                                   kernel_t::literal_maker_t, expr_pool, expr_pool>;
+    struct piecewise_t : piecewise_base_t {
+        using piecewise_base_t::piecewise_base_t;
     };
 
     // ---- the rule lists ----
@@ -229,7 +227,7 @@ struct poly_fit_rules_manifest {
     iterations_t iterations_;
     primes_t primes_;
     atoms_t atoms_;
-    logic_fit_hypotheses_manifest condition_logic_;
+    condition_logic_t condition_logic_;
     combinations_t combinations_;
     conditions_union_t conditions_union_;
     assembler_t assembler_;
@@ -237,16 +235,12 @@ struct poly_fit_rules_manifest {
     hypotheses_t hypotheses_;
     // rules
     piecewise_t piecewise_;
-
     // the rule lists
     local_rules_t local_rules_;
     root_rules_t root_rules_;
     subterms_t subterms_;
     rules_t rules_;
     const expr* initial_;
-private:
-    static std::vector<std::string> name_inputs(size_t arity);
-    static std::vector<uint32_t> intern_placeholders(kernel_t& kernel);
 };
 
 #endif

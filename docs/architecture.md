@@ -106,13 +106,14 @@ solvers/<name>/
 | `prog_fit` | programs over data of any shape, from text samples | `poly_kernel_manifest` |
 
 A *kernel* manifest holds what is neither a rule nor a search: the pool, symbols, literals, sizes and printing (and,
-for polynomials, the normal form oracle). Some solvers also provide reusable pieces that other solvers borrow:
+for polynomials, the normal form oracle and the interners of numbered symbols, `hole_0` ..., and of input symbols,
+`#(k-1)` ... `#0`, which the manifests call in their init lists). Some solvers also provide reusable pieces that other solvers borrow:
 
 - `pw_fit_rules_manifest` (`solvers/pw_fit`): the piecewise rules every fitting solver uses, over one domain's
   hypotheses and evaluator: the binder, the absorber, and the builder that turns data points into the starting
   piecewise.
 - `poly_rules_manifest::local_rules_t` (`poly_reduce`): every polynomial rule, so a solver that produces polynomial
-  bodies compresses them.
+  bodies compresses them. Its `hole_symbols_` are interned once there and read by any other rule that needs them.
 - `poly_fit_hypotheses_manifest` (`poly_fit`) and `logic_fit_hypotheses_manifest` (`logic_fit`): polynomial and
   Boolean fitting as hypothesis sources, for domains that hand a subproblem to them (list bodies, sequence steps,
   filter conditions).
@@ -139,7 +140,8 @@ struct seq_fit_rules_manifest {
     struct hypotheses_t : hypotheses_base_t { using hypotheses_base_t::hypotheses_base_t; };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, ...> { using ...; };
+    using piecewise_base_t = pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, ...>;
+    struct piecewise_t : piecewise_base_t { using piecewise_base_t::piecewise_base_t; };
     struct closer_t : seq_power_closer<...> { using ...; };
     struct open_lists_t : seq_open_list_reader<...> { using ...; };
 
@@ -174,8 +176,14 @@ struct seq_fit_rules_manifest {
 ```
 
 The four lists are the only places that decide what a solver does: `hypotheses_t`, `local_rules_t`, `root_rules_t`
-(and, in `poly_reduce`, the polynomial rules every other solver borrows). A solver with no root rules keeps the
-empty `combined_detector<>`, so every rule set has the same shape.
+(and, in `poly_reduce`, the polynomial rules every other solver borrows; its rule sets, `poly_reduce_rules_manifest`
+and `poly_baseline_rules_manifest`, hold those rules and the parsed problem as `initial_`). A solver with no root rules
+keeps the empty `combined_detector<>`, so every rule set has the same shape.
+
+A manifest defines no function but its constructor. Symbols are interned in the init list, by designated
+initializers (`pw_symbols_{.piecewise = kernel.symbols_.intern_symbol("pw"), ...}`) or by a kernel interner
+(`kernel.numbered_interner_.intern_numbered("%atom", ...)`); data is converted by a `converter_t` constituent; and a
+constant the manifest fixes is a `static constexpr k_...` member of it.
 
 ## Adding things
 

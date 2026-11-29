@@ -100,7 +100,7 @@ bool means_the_same(poly_kernel_manifest& kernel, const expr* best, const expr* 
 template<typename Manifest>
 outcome finish(Manifest& m, const expr* best, std::chrono::steady_clock::time_point start) {
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    const bool sound = best == m.initial_ || means_the_same(m.kernel_, best, m.initial_);
+    const bool sound = best == m.rule_set_.initial_ || means_the_same(m.kernel_, best, m.rule_set_.initial_);
     return outcome{.cost = m.record_.best_cost(), .best = print(m.kernel_, best), .seconds = seconds, .sound = sound};
 }
 

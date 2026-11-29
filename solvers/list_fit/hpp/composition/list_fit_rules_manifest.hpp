@@ -102,13 +102,12 @@
 // appending nil); holes where a list goes may be bound to nil; the polynomial hole binder runs at every
 // subterm holding all of its holes, such as a map's body. `rules_` is what a search injects and `initial_` is where it
 // starts.
-// The most atoms a filter condition combines (the placeholder inputs of its truth table).
-constexpr size_t k_list_condition_atoms = 6;
-
 struct list_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
+
     // ---- support: what the hypotheses and rules use ----
     using fit_t = poly_fit_hypotheses_manifest;
+    using condition_logic_t = logic_fit_hypotheses_manifest;
     struct list_maker_t : list_maker<expr_pool> {
         using list_maker<expr_pool>::list_maker;
     };
@@ -219,11 +218,11 @@ struct list_fit_rules_manifest {
     struct atoms_t : atoms_base_t {
         using atoms_base_t::atoms_base_t;
     };
-    using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
+    using formulas_t = condition_logic_t::hypotheses_t;
     using combinations_base_t =
         logic_condition_hypotheses<atoms_t, conditions_t, logic_connective_evaluator, formulas_t, expr_cost_measurer,
-                                   arith_literal_table, kernel_t::literal_maker_t,
-                                   logic_fit_hypotheses_manifest::point_maker_t, expr_pool>;
+                                   arith_literal_table, kernel_t::literal_maker_t, condition_logic_t::point_maker_t,
+                                   expr_pool>;
     struct combinations_t : combinations_base_t {
         using combinations_base_t::combinations_base_t;
     };
@@ -248,6 +247,11 @@ struct list_fit_rules_manifest {
         : list_integer_fold_hypotheses<arith_literal_table, fit_t::converter_t, fit_t::hypotheses_t, expr_pool> {
         using list_integer_fold_hypotheses<arith_literal_table, fit_t::converter_t, fit_t::hypotheses_t,
                                            expr_pool>::list_integer_fold_hypotheses;
+    };
+    struct filterings_t : list_filter_hypotheses<list_element_finder, arith_literal_table, kernel_t::literal_maker_t,
+                                                 expr_pool, conditions_union_t> {
+        using list_filter_hypotheses<list_element_finder, arith_literal_table, kernel_t::literal_maker_t, expr_pool,
+                                     conditions_union_t>::list_filter_hypotheses;
     };
     struct maps_t : list_map_hypotheses<list_element_finder, fit_t::hypotheses_t, expr_pool> {
         using list_map_hypotheses<list_element_finder, fit_t::hypotheses_t, expr_pool>::list_map_hypotheses;
@@ -276,11 +280,6 @@ struct list_fit_rules_manifest {
                                                       kernel_t::literal_maker_t, expr_pool> {
         using list_count_fold_hypotheses<list_element_finder, arith_literal_table, kernel_t::renderer_t,
                                          kernel_t::literal_maker_t, expr_pool>::list_count_fold_hypotheses;
-    };
-    struct filterings_t : list_filter_hypotheses<list_element_finder, arith_literal_table, kernel_t::literal_maker_t,
-                                                 expr_pool, conditions_union_t> {
-        using list_filter_hypotheses<list_element_finder, arith_literal_table, kernel_t::literal_maker_t, expr_pool,
-                                     conditions_union_t>::list_filter_hypotheses;
     };
     using map_filters_base_t =
         list_map_filter_hypotheses<list_element_finder, arith_literal_table, fit_t::converter_t,
@@ -336,10 +335,10 @@ struct list_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
-                                               kernel_t::literal_maker_t> {
-        using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
+    using piecewise_base_t = pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                                   kernel_t::literal_maker_t, expr_pool, expr_pool>;
+    struct piecewise_t : piecewise_base_t {
+        using piecewise_base_t::piecewise_base_t;
     };
     // the laws of list programs: fusion of maps and of filters, the identity map, reverses cancelling
     struct map_fuser_t : list_map_fuser<substituter_t, expr_cost_measurer, expr_pool> {
@@ -444,7 +443,7 @@ struct list_fit_rules_manifest {
     constants_t constants_;
     primes_t primes_;
     atoms_t atoms_;
-    logic_fit_hypotheses_manifest condition_logic_;
+    condition_logic_t condition_logic_;
     combinations_t combinations_;
     conditions_union_t conditions_union_;
     assembler_t assembler_;
@@ -490,15 +489,12 @@ struct list_fit_rules_manifest {
     nil_binder_t nil_binder_;
     nil_scopes_t nil_scopes_;
     helpers_t helpers_;
-
     // the rule lists
     local_rules_t local_rules_;
     root_rules_t root_rules_;
     subterms_t subterms_;
     rules_t rules_;
     const expr* initial_;
-private:
-    static std::vector<uint32_t> intern_placeholders(kernel_t& kernel);
 };
 
 #endif
