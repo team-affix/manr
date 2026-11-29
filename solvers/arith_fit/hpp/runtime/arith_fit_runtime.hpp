@@ -6,6 +6,7 @@
 #include <vector>
 #include "composition/arith_fit_manifest.hpp"
 #include "value_objects/arith_sample.hpp"
+#include "value_objects/expr.hpp"
 
 // Pull loop: call `next()` until it returns false (or until satisfied), reading `best()` along the way.
 struct arith_fit_runtime {
@@ -18,7 +19,6 @@ struct arith_fit_runtime {
     std::vector<std::string> derivation() const;
 private:
     std::string print(const expr* e) const;
-
     arith_fit_manifest manifest_;
 };
 

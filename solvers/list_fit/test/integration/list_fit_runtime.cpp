@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 #include <gtest/gtest.h>
-#include "composition/list_fit_runtime.hpp"
+#include "runtime/list_fit_runtime.hpp"
 #include "list_fit_fixture.hpp"
 #include "value_objects/poly_default_limits.hpp"
 #include "value_objects/poly_fit_default_limits.hpp"

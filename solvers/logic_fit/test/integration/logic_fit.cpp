@@ -6,7 +6,7 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include "composition/logic_fit_manifest.hpp"
-#include "composition/logic_fit_runtime.hpp"
+#include "runtime/logic_fit_runtime.hpp"
 #include "value_objects/poly_default_limits.hpp"
 
 using ::testing::Contains;

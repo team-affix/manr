@@ -1,6 +1,6 @@
 #include <vector>
 #include <gtest/gtest.h>
-#include "composition/seq_fit_runtime.hpp"
+#include "runtime/seq_fit_runtime.hpp"
 #include "seq_fit_fixture.hpp"
 #include "value_objects/poly_default_limits.hpp"
 #include "value_objects/poly_fit_default_limits.hpp"

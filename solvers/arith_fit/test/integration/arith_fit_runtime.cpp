@@ -1,7 +1,7 @@
 #include <string>
 #include <vector>
 #include <gtest/gtest.h>
-#include "composition/arith_fit_runtime.hpp"
+#include "runtime/arith_fit_runtime.hpp"
 
 namespace {
 

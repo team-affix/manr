@@ -1,7 +1,9 @@
-#include "composition/arith_fit_runtime.hpp"
+#include "runtime/arith_fit_runtime.hpp"
 #include <sstream>
 
-arith_fit_runtime::arith_fit_runtime(const std::vector<arith_sample>& samples, size_t frontier_capacity)
+arith_fit_runtime::arith_fit_runtime(
+    const std::vector<arith_sample>& samples,
+    size_t frontier_capacity)
     : manifest_(samples, frontier_capacity) {}
 
 bool arith_fit_runtime::next() {

@@ -82,16 +82,18 @@ template parameter (`docs/decomposing-detection.md`).
 
 ## Solvers
 
-A solver directory holds composition and nothing else: types that choose components and own them. A solver for
-`<name>` has:
+A solver directory holds composition and nothing else: manifests, types that choose components and own them, and
+runtimes, the facades a caller drives. A solver for `<name>` has:
 
 ```
 solvers/<name>/
   hpp/composition/   <name>_rules_manifest    the rule set, in the fixed shape below
                      <name>_manifest          kernel + rule set + best-first search
                      <name>_mcts_manifest     kernel + rule set + MCTS (same rules)
-                     <name>_runtime           the non-templated facade: next(), best(), derivation()
-  cpp/composition/   their constructors
+  hpp/runtime/       <name>_runtime           the non-templated facade over the manifest: next(), best(),
+                                              best_cost(), derivation(), each delegating to a constituent
+  cpp/composition/   the manifests' constructors
+  cpp/runtime/       the runtime's functions
   test/integration/  tests that need the real wiring: detectors on real data, runtimes, the soundness fuzz test
 ```
 

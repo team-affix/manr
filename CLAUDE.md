@@ -40,7 +40,8 @@ modules/<domain>/                             ONE DOMAIN each; every file carrie
   cpp/, test/{unit,integration}/
 solvers/<solver>/                             COMPOSITION only: manifests and runtimes, and tests needing the wiring
   hpp/composition/                            <solver>_rules_manifest (fixed shape), <solver>_manifest (best-first),
-                                              <solver>_mcts_manifest, <solver>_runtime
+                                              <solver>_mcts_manifest
+  hpp/runtime/                                <solver>_runtime (the facade a caller drives)
 bench/                                        corpora and the regression gate (`make bench_check`); baselines in
                                               bench/baseline/
 modules/test_main.cpp                         GTest entry for the modules binary (modules and solvers tests)

@@ -7,6 +7,7 @@
 #include <vector>
 #include "composition/arith_fit_mcts_manifest.hpp"
 #include "value_objects/arith_sample.hpp"
+#include "value_objects/expr.hpp"
 
 // Pull loop: each `next()` runs one simulation, until `max_simulations` are spent.
 struct arith_fit_mcts_runtime {
@@ -23,7 +24,6 @@ struct arith_fit_mcts_runtime {
     std::vector<std::string> derivation() const;
 private:
     std::string print(const expr* e) const;
-
     arith_fit_mcts_manifest manifest_;
 };
 

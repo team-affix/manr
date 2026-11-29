@@ -1,7 +1,7 @@
 #include <string>
 #include <vector>
 #include <gtest/gtest.h>
-#include "composition/poly_fit_runtime.hpp"
+#include "runtime/poly_fit_runtime.hpp"
 #include "poly_fit_fixture.hpp"
 #include "value_objects/poly_default_limits.hpp"
 #include "value_objects/poly_fit_default_limits.hpp"
