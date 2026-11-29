@@ -274,8 +274,8 @@ outcome run_expression(const expression_problem& p) {
     std::map<uint32_t, const expr*> bindings;
     for (const auto& [hole, text] : p.bindings)
         bindings.emplace(hole, parse_expression(m, text));
-    const expr* bound_input = m.rule_set_.piecewise_.matcher_.substitute_holes(initial, bindings);
-    const expr* bound_best = m.rule_set_.piecewise_.matcher_.substitute_holes(record.best(), bindings);
+    const expr* bound_input = m.rule_set_.piecewise_.substituter_.substitute_holes(initial, bindings);
+    const expr* bound_best = m.rule_set_.piecewise_.substituter_.substitute_holes(record.best(), bindings);
     bool sound = true;
     for (int index = 0; index <= 12; ++index) {
         const expr* point = m.kernel_.exprs_.make_functor(m.rule_set_.point_symbol_,

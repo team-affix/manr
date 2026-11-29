@@ -52,6 +52,7 @@
 #include "infrastructure/num_evaluator.hpp"
 #include "infrastructure/num_prime_table.hpp"
 #include "infrastructure/combined_detector.hpp"
+#include "infrastructure/pw_assembler.hpp"
 #include "infrastructure/pw_evaluator.hpp"
 #include "infrastructure/pw_combined_proposer.hpp"
 #include "infrastructure/subterm_detector.hpp"
@@ -189,8 +190,11 @@ struct list_fit_rules_manifest {
     struct conditions_union_t : pw_combined_proposer<primes_t, combinations_t> {
         using pw_combined_proposer<primes_t, combinations_t>::pw_combined_proposer;
     };
+    struct assembler_t : pw_assembler<expr_pool> {
+        using pw_assembler<expr_pool>::pw_assembler;
+    };
     using guarded_base_t = pw_guarded_hypotheses<conditions_union_t, atoms_t, fit_t::hypotheses_t, fit_t::interpolations_t, element_values_t, expr_cost_measurer,
-                                                 kernel_t::literal_maker_t, expr_pool>;
+                                                 kernel_t::literal_maker_t, expr_pool, assembler_t>;
     struct guarded_t : guarded_base_t {
         using guarded_base_t::guarded_base_t;
     };
@@ -393,6 +397,7 @@ struct list_fit_rules_manifest {
     logic_fit_hypotheses_manifest condition_logic_;
     combinations_t combinations_;
     conditions_union_t conditions_union_;
+    assembler_t assembler_;
     guarded_t guarded_;
     integer_maps_t integer_maps_;
     integer_folds_t integer_folds_;

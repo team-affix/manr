@@ -38,6 +38,9 @@ struct MockMeasureCost {
 struct MockMakeLiteral {
     MOCK_METHOD(const expr*, make_literal, (const integer&));
 };
+struct MockAssemble {
+    MOCK_METHOD(const expr*, assemble, (const std::vector<const expr*>&, const expr*));
+};
 
 struct PwGuardedHypothesesTest : ::testing::Test {
     PwGuardedHypothesesTest() {
@@ -50,6 +53,17 @@ struct PwGuardedHypothesesTest : ::testing::Test {
             const auto known = outputs.find(input);
             return reading && known != outputs.end() ? std::optional<const expr*>(known->second) : std::nullopt;
         }));
+        // the branches, then a piecewise otherwise's branches spliced in
+        ON_CALL(assemble, assemble(_, _))
+            .WillByDefault(Invoke([this](const std::vector<const expr*>& branches, const expr* otherwise) {
+                std::vector<const expr*> args = branches;
+                const expr::functor* nested = std::get_if<expr::functor>(&otherwise->content);
+                if (nested != nullptr && nested->id == symbols.piecewise)
+                    args.insert(args.end(), nested->args.begin(), nested->args.end());
+                else
+                    args.push_back(otherwise);
+                return pool.make_functor(symbols.piecewise, args);
+            }));
     }
     expr_pool pool{};
     ::testing::NiceMock<MockProposeConditions> conditions;
@@ -58,11 +72,13 @@ struct PwGuardedHypothesesTest : ::testing::Test {
     ::testing::NiceMock<MockEvaluateAt> evaluate_at;
     ::testing::NiceMock<MockMeasureCost> measure_cost;
     ::testing::NiceMock<MockMakeLiteral> make_literal;
+    ::testing::NiceMock<MockAssemble> assemble;
     pw_symbols symbols{.piecewise = 7, .branch = 8, .region = 9};
     using guarded_t = pw_guarded_hypotheses<MockProposeConditions, MockProposeAtoms, MockProposeValues,
                                             MockProposeValues, MockEvaluateAt, MockMeasureCost, MockMakeLiteral,
-                                            expr_pool>;
-    guarded_t guarded{conditions, atoms, values, values, evaluate_at, measure_cost, make_literal, pool, symbols, 1, 8, 1, 4, 24, 2};
+                                            expr_pool, MockAssemble>;
+    guarded_t guarded{conditions, atoms, values, values, evaluate_at, measure_cost, make_literal, pool, assemble,
+                      symbols, 1, 8, 1, 4, 24, 2};
     const expr* zero = pool.make_functor(100, {});
     const expr* one = pool.make_functor(101, {});
     const expr* five = pool.make_functor(105, {});
@@ -185,7 +201,8 @@ TEST_F(PwGuardedHypothesesTest, ANestedReadingOfTheOtherPointsIsSplicedIntoOnePi
 TEST_F(PwGuardedHypothesesTest, AFewRepeatedOutputsAmongManyAreNotPeeled) {
     // 0 at keys 1, 2; 5 at keys 3, 4; six other outputs: with outputs common from two points, the common outputs
     // cover less than half
-    guarded_t sparse{conditions, atoms, values, values, evaluate_at, measure_cost, make_literal, pool, symbols, 2, 8, 2, 4, 24, 2};
+    guarded_t sparse{conditions, atoms, values, values, evaluate_at, measure_cost, make_literal, pool, assemble,
+                     symbols, 2, 8, 2, 4, 24, 2};
     std::vector<pw_data_point> points{point(1, zero), point(2, zero), point(3, five), point(4, five)};
     for (uint32_t key = 5; key <= 10; ++key)
         points.push_back(point(key, pool.make_functor(110 + key, {})));
@@ -236,4 +253,26 @@ TEST_F(PwGuardedHypothesesTest, AModelWhereAnAtomHoldsIsPeeledAndTheRestReadAgai
     const expr* reading = pool.make_functor(symbols.piecewise, {pool.make_functor(symbols.region, {atom, model_a}),
                                                                  model_b});
     EXPECT_THAT(out, Contains(reading));
+}
+
+TEST_F(PwGuardedHypothesesTest, APeeledBranchIsAssembledWithTheReadingOfTheOtherPoints) {
+    // as above: where the condition holds 0, elsewhere the model read from the others
+    const expr* seven = pool.make_functor(107, {});
+    const expr* assembled = pool.make_functor(70, {});
+    ON_CALL(conditions, propose_hypotheses(_, _))
+        .WillByDefault(Invoke([&](const std::vector<pw_data_point>&, std::vector<const expr*>& found) {
+            found.push_back(condition);
+        }));
+    ON_CALL(values, propose_hypotheses(ElementsAre(Field(&pw_data_point::output, five),
+                                                   Field(&pw_data_point::output, seven)), _))
+        .WillByDefault(Invoke([&](const std::vector<pw_data_point>&, std::vector<const expr*>& found) {
+            found.push_back(model);
+        }));
+    ON_CALL(evaluate_at, evaluate_at(assembled, _)).WillByDefault(Invoke([&](const expr*, const expr* input) {
+        return std::optional<const expr*>(outputs.at(input));
+    }));
+    EXPECT_CALL(assemble, assemble(ElementsAre(pool.make_functor(symbols.region, {condition, zero})), model))
+        .WillOnce(Return(assembled));
+    guarded.propose_hypotheses({point(1, zero), point(2, five), point(3, zero), point(4, seven)}, out);
+    EXPECT_THAT(out, Contains(assembled));
 }

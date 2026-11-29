@@ -55,8 +55,9 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literal_table_,
                     kernel.literal_maker_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
     , conditions_union_(primes_, combinations_)
+    , assembler_(kernel.exprs_, pw_symbols_)
     , guarded_(conditions_union_, atoms_, fit_.hypotheses_, fit_.interpolations_, body_, kernel.cost_measurer_,
-               kernel.literal_maker_, kernel.exprs_, pw_symbols_)
+               kernel.literal_maker_, kernel.exprs_, assembler_, pw_symbols_)
     , hypotheses_(guarded_, iterations_, primes_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
                  kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,

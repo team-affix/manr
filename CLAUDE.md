@@ -54,7 +54,7 @@ Modules (domains):
 
 ```
 piecewise/   (pw_)     the extension algebra over data sets, generic over the domain: the binder and absorber, the
-                       branch filter matching labels that hold holes, guarded readings pw(when(c, v), d)
+                       uncovered branch finder matching labels that hold holes, guarded readings pw(when(c, v), d)
 abstraction/ (abs_)    binders, generic over the domain: `lam`, `lams`, `app`, `let`, de Bruijn indices, a reducer
                        (beta-reduction with shifting), closing of fitted bodies, applying evaluation, the binder merger
 arith/       (arith_)  integer arithmetic: literals, evaluator, simplifier, the hole solver (a label polynomial in a

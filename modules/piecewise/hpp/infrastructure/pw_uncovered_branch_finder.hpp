@@ -1,5 +1,5 @@
-#ifndef PW_BRANCH_FILTER_HPP
-#define PW_BRANCH_FILTER_HPP
+#ifndef PW_UNCOVERED_BRANCH_FINDER_HPP
+#define PW_UNCOVERED_BRANCH_FINDER_HPP
 
 #include <algorithm>
 #include <cstddef>
@@ -27,41 +27,53 @@ constexpr size_t k_pw_default_max_label_fillers = 24;
 // list), and is covered under the first binding where the model reproduces it. A `when` branch is
 // never covered: it is not a data point. Dropping a covered branch drops its holes, so this assumes they occur nowhere
 // outside the piecewise.
-template<typename IEvaluateAt, typename IMatchOutput, typename ISubstituteHoles>
-struct pw_branch_filter {
-    pw_branch_filter(IEvaluateAt& evaluate_at,
-                     IMatchOutput& match_output,
-                     ISubstituteHoles& substitute_holes,
-                     pw_symbols symbols,
-                     std::vector<const expr*> fillers);
+template<typename IEvaluateAt, typename IMatch, typename ISubstituteHoles, typename IFindHole,
+         typename ICollectHoles>
+struct pw_uncovered_branch_finder {
+    pw_uncovered_branch_finder(IEvaluateAt& evaluate_at,
+                               IMatch& match,
+                               ISubstituteHoles& substitute_holes,
+                               IFindHole& find_hole,
+                               ICollectHoles& collect_holes,
+                               pw_symbols symbols,
+                               std::vector<const expr*> fillers);
     pw_coverage find_uncovered(const std::vector<const expr*>& branches, const expr* otherwise);
 private:
     bool cover_by_filling(const expr* otherwise, const expr* key, const expr* label,
                           std::map<uint32_t, const expr*>& bindings);
-    static void collect_holes(const expr* e, std::set<uint32_t>& holes);
 
     IEvaluateAt& evaluate_at_;
-    IMatchOutput& match_output_;
+    IMatch& match_;
     ISubstituteHoles& substitute_holes_;
+    IFindHole& find_hole_;
+    ICollectHoles& collect_holes_;
     pw_symbols symbols_;
     std::vector<const expr*> fillers_;
 };
 
-#define PW_BRANCH_FILTER_TEMPLATE template<typename IEvaluateAt, typename IMatchOutput, typename ISubstituteHoles>
-#define PW_BRANCH_FILTER          pw_branch_filter<IEvaluateAt, IMatchOutput, ISubstituteHoles>
+#define PW_UNCOVERED_BRANCH_FINDER_TEMPLATE                                                                \
+    template<typename IEvaluateAt, typename IMatch, typename ISubstituteHoles, typename IFindHole,        \
+             typename ICollectHoles>
+#define PW_UNCOVERED_BRANCH_FINDER \
+    pw_uncovered_branch_finder<IEvaluateAt, IMatch, ISubstituteHoles, IFindHole, ICollectHoles>
 
-PW_BRANCH_FILTER_TEMPLATE PW_BRANCH_FILTER::pw_branch_filter(IEvaluateAt& evaluate_at,
-                                                             IMatchOutput& match_output,
-                                                             ISubstituteHoles& substitute_holes,
-                                                             pw_symbols symbols,
-                                                             std::vector<const expr*> fillers)
+PW_UNCOVERED_BRANCH_FINDER_TEMPLATE PW_UNCOVERED_BRANCH_FINDER::pw_uncovered_branch_finder(
+    IEvaluateAt& evaluate_at,
+    IMatch& match,
+    ISubstituteHoles& substitute_holes,
+    IFindHole& find_hole,
+    ICollectHoles& collect_holes,
+    pw_symbols symbols,
+    std::vector<const expr*> fillers)
     : evaluate_at_(evaluate_at)
-    , match_output_(match_output)
+    , match_(match)
     , substitute_holes_(substitute_holes)
+    , find_hole_(find_hole)
+    , collect_holes_(collect_holes)
     , symbols_(symbols)
     , fillers_(std::move(fillers)) {}
 
-PW_BRANCH_FILTER_TEMPLATE pw_coverage PW_BRANCH_FILTER::find_uncovered(
+PW_UNCOVERED_BRANCH_FINDER_TEMPLATE pw_coverage PW_UNCOVERED_BRANCH_FINDER::find_uncovered(
     const std::vector<const expr*>& branches, const expr* otherwise) {
     std::map<uint32_t, const expr*> bindings;
     std::vector<std::optional<const expr*>> produced(branches.size());
@@ -73,21 +85,17 @@ PW_BRANCH_FILTER_TEMPLATE pw_coverage PW_BRANCH_FILTER::find_uncovered(
         const expr::functor& f = std::get<expr::functor>(branches[index]->content);
         if (f.id != symbols_.branch)
             continue;
-        std::set<uint32_t> key_holes;
-        collect_holes(f.args[0], key_holes);
-        fillable[index] = !key_holes.empty();
+        fillable[index] = find_hole_.find_hole(f.args[0]) != nullptr;
         produced[index] = evaluate_at_.evaluate_at(otherwise, f.args[0]);
         if (!produced[index].has_value())
             continue;
-        collect_holes(f.args[1], holes[index]);
-        std::set<uint32_t> produced_holes;
-        collect_holes(produced[index].value(), produced_holes);
+        collect_holes_.collect_holes(f.args[1], holes[index]);
         open[index] = true;
         const bool deferred = holes[index].size() > 1;
         if (deferred)
             continue;
-        open[index] = !holes[index].empty() || !produced_holes.empty();
-        covered[index] = match_output_.match(f.args[1], produced[index].value(), bindings);
+        open[index] = !holes[index].empty() || find_hole_.find_hole(produced[index].value()) != nullptr;
+        covered[index] = match_.match(f.args[1], produced[index].value(), bindings);
     }
     for (const bool retry : {false, true}) {
         for (size_t index = 0; index < branches.size(); ++index) {
@@ -95,7 +103,7 @@ PW_BRANCH_FILTER_TEMPLATE pw_coverage PW_BRANCH_FILTER::find_uncovered(
             if (!waiting)
                 continue;
             const expr::functor& f = std::get<expr::functor>(branches[index]->content);
-            covered[index] = match_output_.match(f.args[1], produced[index].value(), bindings);
+            covered[index] = match_.match(f.args[1], produced[index].value(), bindings);
         }
     }
     for (size_t index = 0; index < branches.size(); ++index) {
@@ -113,20 +121,18 @@ PW_BRANCH_FILTER_TEMPLATE pw_coverage PW_BRANCH_FILTER::find_uncovered(
 
 // tries the key's unbound holes at each filler in turn: covered at the first where the model's value there matches
 // the label, under the bindings and the filled holes, which then join the bindings
-PW_BRANCH_FILTER_TEMPLATE bool PW_BRANCH_FILTER::cover_by_filling(const expr* otherwise, const expr* key,
-                                                                  const expr* label,
-                                                                  std::map<uint32_t, const expr*>& bindings) {
+PW_UNCOVERED_BRANCH_FINDER_TEMPLATE bool PW_UNCOVERED_BRANCH_FINDER::cover_by_filling(
+    const expr* otherwise, const expr* key, const expr* label, std::map<uint32_t, const expr*>& bindings) {
     std::set<uint32_t> holes;
-    collect_holes(substitute_holes_.substitute_holes(key, bindings), holes);
+    collect_holes_.collect_holes(substitute_holes_.substitute_holes(key, bindings), holes);
     // the fixed fillers, then the parts of the label without holes (a sorted list's elements, a sum's value)
     std::vector<const expr*> candidates = fillers_;
     std::vector<const expr*> parts{label};
     while (!parts.empty() && candidates.size() < fillers_.size() + k_pw_default_max_label_fillers) {
         const expr* part = parts.back();
         parts.pop_back();
-        std::set<uint32_t> inside;
-        collect_holes(part, inside);
-        if (inside.empty() && std::find(candidates.begin(), candidates.end(), part) == candidates.end())
+        const bool fresh = std::find(candidates.begin(), candidates.end(), part) == candidates.end();
+        if (find_hole_.find_hole(part) == nullptr && fresh)
             candidates.push_back(part);
         if (const expr::functor* f = std::get_if<expr::functor>(&part->content))
             parts.insert(parts.end(), f->args.begin(), f->args.end());
@@ -139,7 +145,7 @@ PW_BRANCH_FILTER_TEMPLATE bool PW_BRANCH_FILTER::cover_by_filling(const expr* ot
             evaluate_at_.evaluate_at(otherwise, substitute_holes_.substitute_holes(key, trial));
         if (!value.has_value())
             continue;
-        if (!match_output_.match(substitute_holes_.substitute_holes(label, trial), value.value(), trial))
+        if (!match_.match(substitute_holes_.substitute_holes(label, trial), value.value(), trial))
             continue;
         bindings = trial;
         return true;
@@ -147,17 +153,7 @@ PW_BRANCH_FILTER_TEMPLATE bool PW_BRANCH_FILTER::cover_by_filling(const expr* ot
     return false;
 }
 
-PW_BRANCH_FILTER_TEMPLATE void PW_BRANCH_FILTER::collect_holes(const expr* e, std::set<uint32_t>& holes) {
-    const expr::var* hole = std::get_if<expr::var>(&e->content);
-    if (hole != nullptr) {
-        holes.insert(hole->index);
-        return;
-    }
-    for (const expr* arg : std::get<expr::functor>(e->content).args)
-        collect_holes(arg, holes);
-}
-
-#undef PW_BRANCH_FILTER
-#undef PW_BRANCH_FILTER_TEMPLATE
+#undef PW_UNCOVERED_BRANCH_FINDER
+#undef PW_UNCOVERED_BRANCH_FINDER_TEMPLATE
 
 #endif

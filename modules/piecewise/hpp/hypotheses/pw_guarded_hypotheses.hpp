@@ -59,7 +59,7 @@ constexpr size_t k_pw_default_max_atom_depth = 2;
 // `min_guarded` points that no model, piecewise or not, reproduces.
 template<typename IProposeConditions, typename IProposeAtoms, typename IProposeValues,
          typename IProposeAtomValues, typename IEvaluateAt, typename IMeasureCost, typename IMakeLiteral,
-         typename IMakeFunctor>
+         typename IMakeFunctor, typename IAssemble>
 struct pw_guarded_hypotheses {
     pw_guarded_hypotheses(IProposeConditions& propose_conditions,
                           IProposeAtoms& propose_atoms,
@@ -69,6 +69,7 @@ struct pw_guarded_hypotheses {
                           IMeasureCost& measure_cost,
                           IMakeLiteral& make_literal,
                           IMakeFunctor& make_functor,
+                          IAssemble& assemble,
                           pw_symbols symbols,
                           size_t max_guards = k_pw_default_max_guards,
                           size_t max_models = k_pw_default_max_models,
@@ -84,7 +85,6 @@ private:
                          const std::vector<bool>& guarded, std::vector<const expr*>& out);
     void propose_peeled(const std::vector<pw_data_point>& points, const expr* value, std::vector<const expr*>& out);
     void propose_atom_peeled(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
-    const expr* splice(const expr* region, const expr* fallback);
     bool reproduces(const expr* reading, const std::vector<pw_data_point>& points);
 
     IProposeConditions& propose_conditions_;
@@ -95,6 +95,7 @@ private:
     IMeasureCost& measure_cost_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
+    IAssemble& assemble_;
     pw_symbols symbols_;
     size_t max_guards_;
     size_t max_models_;
@@ -109,10 +110,10 @@ private:
 #define PW_GUARDED_HYPOTHESES_TEMPLATE                                                                      \
     template<typename IProposeConditions, typename IProposeAtoms, typename IProposeValues,                    \
              typename IProposeAtomValues, typename IEvaluateAt, typename IMeasureCost, typename IMakeLiteral,     \
-             typename IMakeFunctor>
+             typename IMakeFunctor, typename IAssemble>
 #define PW_GUARDED_HYPOTHESES                                                                                   \
     pw_guarded_hypotheses<IProposeConditions, IProposeAtoms, IProposeValues, IProposeAtomValues, IEvaluateAt,  \
-                          IMeasureCost, IMakeLiteral, IMakeFunctor>
+                          IMeasureCost, IMakeLiteral, IMakeFunctor, IAssemble>
 
 PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(IProposeConditions& propose_conditions,
                                                                             IProposeAtoms& propose_atoms,
@@ -122,6 +123,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(IPro
                                                                             IMeasureCost& measure_cost,
                                                                             IMakeLiteral& make_literal,
                                                                             IMakeFunctor& make_functor,
+                                                                            IAssemble& assemble,
                                                                             pw_symbols symbols,
                                                                             size_t max_guards,
                                                                             size_t max_models,
@@ -137,6 +139,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(IPro
     , measure_cost_(measure_cost)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
+    , assemble_(assemble)
     , symbols_(symbols)
     , max_guards_(max_guards)
     , max_models_(max_models)
@@ -309,7 +312,8 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_peeled(const 
     propose_hypotheses(rest, defaults);
     for (const expr* condition : conditions)
         for (const expr* fallback : defaults) {
-            const expr* reading = splice(make_functor_.make_functor(symbols_.region, {condition, value}), fallback);
+            const expr* region = make_functor_.make_functor(symbols_.region, {condition, value});
+            const expr* reading = assemble_.assemble({region}, fallback);
             if (reproduces(reading, points))
                 out.push_back(reading);
         }
@@ -363,7 +367,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_atom_peeled(c
         const expr* region = make_functor_.make_functor(symbols_.region, {atoms[index], model});
         const size_t before = out.size();
         for (const expr* fallback : defaults) {
-            const expr* reading = splice(region, fallback);
+            const expr* reading = assemble_.assemble({region}, fallback);
             if (reproduces(reading, points))
                 out.push_back(reading);
         }
@@ -371,18 +375,6 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_atom_peeled(c
         if (out.size() > before)
             return;
     }
-}
-
-// pw(region, fallback), the branches of a piecewise fallback spliced in
-PW_GUARDED_HYPOTHESES_TEMPLATE const expr* PW_GUARDED_HYPOTHESES::splice(const expr* region, const expr* fallback) {
-    std::vector<const expr*> branches{region};
-    const expr::functor* inner = std::get_if<expr::functor>(&fallback->content);
-    const bool nested = inner != nullptr && inner->id == symbols_.piecewise;
-    if (nested)
-        branches.insert(branches.end(), inner->args.begin(), inner->args.end());
-    if (!nested)
-        branches.push_back(fallback);
-    return make_functor_.make_functor(symbols_.piecewise, branches);
 }
 
 PW_GUARDED_HYPOTHESES_TEMPLATE bool PW_GUARDED_HYPOTHESES::reproduces(const expr* reading,

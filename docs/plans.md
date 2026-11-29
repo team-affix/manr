@@ -189,7 +189,7 @@ bodies unchanged). Binders are explicit and local:
 A free variable `?n` is a hole at the syntax level: reduction may bind it to any expression, and binds it to
 whatever makes the whole expression smallest. Binding is what turns minimization into generalization. The data
 piecewise's catch-all is bound (`pw_extension_binder`), and so are holes in its labels (built, reduce requests #15,
-#18): the branch filter checks a case under some binding of the holes in its label instead of by equality
+#18): the uncovered branch finder checks a case under some binding of the holes in its label instead of by equality
 (`pw_hole_matcher`, one binding shared by the branches of a check), so a model absorbs `case(7, ?1)`,
 `case(3, 2 * ?2)` and `case(cons(3, cons(4, nil)), cons(9, cons(?1, nil)))`. A hole matches anything, functors of
 one shape match argument by argument, and the rest is solved in the domain: `arith_hole_solver` solves a label
@@ -201,7 +201,7 @@ carries into its elements, and the matcher matches a value holding holes against
 (`rule-design.md`, section 5):
 
 - **Keys the evaluators cannot carry**: a hole standing for a whole list or its length. (A hole the model stops at,
-  as a filter does at `lt(0, ?1)`, is tried at 0 and at 1 by the branch filter, #36; labels with holes matched
+  as a filter does at `lt(0, ?1)`, is tried at 0 and at 1 by the uncovered branch finder, #36; labels with holes matched
   against residuals with holes compare as polynomials.)
 - Holes in labels the logic table reader refutes (a truth table with an unknown row is a don't care there).
 - **Binding rules on expressions** in more domains: polynomials have `poly_hole_binder` (#17, #25, #26), logic the

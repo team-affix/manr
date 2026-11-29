@@ -177,7 +177,7 @@ as `lam(pw(when(eq(mod(#0, 2), 0), 1), when(eq(mod(#0, 3), 0), 2), #0^2))`, a co
 the other points read again, when the common outputs cover half the points.
 
 Labels holding holes (#18, #22, #23): `x^2 + 1` with labels `?1` and `2 * ?2` reduces to `lam(#0^2 + 1)` with
-`?1 = 2`, `?2 = 5`: the branch filter matches a label under a binding, solving a label polynomial in a hole for its
+`?1 = 2`, `?2 = 5`: the uncovered branch finder matches a label under a binding, solving a label polynomial in a hole for its
 integer roots (`?1^2 + 1`). A label holding several holes binds one in terms of the others when it occurs once under
 sums (`?1 + ?2 = 7` gives `?2 = 7 - ?1`), so a later label pins them together (`?1 * ?2 = 10`); failing that, the
 others are set to 0 or 1, and labels with fewer holes are matched first. Keys holding holes (#24) are solved through

@@ -65,8 +65,9 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literal_table_,
                     kernel.literal_maker_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
     , conditions_union_(primes_, combinations_)
+    , assembler_(kernel.exprs_, pw_symbols_)
     , guarded_(conditions_union_, atoms_, element_fit_.hypotheses_, element_fit_.interpolations_, element_values_,
-               kernel.cost_measurer_, kernel.literal_maker_, kernel.exprs_, pw_symbols_)
+               kernel.cost_measurer_, kernel.literal_maker_, kernel.exprs_, assembler_, pw_symbols_)
     , integer_maps_(values_, kernel.literal_table_, element_fit_.converter_, guarded_, kernel.exprs_,
                     list_symbols_)
     , integer_folds_(kernel.literal_table_, step_fit_.converter_, step_fit_.hypotheses_, kernel.exprs_, list_symbols_)

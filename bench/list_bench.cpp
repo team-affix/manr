@@ -159,7 +159,7 @@ bool reproduces_holed(Manifest& m, const expr* best, const pw_data_point& point)
         std::map<uint32_t, const expr*> filled;
         for (uint32_t hole = 0; hole < 10; ++hole)
             filled.emplace(hole, m.kernel_.literal_maker_.make_literal(filler));
-        const expr* input = m.rule_set_.piecewise_.matcher_.substitute_holes(point.input, filled);
+        const expr* input = m.rule_set_.piecewise_.substituter_.substitute_holes(point.input, filled);
         const std::optional<const expr*> value = m.rule_set_.pw_evaluator_.evaluate_at(best, input);
         if (value.has_value() && value.value() == point.output)
             return true;
@@ -302,9 +302,9 @@ outcome run_program(const program_problem& p) {
     for (const auto& [hole, text] : p.bindings)
         bindings.emplace(hole, parse_program(m, text));
     // helpers (`let`, `app`) are beta-reduced away before evaluating
-    const expr* bound_input = m.rule_set_.piecewise_.matcher_.substitute_holes(initial, bindings);
+    const expr* bound_input = m.rule_set_.piecewise_.substituter_.substitute_holes(initial, bindings);
     const std::optional<const expr*> reduced = m.rule_set_.reducer_.reduce(record.best());
-    const expr* bound_best = m.rule_set_.piecewise_.matcher_.substitute_holes(
+    const expr* bound_best = m.rule_set_.piecewise_.substituter_.substitute_holes(
         reduced.has_value() ? reduced.value() : record.best(), bindings);
     std::vector<list_sample> lists;
     for (const list_t& list : all_lists(-3, 3, 3))

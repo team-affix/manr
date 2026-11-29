@@ -336,7 +336,7 @@ bool reproduces(Manifest& m, const expr* best) {
             std::map<uint32_t, const expr*> filled;
             for (uint32_t hole = 0; hole < 10 && filler != nullptr; ++hole)
                 filled.emplace(hole, filler);
-            const expr* input = m.rule_set_.piecewise_.matcher_.substitute_holes(point.input, filled);
+            const expr* input = m.rule_set_.piecewise_.substituter_.substitute_holes(point.input, filled);
             const std::optional<const expr*> value = m.rule_set_.pw_evaluator_.evaluate_at(best, input);
             std::map<uint32_t, const expr*> tried = bindings;
             if (!value.has_value() || !m.rule_set_.piecewise_.matcher_.match(point.output, value.value(), tried))
