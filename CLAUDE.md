@@ -180,7 +180,9 @@ piecewise rules every fitting solver shares, `pw_fit_rules_manifest`).
 ## Code style
 
 Carried over from Atlas unchanged. The rules live in `.claude/rules/*.md` and load automatically.
-Core of it: simplest thing that works. `struct` only. Collaborators are injected by reference as template params
+Core of it: simplest thing that works. `struct` only. Each infra has one job: an active infra is the doer of one verb
+(`normalizer`) with that verb as its only public function, a passive infra is a simple store of accessors and mutators
+with no domain logic (`.claude/rules/cpp-infra-roles.md`). Collaborators are injected by reference as template params
 named per invoked capability. No lambdas or `std::function` (except rewrite thunks and tests), no overloads, no
 default args (except rules' limit parameters), no default member initializers. Paired operations are mirror images.
 
