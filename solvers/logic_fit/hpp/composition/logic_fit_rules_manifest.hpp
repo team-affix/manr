@@ -14,7 +14,7 @@
 #include "hypotheses/logic_primitive_hypotheses.hpp"
 #include "hypotheses/pw_constant_hypotheses.hpp"
 #include "infrastructure/abs_applying_evaluator.hpp"
-#include "infrastructure/abs_binders.hpp"
+#include "infrastructure/abs_binder_counter.hpp"
 #include "infrastructure/abs_function_maker.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
@@ -55,11 +55,11 @@ struct logic_fit_rules_manifest {
     struct evaluator_t : logic_evaluator<kernel_t::literals_t, kernel_t::literals_t> {
         using logic_evaluator<kernel_t::literals_t, kernel_t::literals_t>::logic_evaluator;
     };
-    struct binders_t : abs_binders<kernel_t::literals_t> {
-        using abs_binders<kernel_t::literals_t>::abs_binders;
+    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
+        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
     };
-    struct applying_t : abs_applying_evaluator<binders_t, evaluator_t> {
-        using abs_applying_evaluator<binders_t, evaluator_t>::abs_applying_evaluator;
+    struct applying_t : abs_applying_evaluator<binder_counter_t, evaluator_t> {
+        using abs_applying_evaluator<binder_counter_t, evaluator_t>::abs_applying_evaluator;
     };
     struct pw_evaluator_t : pw_evaluator<applying_t, evaluator_t> {
         using pw_evaluator<applying_t, evaluator_t>::pw_evaluator;
@@ -155,7 +155,7 @@ struct logic_fit_rules_manifest {
     std::vector<uint32_t> variables_;
     converter_t converter_;
     evaluator_t evaluator_;
-    binders_t binders_;
+    binder_counter_t binder_counter_;
     applying_t applying_;
     pw_evaluator_t pw_evaluator_;
     function_maker_t function_maker_;

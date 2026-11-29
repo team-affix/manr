@@ -148,8 +148,9 @@ where no repetition is visible yet:
 ### Order of work
 
 Built so far (module `abstraction`, `abs_`, for reduce request #8): the vocabulary (`lam`, `app`, `let`), de Bruijn
-interning (`abs_indices`), the reducer (`abs_reducer`: capture-free shifting and substitution, beta-reduction of
-`let` and applied lambdas, a step budget, memoized), and evaluation through it (`abs_evaluator`), used by the
+interning (`abs_index_maker` over `abs_index_table`), the reducer (`abs_reducer`: beta-reduction of `let` and applied
+lambdas over capture-free shifting and substitution, `abs_index_shifter` and `abs_substituter`, a step budget,
+memoized), and evaluation through it (`abs_evaluator`), used by the
 polynomial fit rule set. The first helper detector is built too (item 6, iteration): `poly_iteration_hypotheses`.
 
 1. The vocabulary, de Bruijn interning, and evaluation by substitution (built), with a soundness fuzz (an evaluator

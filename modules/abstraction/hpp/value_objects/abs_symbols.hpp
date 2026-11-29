@@ -12,7 +12,7 @@
 //   `app(f, a)`    f applied to a
 //   `let(v, b)`    exactly `app(lam(b), v)`: b with v bound as `#0`. A helper is defined this way, and called by its
 //                  index: `let(lam(#0^2 + 1), app(#0, app(#0, x)))`
-// Indices are nullary symbols `#0`, `#1`, ... (`abs_indices`), so a body's own domain sees them as variables.
+// Indices are nullary symbols `#0`, `#1`, ... (`abs_index_maker`), so a body's own domain sees them as variables.
 struct abs_symbols {
     uint32_t lambda;
     uint32_t lambdas;

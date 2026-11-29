@@ -28,20 +28,24 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
                      .implication = kernel.symbols_.intern_symbol("imp"),
                      .majority = kernel.symbols_.intern_symbol("maj"),
                      .multiplexer = kernel.symbols_.intern_symbol("mux")}
-    , indices_(kernel.symbols_, kernel.exprs_, k_abs_default_indices)
-    , binders_(kernel.literals_, abs_symbols_)
-    , reducer_(indices_, indices_, binders_, kernel.literals_, kernel.exprs_, abs_symbols_)
+    , index_table_()
+    , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_default_indices)
+    , binder_counter_(kernel.literals_, abs_symbols_)
+    , bound_counter_(binder_counter_, abs_symbols_)
+    , shifter_(index_table_, index_maker_, bound_counter_, kernel.exprs_)
+    , substituter_(index_table_, shifter_, bound_counter_, kernel.exprs_)
+    , reducer_(substituter_, shifter_, binder_counter_, kernel.literals_, kernel.exprs_, abs_symbols_)
     , function_maker_(kernel.literals_, kernel.exprs_, abs_symbols_)
     , prime_table_(k_num_default_max_value)
     , numbers_(fit_.pw_evaluator_, fit_.conditions_, kernel.literals_, kernel.literals_, prime_table_, prime_table_,
                num_symbols_)
     , conditions_(numbers_, logic_symbols_)
     , body_(numbers_, conditions_, pw_symbols_)
-    , applying_(binders_, body_)
+    , applying_(binder_counter_, body_)
     , evaluator_(reducer_, applying_)
     , pw_evaluator_(evaluator_, fit_.conditions_, pw_symbols_)
-    , iterations_(fit_.converter_, fit_.interpolator_, fit_.interpolator_, kernel.renderer_, indices_, kernel.exprs_,
-                  abs_symbols_)
+    , iterations_(fit_.converter_, fit_.interpolator_, fit_.interpolator_, kernel.renderer_, index_maker_,
+                  kernel.exprs_, abs_symbols_)
     , primes_(kernel.literals_, prime_table_, prime_table_, kernel.exprs_, num_symbols_,
               kernel.symbols_.intern_symbol("#0"))
     , atoms_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.symbols_.intern_symbol("#0"), less_symbol_,

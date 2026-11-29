@@ -26,13 +26,13 @@ constexpr uint32_t k_abs_cut_marker = 1u << 30;
 // sum of squares of two lists is one helper applied twice (#75). Only a piece of a program is read: a function (an e
 // whose root is a `lam` or `lams`) or a body over variables bound outside it (an e with a free index), never data
 // (a piecewise's cases are closed). Nothing for an e of more than `max_size` nodes.
-template<typename IShiftIndices, typename IFindIndex, typename IMakeIndex, typename ICountBinders, typename IMakeFunctor,
+template<typename IShiftIndices, typename IFindIndex, typename IMakeIndex, typename ICountBound, typename IMakeFunctor,
          typename IMakeVar, typename IMeasureCost>
 struct abs_helper_abstractor {
     abs_helper_abstractor(IShiftIndices& shift_indices,
                           IFindIndex& find_index,
                           IMakeIndex& make_index,
-                          ICountBinders& count_binders,
+                          ICountBound& count_bound,
                           IMakeFunctor& make_functor,
                           IMakeVar& make_var,
                           IMeasureCost& measure_cost,
@@ -54,12 +54,11 @@ private:
     const expr* replace_at(const expr* e, const std::vector<size_t>& path, size_t at, size_t depth,
                            const expr* argument);
     bool is_closed(const expr* e, size_t binders) const;
-    size_t count_binders_at(const expr* parent, size_t position) const;
 
     IShiftIndices& shift_indices_;
     IFindIndex& find_index_;
     IMakeIndex& make_index_;
-    ICountBinders& count_binders_;
+    ICountBound& count_bound_;
     IMakeFunctor& make_functor_;
     IMakeVar& make_var_;
     IMeasureCost& measure_cost_;
@@ -69,15 +68,15 @@ private:
 };
 
 #define ABS_HELPER_ABSTRACTOR_TEMPLATE                                                                         \
-    template<typename IShiftIndices, typename IFindIndex, typename IMakeIndex, typename ICountBinders,         \
+    template<typename IShiftIndices, typename IFindIndex, typename IMakeIndex, typename ICountBound,           \
              typename IMakeFunctor, typename IMakeVar, typename IMeasureCost>
 #define ABS_HELPER_ABSTRACTOR \
-    abs_helper_abstractor<IShiftIndices, IFindIndex, IMakeIndex, ICountBinders, IMakeFunctor, IMakeVar, IMeasureCost>
+    abs_helper_abstractor<IShiftIndices, IFindIndex, IMakeIndex, ICountBound, IMakeFunctor, IMakeVar, IMeasureCost>
 
 ABS_HELPER_ABSTRACTOR_TEMPLATE ABS_HELPER_ABSTRACTOR::abs_helper_abstractor(IShiftIndices& shift_indices,
                                                                             IFindIndex& find_index,
                                                                             IMakeIndex& make_index,
-                                                                            ICountBinders& count_binders,
+                                                                            ICountBound& count_bound,
                                                                             IMakeFunctor& make_functor,
                                                                             IMakeVar& make_var,
                                                                             IMeasureCost& measure_cost,
@@ -86,7 +85,7 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE ABS_HELPER_ABSTRACTOR::abs_helper_abstractor(IShi
     : shift_indices_(shift_indices)
     , find_index_(find_index)
     , make_index_(make_index)
-    , count_binders_(count_binders)
+    , count_bound_(count_bound)
     , make_functor_(make_functor)
     , make_var_(make_var)
     , measure_cost_(measure_cost)
@@ -182,7 +181,7 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE void ABS_HELPER_ABSTRACTOR::cut(
     if (f == nullptr)
         return;
     for (size_t i = 0; i < f->args.size(); ++i) {
-        if (count_binders_at(e, i) > 0)
+        if (count_bound_.count_bound(e, i) > 0)
             continue;
         at.push_back(i);
         cut(f->args[i], subterm, at, fragments, path);
@@ -213,7 +212,8 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE const expr* ABS_HELPER_ABSTRACTOR::replace_at(con
         return make_functor_.make_functor(symbols_.application, {make_index_.make_index(depth), argument});
     const expr::functor& f = std::get<expr::functor>(e->content);
     std::vector<const expr*> args = f.args;
-    args[path[at]] = replace_at(f.args[path[at]], path, at + 1, depth + count_binders_at(e, path[at]), argument);
+    args[path[at]] =
+        replace_at(f.args[path[at]], path, at + 1, depth + count_bound_.count_bound(e, path[at]), argument);
     return make_functor_.make_functor(f.id, args);
 }
 
@@ -226,19 +226,9 @@ ABS_HELPER_ABSTRACTOR_TEMPLATE bool ABS_HELPER_ABSTRACTOR::is_closed(const expr*
     if (f == nullptr)
         return true;
     for (size_t i = 0; i < f->args.size(); ++i)
-        if (!is_closed(f->args[i], binders + count_binders_at(e, i)))
+        if (!is_closed(f->args[i], binders + count_bound_.count_bound(e, i)))
             return false;
     return true;
-}
-
-// the binders an argument sits under, introduced by its parent: a `lam`'s or `lams`'s body its count, a `let`'s
-// second argument 1, anything else 0
-ABS_HELPER_ABSTRACTOR_TEMPLATE size_t ABS_HELPER_ABSTRACTOR::count_binders_at(const expr* parent,
-                                                                             size_t position) const {
-    const expr::functor& f = std::get<expr::functor>(parent->content);
-    if (f.id == symbols_.binding)
-        return position == 1 ? 1 : 0;
-    return position + 1 == f.args.size() ? count_binders_.count_binders(parent) : 0;
 }
 
 #undef ABS_HELPER_ABSTRACTOR

@@ -19,27 +19,23 @@ constexpr size_t k_abs_default_max_reductions = 10000;
 // shifted as the term moves). Everything else is kept, and reduced inside, so the result is an ordinary expression of
 // the domain, ready for its evaluator. An `app` whose function is not a lambda stays. Nothing when a reduction does not
 // finish within `max_reductions` beta steps (recursion may not terminate). Results are memoized per expression.
-template<typename IFindIndex, typename IMakeIndex, typename ICountBinders, typename IMakeLiteral, typename IMakeFunctor>
+template<typename ISubstituteIndex, typename IShiftIndices, typename ICountBinders, typename IMakeLiteral,
+         typename IMakeFunctor>
 struct abs_reducer {
-    abs_reducer(IFindIndex& find_index,
-                IMakeIndex& make_index,
+    abs_reducer(ISubstituteIndex& substitute_index,
+                IShiftIndices& shift_indices,
                 ICountBinders& count_binders,
                 IMakeLiteral& make_literal,
                 IMakeFunctor& make_functor,
                 abs_symbols symbols,
                 size_t max_reductions = k_abs_default_max_reductions);
     std::optional<const expr*> reduce(const expr* e);
-    // e with `value` for the index `index`, `value` shifted under each binder it enters; no other index moves.
-    const expr* substitute(const expr* e, size_t index, const expr* value);
-    // e with every index at or past `cutoff` binders out moved by `amount` (a term moved under or out of binders)
-    const expr* shift(const expr* e, int amount, size_t cutoff);
 private:
     std::optional<const expr*> reduce_within(const expr* e, size_t& budget);
     std::optional<const expr*> apply(const expr* body, const expr* argument, size_t& budget);
-    size_t count_bound(const expr::functor& f, const expr* e, size_t position) const;
 
-    IFindIndex& find_index_;
-    IMakeIndex& make_index_;
+    ISubstituteIndex& substitute_index_;
+    IShiftIndices& shift_indices_;
     ICountBinders& count_binders_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
@@ -48,20 +44,20 @@ private:
     std::unordered_map<const expr*, const expr*> reduced_;
 };
 
-#define ABS_REDUCER_TEMPLATE                                                                         \
-    template<typename IFindIndex, typename IMakeIndex, typename ICountBinders, typename IMakeLiteral, \
+#define ABS_REDUCER_TEMPLATE                                                                                   \
+    template<typename ISubstituteIndex, typename IShiftIndices, typename ICountBinders, typename IMakeLiteral, \
              typename IMakeFunctor>
-#define ABS_REDUCER abs_reducer<IFindIndex, IMakeIndex, ICountBinders, IMakeLiteral, IMakeFunctor>
+#define ABS_REDUCER abs_reducer<ISubstituteIndex, IShiftIndices, ICountBinders, IMakeLiteral, IMakeFunctor>
 
-ABS_REDUCER_TEMPLATE ABS_REDUCER::abs_reducer(IFindIndex& find_index,
-                                               IMakeIndex& make_index,
+ABS_REDUCER_TEMPLATE ABS_REDUCER::abs_reducer(ISubstituteIndex& substitute_index,
+                                               IShiftIndices& shift_indices,
                                                ICountBinders& count_binders,
                                                IMakeLiteral& make_literal,
                                                IMakeFunctor& make_functor,
                                                abs_symbols symbols,
                                                size_t max_reductions)
-    : find_index_(find_index)
-    , make_index_(make_index)
+    : substitute_index_(substitute_index)
+    , shift_indices_(shift_indices)
     , count_binders_(count_binders)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
@@ -81,24 +77,24 @@ ABS_REDUCER_TEMPLATE std::optional<const expr*> ABS_REDUCER::reduce(const expr* 
 }
 
 ABS_REDUCER_TEMPLATE std::optional<const expr*> ABS_REDUCER::reduce_within(const expr* e, size_t& budget) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty())
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.empty())
         return e;
-    const bool binding = f->id == symbols_.binding && f->args.size() == 2;
+    const bool binding = functor->id == symbols_.binding && functor->args.size() == 2;
     if (binding)
-        return apply(f->args[1], f->args[0], budget);
+        return apply(functor->args[1], functor->args[0], budget);
     std::vector<const expr*> args;
-    args.reserve(f->args.size());
-    for (const expr* arg : f->args) {
+    args.reserve(functor->args.size());
+    for (const expr* arg : functor->args) {
         const std::optional<const expr*> reduced = reduce_within(arg, budget);
         if (!reduced.has_value())
             return std::nullopt;
         args.push_back(reduced.value());
     }
-    const bool application = f->id == symbols_.application && args.size() == 2;
+    const bool application = functor->id == symbols_.application && args.size() == 2;
     const size_t binders = application ? count_binders_.count_binders(args[0]) : 0;
     if (binders == 0)
-        return make_functor_.make_functor(f->id, args);
+        return make_functor_.make_functor(functor->id, args);
     // the outermost binder takes the argument; a `lams` keeps the rest
     const expr* body = std::get<expr::functor>(args[0]->content).args.back();
     const expr* rest = binders == 1   ? body
@@ -114,51 +110,9 @@ ABS_REDUCER_TEMPLATE std::optional<const expr*> ABS_REDUCER::apply(
     if (budget == 0)
         return std::nullopt;
     --budget;
-    const expr* substituted = shift(substitute(body, 0, shift(argument, 1, 0)), -1, 0);
+    const expr* lifted = shift_indices_.shift(argument, 1, 0);
+    const expr* substituted = shift_indices_.shift(substitute_index_.substitute(body, 0, lifted), -1, 0);
     return reduce_within(substituted, budget);
-}
-
-// Every index of e at or past `cutoff` binders out moved by `amount`. `lam` binds one more inside its body, and `let`
-// one more inside its second argument.
-ABS_REDUCER_TEMPLATE const expr* ABS_REDUCER::shift(const expr* e, int amount, size_t cutoff) {
-    const std::optional<size_t> index = find_index_.find_index(e);
-    if (index.has_value())
-        return index.value() < cutoff ? e : make_index_.make_index(index.value() + amount);
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty())
-        return e;
-    std::vector<const expr*> args;
-    args.reserve(f->args.size());
-    for (size_t position = 0; position < f->args.size(); ++position)
-        args.push_back(shift(f->args[position], amount, cutoff + count_bound(*f, e, position)));
-    return make_functor_.make_functor(f->id, args);
-}
-
-// e with `value` for the index `index`, shifting `value` by one under each binder it enters.
-ABS_REDUCER_TEMPLATE const expr* ABS_REDUCER::substitute(const expr* e, size_t index, const expr* value) {
-    const std::optional<size_t> found = find_index_.find_index(e);
-    if (found.has_value())
-        return found.value() == index ? value : e;
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty())
-        return e;
-    std::vector<const expr*> args;
-    args.reserve(f->args.size());
-    for (size_t position = 0; position < f->args.size(); ++position) {
-        const size_t bound = count_bound(*f, e, position);
-        const expr* shifted = bound == 0 ? value : shift(value, static_cast<int>(bound), 0);
-        args.push_back(substitute(f->args[position], index + bound, shifted));
-    }
-    return make_functor_.make_functor(f->id, args);
-}
-
-// How many binders the argument at `position` sits under, introduced by e itself: a `lam`'s body 1, a `lams(k, b)`'s
-// body k, a `let`'s second argument 1, anything else 0.
-ABS_REDUCER_TEMPLATE size_t ABS_REDUCER::count_bound(const expr::functor& f, const expr* e, size_t position) const {
-    const bool body = position + 1 == f.args.size();
-    if (f.id == symbols_.binding)
-        return position == 1 ? 1 : 0;
-    return body ? count_binders_.count_binders(e) : 0;
 }
 
 #undef ABS_REDUCER

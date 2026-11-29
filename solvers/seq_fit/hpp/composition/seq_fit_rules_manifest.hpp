@@ -12,7 +12,8 @@
 #include "hypotheses/seq_recurrence_hypotheses.hpp"
 #include "infrastructure/abs_applying_evaluator.hpp"
 #include "infrastructure/arith_linear_solver.hpp"
-#include "infrastructure/abs_binders.hpp"
+#include "infrastructure/abs_binder_counter.hpp"
+#include "infrastructure/abs_body_finder.hpp"
 #include "infrastructure/abs_function_maker.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
@@ -54,13 +55,16 @@ struct seq_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
     // ---- support: what the hypotheses and rules use ----
     using fit_t = poly_fit_hypotheses_manifest;
-    struct binders_t : abs_binders<kernel_t::literals_t> {
-        using abs_binders<kernel_t::literals_t>::abs_binders;
+    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
+        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
+    };
+    struct body_finder_t : abs_body_finder<binder_counter_t> {
+        using abs_body_finder<binder_counter_t>::abs_body_finder;
     };
     struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
         using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
     };
-    using evaluator_base_t = seq_evaluator<fit_t::evaluator_t, fit_t::evaluator_t, binders_t, kernel_t::literals_t,
+    using evaluator_base_t = seq_evaluator<fit_t::evaluator_t, fit_t::evaluator_t, body_finder_t, kernel_t::literals_t,
                                            kernel_t::literals_t, expr_pool>;
     struct evaluator_t : evaluator_base_t {
         using evaluator_base_t::evaluator_base_t;
@@ -76,8 +80,8 @@ struct seq_fit_rules_manifest {
         using num_evaluator<body_evaluator_t, conditions_t, kernel_t::literals_t, kernel_t::literals_t, num_prime_table,
                             num_prime_table>::num_evaluator;
     };
-    struct applying_t : abs_applying_evaluator<binders_t, numbers_t> {
-        using abs_applying_evaluator<binders_t, numbers_t>::abs_applying_evaluator;
+    struct applying_t : abs_applying_evaluator<binder_counter_t, numbers_t> {
+        using abs_applying_evaluator<binder_counter_t, numbers_t>::abs_applying_evaluator;
     };
     struct pw_evaluator_t : pw_evaluator<applying_t, conditions_t> {
         using pw_evaluator<applying_t, conditions_t>::pw_evaluator;
@@ -109,21 +113,21 @@ struct seq_fit_rules_manifest {
         using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
                                     kernel_t::literals_t>::pw_fit_rules_manifest;
     };
-    struct closer_t : seq_power_closer<binders_t, kernel_t::expander_t, kernel_t::literals_t, kernel_t::literals_t,
+    struct closer_t : seq_power_closer<body_finder_t, kernel_t::expander_t, kernel_t::literals_t, kernel_t::literals_t,
                                        expr_pool> {
-        using seq_power_closer<binders_t, kernel_t::expander_t, kernel_t::literals_t, kernel_t::literals_t,
+        using seq_power_closer<body_finder_t, kernel_t::expander_t, kernel_t::literals_t, kernel_t::literals_t,
                                expr_pool>::seq_power_closer;
     };
-    using linear_closer_base_t = seq_linear_closer<binders_t, kernel_t::expander_t, kernel_t::literals_t,
+    using linear_closer_base_t = seq_linear_closer<body_finder_t, kernel_t::expander_t, kernel_t::literals_t,
                                                    kernel_t::literals_t, expr_pool, arith_linear_solver, expr_cost_measurer>;
     struct linear_closer_t : linear_closer_base_t {
         using linear_closer_base_t::linear_closer_base_t;
     };
-    struct merger_t : abs_binder_merger<binders_t, kernel_t::literals_t, expr_pool> {
-        using abs_binder_merger<binders_t, kernel_t::literals_t, expr_pool>::abs_binder_merger;
+    struct merger_t : abs_binder_merger<binder_counter_t, kernel_t::literals_t, expr_pool> {
+        using abs_binder_merger<binder_counter_t, kernel_t::literals_t, expr_pool>::abs_binder_merger;
     };
-    struct unfolder_t : seq_unfolder<binders_t, expr_pool> {
-        using seq_unfolder<binders_t, expr_pool>::seq_unfolder;
+    struct unfolder_t : seq_unfolder<body_finder_t, expr_pool> {
+        using seq_unfolder<body_finder_t, expr_pool>::seq_unfolder;
     };
     struct open_lists_t : seq_open_list_reader<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
         using seq_open_list_reader<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::seq_open_list_reader;
@@ -186,7 +190,8 @@ struct seq_fit_rules_manifest {
     fit_t second_free_steps_;
     fit_t third_free_steps_;
     num_prime_table prime_table_;
-    binders_t binders_;
+    binder_counter_t binder_counter_;
+    body_finder_t body_finder_;
     function_maker_t function_maker_;
     evaluator_t evaluator_;
     conditions_t conditions_;

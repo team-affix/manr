@@ -32,15 +32,16 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
     , second_free_steps_(kernel, {"#1", "#2"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
     , third_free_steps_(kernel, {"#1", "#2", "#3"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
     , prime_table_(k_num_default_max_value)
-    , binders_(kernel.literals_, abs_symbols_)
+    , binder_counter_(kernel.literals_, abs_symbols_)
+    , body_finder_(binder_counter_)
     , function_maker_(kernel.literals_, kernel.exprs_, abs_symbols_)
-    , evaluator_(fit_.evaluator_, third_steps_.evaluator_, binders_, kernel.literals_, kernel.literals_, kernel.exprs_,
-                 seq_symbols_, kernel.poly_symbols_, point_symbol_, k_seq_default_max_index)
+    , evaluator_(fit_.evaluator_, third_steps_.evaluator_, body_finder_, kernel.literals_, kernel.literals_,
+                 kernel.exprs_, seq_symbols_, kernel.poly_symbols_, point_symbol_, k_seq_default_max_index)
     , conditions_(evaluator_, kernel.literals_, less_symbol_, fit_.equal_symbol_, fit_.modulo_symbol_)
     , body_evaluator_(evaluator_, conditions_, pw_symbols_)
     , numbers_(body_evaluator_, conditions_, kernel.literals_, kernel.literals_, prime_table_, prime_table_,
                num_symbols_)
-    , applying_(binders_, numbers_)
+    , applying_(binder_counter_, numbers_)
     , pw_evaluator_(applying_, conditions_, pw_symbols_)
     , first_order_(kernel.literals_, first_steps_.converter_, first_steps_.interpolations_,
                    first_free_steps_.converter_, first_free_steps_.interpolations_, kernel.literals_,
@@ -56,13 +57,13 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literals_, kernel.exprs_, pw_symbols_,
                  point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub, kernel.poly_symbols_.mul,
                  kernel.poly_symbols_.pow)
-    , closer_(binders_, kernel.expander_, kernel.literals_, kernel.literals_, kernel.exprs_, seq_symbols_,
+    , closer_(body_finder_, kernel.expander_, kernel.literals_, kernel.literals_, kernel.exprs_, seq_symbols_,
               kernel.poly_symbols_)
     , linear_solver_()
-    , linear_closer_(binders_, kernel.expander_, kernel.literals_, kernel.literals_, kernel.exprs_, linear_solver_,
+    , linear_closer_(body_finder_, kernel.expander_, kernel.literals_, kernel.literals_, kernel.exprs_, linear_solver_,
                      kernel.cost_measurer_, seq_symbols_, kernel.poly_symbols_)
-    , unfolder_(binders_, kernel.exprs_, seq_symbols_)
-    , merger_(binders_, kernel.literals_, kernel.exprs_, abs_symbols_)
+    , unfolder_(body_finder_, kernel.exprs_, seq_symbols_)
+    , merger_(binder_counter_, kernel.literals_, kernel.exprs_, abs_symbols_)
     , open_lists_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.symbols_.intern_symbol("cons"),
                   point_symbol_, seq_symbols_.tabulation, pw_symbols_)
     , power_merger_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.cost_measurer_, seq_symbols_,

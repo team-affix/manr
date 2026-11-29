@@ -15,11 +15,15 @@
 #include "hypotheses/poly_iteration_hypotheses.hpp"
 #include "hypotheses/pw_guarded_hypotheses.hpp"
 #include "infrastructure/abs_applying_evaluator.hpp"
-#include "infrastructure/abs_binders.hpp"
+#include "infrastructure/abs_binder_counter.hpp"
+#include "infrastructure/abs_bound_counter.hpp"
 #include "infrastructure/abs_evaluator.hpp"
 #include "infrastructure/abs_function_maker.hpp"
-#include "infrastructure/abs_indices.hpp"
+#include "infrastructure/abs_index_maker.hpp"
+#include "infrastructure/abs_index_shifter.hpp"
+#include "infrastructure/abs_index_table.hpp"
 #include "infrastructure/abs_reducer.hpp"
+#include "infrastructure/abs_substituter.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/logic_condition_evaluator.hpp"
 #include "infrastructure/num_condition_atoms.hpp"
@@ -55,14 +59,24 @@ struct poly_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
     // ---- support: what the hypotheses and rules use ----
     using fit_t = poly_fit_hypotheses_manifest;
-    struct indices_t : abs_indices<symbol_table, expr_pool> {
-        using abs_indices<symbol_table, expr_pool>::abs_indices;
+    struct index_maker_t : abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table, abs_index_table> {
+        using abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table,
+                              abs_index_table>::abs_index_maker;
     };
-    struct binders_t : abs_binders<kernel_t::literals_t> {
-        using abs_binders<kernel_t::literals_t>::abs_binders;
+    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
+        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
     };
-    struct reducer_t : abs_reducer<indices_t, indices_t, binders_t, kernel_t::literals_t, expr_pool> {
-        using abs_reducer<indices_t, indices_t, binders_t, kernel_t::literals_t, expr_pool>::abs_reducer;
+    struct bound_counter_t : abs_bound_counter<binder_counter_t> {
+        using abs_bound_counter<binder_counter_t>::abs_bound_counter;
+    };
+    struct shifter_t : abs_index_shifter<abs_index_table, index_maker_t, bound_counter_t, expr_pool> {
+        using abs_index_shifter<abs_index_table, index_maker_t, bound_counter_t, expr_pool>::abs_index_shifter;
+    };
+    struct substituter_t : abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool> {
+        using abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool>::abs_substituter;
+    };
+    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool> {
+        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool>::abs_reducer;
     };
     struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
         using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
@@ -78,8 +92,8 @@ struct poly_fit_rules_manifest {
     struct body_t : pw_evaluator<numbers_t, conditions_t> {
         using pw_evaluator<numbers_t, conditions_t>::pw_evaluator;
     };
-    struct applying_t : abs_applying_evaluator<binders_t, body_t> {
-        using abs_applying_evaluator<binders_t, body_t>::abs_applying_evaluator;
+    struct applying_t : abs_applying_evaluator<binder_counter_t, body_t> {
+        using abs_applying_evaluator<binder_counter_t, body_t>::abs_applying_evaluator;
     };
     struct evaluator_t : abs_evaluator<reducer_t, applying_t> {
         using abs_evaluator<reducer_t, applying_t>::abs_evaluator;
@@ -90,9 +104,9 @@ struct poly_fit_rules_manifest {
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
     struct iterations_t : poly_iteration_hypotheses<fit_t::converter_t, poly_interpolator, poly_interpolator,
-                                                    kernel_t::renderer_t, indices_t, expr_pool> {
+                                                    kernel_t::renderer_t, index_maker_t, expr_pool> {
         using poly_iteration_hypotheses<fit_t::converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                        indices_t, expr_pool>::poly_iteration_hypotheses;
+                                        index_maker_t, expr_pool>::poly_iteration_hypotheses;
     };
     using primes_base_t = num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool>;
     struct primes_t : primes_base_t {
@@ -161,8 +175,12 @@ struct poly_fit_rules_manifest {
     abs_symbols abs_symbols_;
     num_symbols num_symbols_;
     logic_symbols logic_symbols_;
-    indices_t indices_;
-    binders_t binders_;
+    abs_index_table index_table_;
+    index_maker_t index_maker_;
+    binder_counter_t binder_counter_;
+    bound_counter_t bound_counter_;
+    shifter_t shifter_;
+    substituter_t substituter_;
     reducer_t reducer_;
     function_maker_t function_maker_;
     num_prime_table prime_table_;

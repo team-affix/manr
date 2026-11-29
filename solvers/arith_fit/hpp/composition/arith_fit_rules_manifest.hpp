@@ -8,7 +8,7 @@
 #include "hypotheses/arith_linear_hypotheses.hpp"
 #include "hypotheses/pw_constant_hypotheses.hpp"
 #include "infrastructure/abs_applying_evaluator.hpp"
-#include "infrastructure/abs_binders.hpp"
+#include "infrastructure/abs_binder_counter.hpp"
 #include "infrastructure/abs_function_maker.hpp"
 #include "infrastructure/arith_evaluator.hpp"
 #include "infrastructure/arith_sample_converter.hpp"
@@ -40,11 +40,11 @@ struct arith_fit_rules_manifest {
     struct evaluator_t : arith_evaluator<kernel_t::literals_t, kernel_t::literals_t> {
         using arith_evaluator<kernel_t::literals_t, kernel_t::literals_t>::arith_evaluator;
     };
-    struct binders_t : abs_binders<kernel_t::literals_t> {
-        using abs_binders<kernel_t::literals_t>::abs_binders;
+    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
+        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
     };
-    struct applying_t : abs_applying_evaluator<binders_t, evaluator_t> {
-        using abs_applying_evaluator<binders_t, evaluator_t>::abs_applying_evaluator;
+    struct applying_t : abs_applying_evaluator<binder_counter_t, evaluator_t> {
+        using abs_applying_evaluator<binder_counter_t, evaluator_t>::abs_applying_evaluator;
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
@@ -97,7 +97,7 @@ struct arith_fit_rules_manifest {
     function_maker_t function_maker_;
     converter_t converter_;
     evaluator_t evaluator_;
-    binders_t binders_;
+    binder_counter_t binder_counter_;
     applying_t applying_;
     constants_t constants_;
     lines_t lines_;

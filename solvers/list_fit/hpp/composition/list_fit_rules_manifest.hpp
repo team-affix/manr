@@ -28,11 +28,16 @@
 #include "hypotheses/pw_constant_hypotheses.hpp"
 #include "hypotheses/pw_guarded_hypotheses.hpp"
 #include "infrastructure/abs_applying_evaluator.hpp"
-#include "infrastructure/abs_binders.hpp"
+#include "infrastructure/abs_binder_counter.hpp"
+#include "infrastructure/abs_body_finder.hpp"
+#include "infrastructure/abs_bound_counter.hpp"
 #include "infrastructure/abs_evaluator.hpp"
 #include "infrastructure/abs_function_maker.hpp"
-#include "infrastructure/abs_indices.hpp"
+#include "infrastructure/abs_index_maker.hpp"
+#include "infrastructure/abs_index_shifter.hpp"
+#include "infrastructure/abs_index_table.hpp"
 #include "infrastructure/abs_reducer.hpp"
+#include "infrastructure/abs_substituter.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/hole_scope_detector.hpp"
@@ -96,8 +101,11 @@ struct list_fit_rules_manifest {
     struct values_t : list_values<expr_pool> {
         using list_values<expr_pool>::list_values;
     };
-    struct binders_t : abs_binders<kernel_t::literals_t> {
-        using abs_binders<kernel_t::literals_t>::abs_binders;
+    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
+        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
+    };
+    struct body_finder_t : abs_body_finder<binder_counter_t> {
+        using abs_body_finder<binder_counter_t>::abs_body_finder;
     };
     struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
         using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
@@ -125,23 +133,33 @@ struct list_fit_rules_manifest {
         using pw_evaluator<step_numbers_t, step_conditions_t>::pw_evaluator;
     };
     using evaluator_base_t = list_evaluator<values_t, values_t, expr_pool, kernel_t::literals_t, element_values_t,
-                                            conditions_t, step_values_t, binders_t, binders_t>;
+                                            conditions_t, step_values_t, body_finder_t, binder_counter_t>;
     struct evaluator_t : evaluator_base_t {
         using evaluator_base_t::evaluator_base_t;
     };
-    struct applying_t : abs_applying_evaluator<binders_t, evaluator_t> {
-        using abs_applying_evaluator<binders_t, evaluator_t>::abs_applying_evaluator;
+    struct applying_t : abs_applying_evaluator<binder_counter_t, evaluator_t> {
+        using abs_applying_evaluator<binder_counter_t, evaluator_t>::abs_applying_evaluator;
     };
     struct plain_evaluator_t : pw_evaluator<applying_t, evaluator_t> {
         using pw_evaluator<applying_t, evaluator_t>::pw_evaluator;
     };
     // de Bruijn indices and beta-reduction: helpers (`let`, `app`) are reduced away before evaluating, and the laws
     // substitute bodies with them
-    struct indices_t : abs_indices<symbol_table, expr_pool> {
-        using abs_indices<symbol_table, expr_pool>::abs_indices;
+    struct index_maker_t : abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table, abs_index_table> {
+        using abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table,
+                              abs_index_table>::abs_index_maker;
     };
-    struct reducer_t : abs_reducer<indices_t, indices_t, binders_t, kernel_t::literals_t, expr_pool> {
-        using abs_reducer<indices_t, indices_t, binders_t, kernel_t::literals_t, expr_pool>::abs_reducer;
+    struct bound_counter_t : abs_bound_counter<binder_counter_t> {
+        using abs_bound_counter<binder_counter_t>::abs_bound_counter;
+    };
+    struct shifter_t : abs_index_shifter<abs_index_table, index_maker_t, bound_counter_t, expr_pool> {
+        using abs_index_shifter<abs_index_table, index_maker_t, bound_counter_t, expr_pool>::abs_index_shifter;
+    };
+    struct substituter_t : abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool> {
+        using abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool>::abs_substituter;
+    };
+    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool> {
+        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool>::abs_reducer;
     };
     struct pw_evaluator_t : abs_evaluator<reducer_t, plain_evaluator_t> {
         using abs_evaluator<reducer_t, plain_evaluator_t>::abs_evaluator;
@@ -275,8 +293,8 @@ struct list_fit_rules_manifest {
                                     kernel_t::literals_t>::pw_fit_rules_manifest;
     };
     // the laws of list programs: fusion of maps and of filters, the identity map, reverses cancelling
-    struct map_fuser_t : list_map_fuser<reducer_t, expr_cost_measurer, expr_pool> {
-        using list_map_fuser<reducer_t, expr_cost_measurer, expr_pool>::list_map_fuser;
+    struct map_fuser_t : list_map_fuser<substituter_t, expr_cost_measurer, expr_pool> {
+        using list_map_fuser<substituter_t, expr_cost_measurer, expr_pool>::list_map_fuser;
     };
     struct filter_fuser_t : list_filter_fuser<expr_pool> {
         using list_filter_fuser<expr_pool>::list_filter_fuser;
@@ -291,8 +309,8 @@ struct list_fit_rules_manifest {
     struct fold_laws_t : list_fold_law_rewriter<expr_pool> {
         using list_fold_law_rewriter<expr_pool>::list_fold_law_rewriter;
     };
-    struct fold_map_fuser_t : list_fold_map_fuser<reducer_t, reducer_t, expr_cost_measurer, expr_pool> {
-        using list_fold_map_fuser<reducer_t, reducer_t, expr_cost_measurer, expr_pool>::list_fold_map_fuser;
+    struct fold_map_fuser_t : list_fold_map_fuser<shifter_t, substituter_t, expr_cost_measurer, expr_pool> {
+        using list_fold_map_fuser<shifter_t, substituter_t, expr_cost_measurer, expr_pool>::list_fold_map_fuser;
     };
     // holes where a list goes bound to nil, at every subterm holding all of their occurrences
     struct nil_binder_t : list_nil_binder<expr_pool> {
@@ -302,8 +320,8 @@ struct list_fit_rules_manifest {
         using hole_scope_detector<nil_binder_t, expr_pool>::hole_scope_detector;
     };
     // a fragment that recurs around different arguments, named once as a helper (`let` and `app`)
-    using helpers_base_t = abs_helper_abstractor<reducer_t, indices_t, indices_t, binders_t, expr_pool, expr_pool,
-                                                 expr_cost_measurer>;
+    using helpers_base_t = abs_helper_abstractor<shifter_t, abs_index_table, index_maker_t, bound_counter_t, expr_pool,
+                                                 expr_pool, expr_cost_measurer>;
     struct helpers_t : helpers_base_t {
         using helpers_base_t::helpers_base_t;
     };
@@ -351,7 +369,8 @@ struct list_fit_rules_manifest {
     fit_t element_fit_;
     fit_t step_fit_;
     values_t values_;
-    binders_t binders_;
+    binder_counter_t binder_counter_;
+    body_finder_t body_finder_;
     function_maker_t function_maker_;
     num_prime_table prime_table_;
     numbers_t numbers_;
@@ -394,7 +413,11 @@ struct list_fit_rules_manifest {
     // rules
     piecewise_t piecewise_;
     // constructed last: the index table interns `#2` and above, and interning order is behavior
-    indices_t indices_;
+    abs_index_table index_table_;
+    index_maker_t index_maker_;
+    bound_counter_t bound_counter_;
+    shifter_t shifter_;
+    substituter_t substituter_;
     reducer_t reducer_;
     map_fuser_t map_fuser_;
     list_identity_map_remover identity_maps_;
