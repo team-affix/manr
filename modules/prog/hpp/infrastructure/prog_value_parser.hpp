@@ -9,19 +9,18 @@
 #include <vector>
 #include "value_objects/expr.hpp"
 #include "value_objects/integer.hpp"
-#include "value_objects/prog_symbols.hpp"
 
 // Parses data of any shape, and programs in prefix form: an integer literal (any number of digits, a leading `-`), a
 // hole `?k`, a list `[a, b, ...]` (as `cons` and `nil`), and any term `name` or `name(a, b, ...)`: a tree (`leaf`,
 // `node(l, v, r)`), a record (`edge(1, 2)`), a tuple of inputs (`point(xs, x)`), a de Bruijn index (`#0`), a program
 // (`lam(fold(lam(lam(add(#0, #1))), 0, #0))`). Malformed text throws std::invalid_argument.
-template<typename IMakeLiteral, typename IMakeFunctor, typename IInternSymbol, typename IMakeVar>
+template<typename IMakeLiteral, typename IMakeFunctor, typename IInternSymbol, typename IMakeVar, typename IMakeList>
 struct prog_value_parser {
     prog_value_parser(IMakeLiteral& make_literal,
                       IMakeFunctor& make_functor,
                       IInternSymbol& intern_symbol,
                       IMakeVar& make_var,
-                      prog_symbols symbols);
+                      IMakeList& make_list);
     const expr* parse(const std::string& text);
 private:
     const expr* parse_value(const std::string& text, size_t& at);
@@ -32,23 +31,24 @@ private:
     IMakeFunctor& make_functor_;
     IInternSymbol& intern_symbol_;
     IMakeVar& make_var_;
-    prog_symbols symbols_;
+    IMakeList& make_list_;
 };
 
 #define PROG_VALUE_PARSER_TEMPLATE \
-    template<typename IMakeLiteral, typename IMakeFunctor, typename IInternSymbol, typename IMakeVar>
-#define PROG_VALUE_PARSER prog_value_parser<IMakeLiteral, IMakeFunctor, IInternSymbol, IMakeVar>
+    template<typename IMakeLiteral, typename IMakeFunctor, typename IInternSymbol, typename IMakeVar, \
+             typename IMakeList>
+#define PROG_VALUE_PARSER prog_value_parser<IMakeLiteral, IMakeFunctor, IInternSymbol, IMakeVar, IMakeList>
 
 PROG_VALUE_PARSER_TEMPLATE PROG_VALUE_PARSER::prog_value_parser(IMakeLiteral& make_literal,
                                                                 IMakeFunctor& make_functor,
                                                                 IInternSymbol& intern_symbol,
                                                                 IMakeVar& make_var,
-                                                                prog_symbols symbols)
+                                                                IMakeList& make_list)
     : make_literal_(make_literal)
     , make_functor_(make_functor)
     , intern_symbol_(intern_symbol)
     , make_var_(make_var)
-    , symbols_(symbols) {}
+    , make_list_(make_list) {}
 
 PROG_VALUE_PARSER_TEMPLATE const expr* PROG_VALUE_PARSER::parse(const std::string& text) {
     size_t at = 0;
@@ -66,10 +66,7 @@ PROG_VALUE_PARSER_TEMPLATE const expr* PROG_VALUE_PARSER::parse_value(const std:
     if (text[at] == '[') {
         ++at;
         const std::vector<const expr*> items = parse_items(text, at, ']');
-        const expr* list = make_functor_.make_functor(symbols_.nil, {});
-        for (auto item = items.rbegin(); item != items.rend(); ++item)
-            list = make_functor_.make_functor(symbols_.cons, {*item, list});
-        return list;
+        return make_list_.make_list(items);
     }
     if (text[at] == '?') {
         size_t end = at + 1;

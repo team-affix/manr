@@ -56,15 +56,20 @@ constexpr size_t k_prog_default_max_scope_envs = 64;
 // frame `length(filter(lam(□), #0))`, or a helper `let(lam(□), app(#0, #2) - app(#0, #1))`), over the environments
 // of the hole's own scope (at most `k_prog_default_max_scope_envs`), each candidate checked by evaluating the filled
 // frame on the specification. Both take their own budget of terms and need no minimum of samples.
-template<typename IEvaluateWith, typename IMatchRelation, typename IFindLiteralValue, typename IMakeLiteral,
-         typename IMakeIndex, typename IMakeFunctor>
+template<typename IInterpret, typename IMatchRelation, typename IFindLiteralValue, typename IMakeLiteral,
+         typename IMakeIndex, typename IMakeFunctor, typename IFindElements, typename IMakeLambda,
+         typename IMeasureCost, typename IFindHole>
 struct prog_enumerative_hypotheses {
-    prog_enumerative_hypotheses(IEvaluateWith& evaluate_with,
+    prog_enumerative_hypotheses(IInterpret& interpret,
                                 IMatchRelation& match_relation,
                                 IFindLiteralValue& find_literal_value,
                                 IMakeLiteral& make_literal,
                                 IMakeIndex& make_index,
                                 IMakeFunctor& make_functor,
+                                IFindElements& find_elements,
+                                IMakeLambda& make_lambda,
+                                IMeasureCost& measure_cost,
+                                IFindHole& find_hole,
                                 prog_symbols symbols,
                                 size_t max_size = k_prog_default_max_size,
                                 size_t max_terms = k_prog_default_max_terms,
@@ -136,25 +141,25 @@ private:
     std::optional<size_t> find_production(uint32_t symbol, const std::vector<uint8_t>& parameters, uint8_t over) const;
     const expr* find_body(size_t child, uint8_t type, const std::vector<values_t>& envs, const values_t& outputs);
     void propose(const expr* e);
-    static size_t count_nodes(const expr* e);
-    std::optional<values_t> find_list(const expr* list) const;
     void make_child_contexts(size_t index);
     std::vector<values_t> extend_envs(const std::vector<values_t>& envs, const std::vector<uint8_t>& parameters);
     void grow(size_t index, size_t size);
     void combine(size_t index, const production& p, size_t position, size_t remaining, std::vector<const expr*>& args);
     bool admit(size_t index, uint8_t type, size_t size, const expr* e);
-    const expr* make_lambda(size_t parameters, const expr* body);
     bool available(const context& c, uint8_t type) const;
     bool check(const term& candidate);
     void collect_pools(const expr* value);
-    static bool holds_hole(const expr* e);
 
-    IEvaluateWith& evaluate_with_;
+    IInterpret& interpret_;
     IMatchRelation& match_relation_;
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
     IMakeIndex& make_index_;
     IMakeFunctor& make_functor_;
+    IFindElements& find_elements_;
+    IMakeLambda& make_lambda_;
+    IMeasureCost& measure_cost_;
+    IFindHole& find_hole_;
     prog_symbols symbols_;
     size_t max_size_;
     size_t max_terms_;
@@ -188,19 +193,24 @@ private:
 };
 
 #define PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE                                                           \
-    template<typename IEvaluateWith, typename IMatchRelation, typename IFindLiteralValue, typename IMakeLiteral, \
-             typename IMakeIndex, typename IMakeFunctor>
+    template<typename IInterpret, typename IMatchRelation, typename IFindLiteralValue, typename IMakeLiteral, \
+             typename IMakeIndex, typename IMakeFunctor, typename IFindElements, typename IMakeLambda,       \
+             typename IMeasureCost, typename IFindHole>
 #define PROG_ENUMERATIVE_HYPOTHESES                                                                                \
-    prog_enumerative_hypotheses<IEvaluateWith, IMatchRelation, IFindLiteralValue, IMakeLiteral, IMakeIndex,       \
-                                IMakeFunctor>
+    prog_enumerative_hypotheses<IInterpret, IMatchRelation, IFindLiteralValue, IMakeLiteral, IMakeIndex,          \
+                                IMakeFunctor, IFindElements, IMakeLambda, IMeasureCost, IFindHole>
 
 PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE PROG_ENUMERATIVE_HYPOTHESES::prog_enumerative_hypotheses(
-    IEvaluateWith& evaluate_with,
+    IInterpret& interpret,
     IMatchRelation& match_relation,
     IFindLiteralValue& find_literal_value,
     IMakeLiteral& make_literal,
     IMakeIndex& make_index,
     IMakeFunctor& make_functor,
+    IFindElements& find_elements,
+    IMakeLambda& make_lambda,
+    IMeasureCost& measure_cost,
+    IFindHole& find_hole,
     prog_symbols symbols,
     size_t max_size,
     size_t max_terms,
@@ -208,12 +218,16 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE PROG_ENUMERATIVE_HYPOTHESES::prog_enumerati
     size_t max_searches,
     size_t max_body_size,
     size_t max_base_size)
-    : evaluate_with_(evaluate_with)
+    : interpret_(interpret)
     , match_relation_(match_relation)
     , find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_index_(make_index)
     , make_functor_(make_functor)
+    , find_elements_(find_elements)
+    , make_lambda_(make_lambda)
+    , measure_cost_(measure_cost)
+    , find_hole_(find_hole)
     , symbols_(symbols)
     , max_size_(max_size)
     , max_terms_(max_terms)
@@ -268,7 +282,7 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE std::optional<const expr*> PROG_ENUMERATIVE
     // the samples without holes, their inputs as environments
     prog_spec spec{.envs = {}, .outputs = {}, .relation = k_prog_relation_equal};
     for (const pw_data_point& point : points) {
-        if (holds_hole(point.input) || holds_hole(point.output))
+        if (find_hole_.find_hole(point.input) != nullptr || find_hole_.find_hole(point.output) != nullptr)
             continue;
         const expr::functor* f = std::get_if<expr::functor>(&point.input->content);
         const bool tuple = f != nullptr && f->id == symbols_.point;
@@ -659,7 +673,7 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::combine(s
     const size_t bank = child.has_value() ? child.value() : source;
     for (size_t size = 1; size + overhead + later <= remaining && (arg.limit == 0 || size <= arg.limit); ++size) {
         for (const term& t : contexts_[bank].bank[arg.type][size]) {
-            args.push_back(arg.lambda ? make_lambda(arg.parameters.size(), t.e) : t.e);
+            args.push_back(arg.lambda ? make_lambda_.make_lambda(arg.parameters.size(), t.e) : t.e);
             combine(index, p, position + 1, remaining - size - overhead, args);
             args.pop_back();
             if (terms_ >= budget_)
@@ -673,14 +687,14 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE bool PROG_ENUMERATIVE_HYPOTHESES::admit(siz
                                                                             const expr* e) {
     ++terms_;
     context& c = contexts_[index];
-    const size_t nodes = size == 0 ? count_nodes(e) : size;
+    const size_t nodes = size == 0 ? measure_cost_.measure_cost(e) : size;
     if (nodes > c.max_size || c.bank[type][nodes].size() >= k_prog_default_max_bank)
         return false;
     signature_t values;
     values.reserve(c.envs.size());
     bool any = false;
     for (const values_t& env : c.envs) {
-        const std::optional<const expr*> value = evaluate_with_.evaluate_with(e, env);
+        const std::optional<const expr*> value = interpret_.interpret(e, env, {});
         values.push_back(value.has_value() ? value.value() : nullptr);
         any = any || value.has_value();
     }
@@ -732,7 +746,8 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_fo
             for (const expr* base : bases)
                 for (size_t body_size = k_prog_default_max_fold_body_size; body_size <= k_prog_default_max_fold_body_size; ++body_size)
                     for (const term& body : bodies.bank[k_integer][body_size])
-                        propose(make_functor_.make_functor(symbols_.fold, {make_lambda(2, body.e), base, list.e}));
+                        propose(make_functor_.make_functor(symbols_.fold,
+                                                           {make_lambda_.make_lambda(2, body.e), base, list.e}));
         }
     }
 }
@@ -809,12 +824,12 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_fo
                 for (const term& body : bodies.bank[output_type_][body_size]) {
                     bool screened = true;
                     for (size_t i = 0; i < envs.size() && screened; ++i) {
-                        const std::optional<const expr*> value = evaluate_with_.evaluate_with(body.e, envs[i]);
-                        screened = value.has_value() && match_relation_.matches(relation_, value.value(), wanted[i]);
+                        const std::optional<const expr*> value = interpret_.interpret(body.e, envs[i], {});
+                        screened = value.has_value() && match_relation_.match(relation_, value.value(), wanted[i]);
                     }
                     if (!screened)
                         continue;
-                    const expr* function = make_lambda(parameters.size(), body.e);
+                    const expr* function = make_lambda_.make_lambda(parameters.size(), body.e);
                     propose(make_functor_.make_functor(tree ? symbols_.tree_fold : symbols_.fold,
                                                        {function, base, input}));
                 }
@@ -905,7 +920,7 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_el
     context& top = contexts_[top_];
     std::vector<values_t> outputs;
     for (const expr* output : probe_outputs_) {
-        const std::optional<values_t> elements = find_list(output);
+        const std::optional<values_t> elements = find_elements_.find_elements(output);
         if (!elements.has_value())
             return;
         outputs.push_back(elements.value());
@@ -930,7 +945,7 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_el
             bool aligned = true;
             for (size_t j = 0; j < top.envs.size() && aligned; ++j) {
                 const std::optional<values_t> elements =
-                    list->values[j] == nullptr ? std::nullopt : find_list(list->values[j]);
+                    list->values[j] == nullptr ? std::nullopt : find_elements_.find_elements(list->values[j]);
                 aligned = elements.has_value() && elements.value().size() == outputs[j].size();
                 for (size_t i = 0; aligned && i < outputs[j].size(); ++i) {
                     values_t env = top.envs[j];
@@ -943,7 +958,7 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_el
                 continue;
             const expr* body = find_body(child->second, k_integer, envs, wanted);
             if (body != nullptr)
-                propose(make_functor_.make_functor(symbols_.map, {make_lambda(1, body), list->e}));
+                propose(make_functor_.make_functor(symbols_.map, {make_lambda_.make_lambda(1, body), list->e}));
         }
     }
     // zipwith(f, A, B): out[i] = f(A[i], B[i]); scan(f, b, L): out[i] = f(out[i-1], L[i]), f(b, L[0]) = out[0]
@@ -960,10 +975,10 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_el
             values_t wanted;
             bool aligned = true;
             for (size_t j = 0; j < top.envs.size() && aligned; ++j) {
-                const std::optional<values_t> a = first->values[j] == nullptr ? std::nullopt
-                                                                               : find_list(first->values[j]);
-                const std::optional<values_t> b = second->values[j] == nullptr ? std::nullopt
-                                                                                : find_list(second->values[j]);
+                const std::optional<values_t> a =
+                    first->values[j] == nullptr ? std::nullopt : find_elements_.find_elements(first->values[j]);
+                const std::optional<values_t> b =
+                    second->values[j] == nullptr ? std::nullopt : find_elements_.find_elements(second->values[j]);
                 aligned = a.has_value() && b.has_value()
                           && std::min(a.value().size(), b.value().size()) == outputs[j].size();
                 for (size_t i = 0; aligned && i < outputs[j].size(); ++i) {
@@ -978,7 +993,8 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_el
                 continue;
             const expr* body = find_body(zip_child->second, k_integer, envs, wanted);
             if (body != nullptr)
-                propose(make_functor_.make_functor(symbols_.zip_with, {make_lambda(2, body), first->e, second->e}));
+                propose(make_functor_.make_functor(symbols_.zip_with,
+                                                   {make_lambda_.make_lambda(2, body), first->e, second->e}));
         }
         if (scan_child == children_.end())
             continue;
@@ -986,8 +1002,8 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_el
         values_t wanted;
         bool aligned = true;
         for (size_t j = 0; j < top.envs.size() && aligned; ++j) {
-            const std::optional<values_t> l = first->values[j] == nullptr ? std::nullopt
-                                                                           : find_list(first->values[j]);
+            const std::optional<values_t> l =
+                first->values[j] == nullptr ? std::nullopt : find_elements_.find_elements(first->values[j]);
             aligned = l.has_value() && l.value().size() == outputs[j].size();
             for (size_t i = 1; aligned && i < outputs[j].size(); ++i) {
                 values_t env = top.envs[j];
@@ -1006,7 +1022,7 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::deduce_el
         for (size_t base_size = 1; base_size <= max_base_size_; ++base_size) {
             for (const term& base : top.bank[k_integer][base_size]) {
                 const expr* candidate =
-                    make_functor_.make_functor(symbols_.scan, {make_lambda(2, body), base.e, first->e});
+                    make_functor_.make_functor(symbols_.scan, {make_lambda_.make_lambda(2, body), base.e, first->e});
                 propose(candidate);
             }
         }
@@ -1033,7 +1049,7 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE const expr* PROG_ENUMERATIVE_HYPOTHESES::fi
         for (const term& body : c.bank[type][size]) {
             bool matches = true;
             for (size_t i = 0; i < envs.size() && matches; ++i) {
-                const std::optional<const expr*> value = evaluate_with_.evaluate_with(body.e, envs[i]);
+                const std::optional<const expr*> value = interpret_.interpret(body.e, envs[i], {});
                 matches = value.has_value() && value.value() == outputs[i];
             }
             if (matches)
@@ -1045,14 +1061,14 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE const expr* PROG_ENUMERATIVE_HYPOTHESES::fi
 
 // a deduced program: kept when it reproduces every sample and is the smallest so far
 PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::propose(const expr* e) {
-    const size_t nodes = count_nodes(e);
+    const size_t nodes = measure_cost_.measure_cost(e);
     if (deduced_.has_value() && deduced_size_ <= nodes)
         return;
     // each probe checked as it is evaluated: most candidates miss the first
     term candidate{.e = e, .values = {}};
     for (size_t i = 0; i < contexts_[top_].envs.size(); ++i) {
-        const std::optional<const expr*> value = evaluate_with_.evaluate_with(e, contexts_[top_].envs[i]);
-        if (!value.has_value() || !match_relation_.matches(relation_, value.value(), checked_outputs_[i]))
+        const std::optional<const expr*> value = interpret_.interpret(e, contexts_[top_].envs[i], {});
+        if (!value.has_value() || !match_relation_.match(relation_, value.value(), checked_outputs_[i]))
             return;
         candidate.values.push_back(value.value());
     }
@@ -1062,38 +1078,6 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::propose(c
     deduced_size_ = nodes;
 }
 
-// the elements of a `cons` chain ending in `nil`
-PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE std::optional<typename PROG_ENUMERATIVE_HYPOTHESES::values_t>
-PROG_ENUMERATIVE_HYPOTHESES::find_list(const expr* list) const {
-    values_t elements;
-    for (const expr* rest = list;;) {
-        const expr::functor* f = std::get_if<expr::functor>(&rest->content);
-        if (f == nullptr)
-            return std::nullopt;
-        if (f->id == symbols_.nil && f->args.empty())
-            return elements;
-        if (f->id != symbols_.cons || f->args.size() != 2)
-            return std::nullopt;
-        elements.push_back(f->args[0]);
-        rest = f->args[1];
-    }
-}
-
-// the nodes of e, a `lams(k, b)` counting two
-PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE size_t PROG_ENUMERATIVE_HYPOTHESES::count_nodes(const expr* e) {
-    size_t nodes = 0;
-    std::vector<const expr*> stack{e};
-    while (!stack.empty()) {
-        const expr* at = stack.back();
-        stack.pop_back();
-        ++nodes;
-        if (const expr::functor* f = std::get_if<expr::functor>(&at->content))
-            for (const expr* arg : f->args)
-                stack.push_back(arg);
-    }
-    return nodes;
-}
-
 // whether a top term reproduces every sample: the probes' outputs (the first ones), then the rest by evaluation; in a
 // hole, whether a frame filled with it meets the specification (the first that does is found)
 PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE bool PROG_ENUMERATIVE_HYPOTHESES::check(const term& candidate) {
@@ -1101,8 +1085,8 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE bool PROG_ENUMERATIVE_HYPOTHESES::check(con
         const expr* filled = plug(frame, candidate.e);
         bool meets = true;
         for (size_t i = 0; i < framed_.envs.size() && meets; ++i) {
-            const std::optional<const expr*> value = evaluate_with_.evaluate_with(filled, framed_.envs[i]);
-            meets = value.has_value() && match_relation_.matches(relation_, value.value(), framed_.outputs[i]);
+            const std::optional<const expr*> value = interpret_.interpret(filled, framed_.envs[i], {});
+            meets = value.has_value() && match_relation_.match(relation_, value.value(), framed_.outputs[i]);
         }
         if (!meets)
             continue;
@@ -1114,11 +1098,11 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE bool PROG_ENUMERATIVE_HYPOTHESES::check(con
     const size_t probes = candidate.values.size();
     for (size_t i = 0; i < probes; ++i)
         if (candidate.values[i] == nullptr
-            || !match_relation_.matches(relation_, candidate.values[i], checked_outputs_[i]))
+            || !match_relation_.match(relation_, candidate.values[i], checked_outputs_[i]))
             return false;
     for (size_t i = 0; i < checked_envs_.size(); ++i) {
-        const std::optional<const expr*> value = evaluate_with_.evaluate_with(candidate.e, checked_envs_[i]);
-        if (!value.has_value() || !match_relation_.matches(relation_, value.value(), checked_outputs_[probes + i]))
+        const std::optional<const expr*> value = interpret_.interpret(candidate.e, checked_envs_[i], {});
+        if (!value.has_value() || !match_relation_.match(relation_, value.value(), checked_outputs_[probes + i]))
             return false;
     }
     return true;
@@ -1137,18 +1121,6 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE const expr* PROG_ENUMERATIVE_HYPOTHESES::pl
     for (const expr* arg : f->args)
         args.push_back(plug(arg, content));
     return make_functor_.make_functor(f->id, args);
-}
-
-// `lam(b)`, `lam(lam(b))`, or `lams(k, b)` for three parameters or more
-PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE const expr* PROG_ENUMERATIVE_HYPOTHESES::make_lambda(size_t parameters,
-                                                                                        const expr* body) {
-    if (parameters >= 3)
-        return make_functor_.make_functor(symbols_.lambdas,
-                                          {make_literal_.make_literal(integer(static_cast<long>(parameters))), body});
-    const expr* function = body;
-    for (size_t k = 0; k < parameters; ++k)
-        function = make_functor_.make_functor(symbols_.lambda, {function});
-    return function;
 }
 
 // integers and lists of integers are always available; the other types only where a variable has them (or a
@@ -1176,15 +1148,6 @@ PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE void PROG_ENUMERATIVE_HYPOTHESES::collect_p
         return;
     for (const expr* arg : f->args)
         collect_pools(arg);
-}
-
-PROG_ENUMERATIVE_HYPOTHESES_TEMPLATE bool PROG_ENUMERATIVE_HYPOTHESES::holds_hole(const expr* e) {
-    if (std::holds_alternative<expr::var>(e->content))
-        return true;
-    for (const expr* arg : std::get<expr::functor>(e->content).args)
-        if (holds_hole(arg))
-            return true;
-    return false;
 }
 
 #undef PROG_ENUMERATIVE_HYPOTHESES

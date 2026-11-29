@@ -24,7 +24,7 @@ struct ProgProgramsIntegrationTest : ::testing::Test {
     std::string run(const std::string& program, const std::string& input) {
         prog_fit_manifest m{{}, k_poly_default_limits, 1};
         const std::optional<const expr*> value =
-            m.rule_set_.interpreter_.evaluate_at(m.rule_set_.parser_.parse(program), m.rule_set_.parser_.parse(input));
+            m.rule_set_.evaluator_.evaluate_at(m.rule_set_.parser_.parse(program), m.rule_set_.parser_.parse(input));
         return value.has_value() ? print(m, value.value()) : "none";
     }
     std::vector<std::string> proposed() {
@@ -82,8 +82,9 @@ TEST_F(ProgProgramsIntegrationTest, TheEnumeratorReadsAFoldOverATree) {
     m.rule_set_.programs_.propose_hypotheses(m.rule_set_.points_, out);
     ASSERT_EQ(out.size(), 1u);
     EXPECT_THAT(print(m, out[0]), ::testing::StartsWith("tfold(lams(3, "));
-    const std::optional<const expr*> value = m.rule_set_.interpreter_.evaluate_with(
-        out[0], {m.rule_set_.parser_.parse("node(node(leaf, 10, leaf), 20, node(leaf, 30, node(leaf, 40, leaf)))")});
+    const expr* tree =
+        m.rule_set_.parser_.parse("node(node(leaf, 10, leaf), 20, node(leaf, 30, node(leaf, 40, leaf)))");
+    const std::optional<const expr*> value = m.rule_set_.interpreter_.interpret(out[0], {tree}, {});
     ASSERT_TRUE(value.has_value());
     EXPECT_EQ(print(m, value.value()), "100");
 }

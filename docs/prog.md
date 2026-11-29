@@ -21,11 +21,20 @@ fold forms remain valid, larger readings.
 
 ## The interpreter (`prog_interpreter`)
 
-Runs a program on an environment of values (a persistent chain of frames; closures share it uncopied). A function
-model is applied to an input: `lams(k, b)` to `point(a1, ..., ak)` (the first `#(k-1)`, the last `#0`), `lam(b)` to
-any value. Closures are curried, so `lam(lam(s))` takes two arguments. Arithmetic on a value holding a hole stays
-symbolic (`add(?1, 1)`), so the piecewise hole matcher solves it (a tree sum with an unknown value); a comparison or a
-structural step on one has no value. Steps are bounded (`max_steps`).
+`prog_interpreter::interpret(e, env, arguments)` runs a program on an environment of values (a persistent chain of
+frames; closures share it uncopied), and applies a function value to the arguments when it takes as many. Each
+first-order operation is evaluated by its vocabulary family (numbers, lists, records, graphs; any other constructor is
+data), and the higher-order ones (`map`, `filter`, `fold`, `scan`, `zipwith`, `tfold`) apply their function over the
+data. Closures are curried, so `lam(lam(s))` takes two arguments. Arithmetic on a value holding a hole stays symbolic
+(`add(?1, 1)`), so the piecewise hole matcher solves it (a tree sum with an unknown value); a comparison or a
+structural step on one has no value. Steps are bounded (`max_steps`). Lists are read and built by the list module's
+`list_element_finder` and `list_maker`, configured with prog's `nil` and `cons`.
+
+Two thin doers over it serve the piecewise rules: `prog_evaluator::evaluate_at(model, input)` applies a function model
+to an input (`lams(k, b)` to `point(a1, ..., ak)`, the first `#(k-1)`, the last `#0`; `lam(b)` to any value), and
+`prog_condition_evaluator::evaluate_condition_at(condition, input)` evaluates an open condition with the input's
+coordinates as its indices. The enumerator and the decomposer write functions with `prog_lambda_maker` and check
+values against outputs with `prog_relation_matcher::match`.
 
 ## The enumerator (`prog_enumerative_hypotheses`)
 

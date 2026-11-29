@@ -50,19 +50,25 @@ constexpr size_t k_prog_default_unbounded = 1u << 20;
 // searches are made per data set (a hole's content has at most `hole_size` nodes). Helpers are tried first at the
 // top, a reverse last (it applies to any list). Every result is checked on every sample, and the smallest wins.
 // Memoized per data set, at most `max_searches` sets.
-template<typename IFindProgram, typename IFillHole, typename IEvaluateWith, typename IMatchRelation,
+template<typename IFindProgram, typename IFillHole, typename IInterpret, typename IMatchRelation,
          typename IFindLiteralValue, typename IMakeLiteral, typename IMakeIndex, typename IMakeFunctor,
-         typename IMakeVar>
+         typename IMakeVar, typename IFindElements, typename IMakeList, typename IMakeLambda, typename IMeasureCost,
+         typename IFindHole>
 struct prog_decomposing_hypotheses {
     prog_decomposing_hypotheses(IFindProgram& find_program,
                                 IFillHole& fill_hole,
-                                IEvaluateWith& evaluate_with,
+                                IInterpret& interpret,
                                 IMatchRelation& match_relation,
                                 IFindLiteralValue& find_literal_value,
                                 IMakeLiteral& make_literal,
                                 IMakeIndex& make_index,
                                 IMakeFunctor& make_functor,
                                 IMakeVar& make_var,
+                                IFindElements& find_elements,
+                                IMakeList& make_list,
+                                IMakeLambda& make_lambda,
+                                IMeasureCost& measure_cost,
+                                IFindHole& find_hole,
                                 prog_symbols symbols,
                                 size_t max_depth = k_prog_default_max_depth,
                                 size_t top_terms = k_prog_default_top_terms,
@@ -76,7 +82,7 @@ private:
     using values_t = std::vector<const expr*>;
 
     std::optional<const expr*> solve(const prog_spec& spec, size_t depth, size_t bound);
-    static size_t find_room(const std::optional<const expr*>& best, size_t overhead);
+    size_t find_room(const std::optional<const expr*>& best, size_t overhead);
     void split_list(const prog_spec& spec, size_t depth, std::optional<const expr*>& best);
     void split_tree(const prog_spec& spec, size_t depth, std::optional<const expr*>& best);
     void fill_aggregates(const prog_spec& spec, std::optional<const expr*>& best);
@@ -87,28 +93,28 @@ private:
                            std::optional<const expr*>& best);
     void keep(const expr* candidate, const prog_spec& spec, std::optional<const expr*>& best);
     void try_fill(const prog_hole& hole, const prog_spec& spec, std::optional<const expr*>& best);
-    std::optional<values_t> find_list(const expr* list) const;
     std::optional<std::vector<values_t>> find_column_lists(const prog_spec& spec, size_t position) const;
     bool is_tree(const expr* value) const;
     bool same_shape(const expr* left, const expr* right) const;
     void collect_nodes(const expr* in, const expr* out, const values_t& env, prog_spec& body) const;
     void collect_values(const expr* tree, values_t& values) const;
-    const expr* make_list(const values_t& elements);
     const expr* make_placeholder(size_t index);
-    const expr* make_function(size_t parameters, const expr* body);
     const expr* make_input(const prog_spec& spec, size_t position);
-    static size_t count_nodes(const expr* e);
-    static bool holds_hole(const expr* e);
 
     IFindProgram& find_program_;
     IFillHole& fill_hole_;
-    IEvaluateWith& evaluate_with_;
+    IInterpret& interpret_;
     IMatchRelation& match_relation_;
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
     IMakeIndex& make_index_;
     IMakeFunctor& make_functor_;
     IMakeVar& make_var_;
+    IFindElements& find_elements_;
+    IMakeList& make_list_;
+    IMakeLambda& make_lambda_;
+    IMeasureCost& measure_cost_;
+    IFindHole& find_hole_;
     prog_symbols symbols_;
     size_t max_depth_;
     size_t top_terms_;
@@ -123,23 +129,30 @@ private:
 };
 
 #define PROG_DECOMPOSING_HYPOTHESES_TEMPLATE                                                                    \
-    template<typename IFindProgram, typename IFillHole, typename IEvaluateWith, typename IMatchRelation,     \
+    template<typename IFindProgram, typename IFillHole, typename IInterpret, typename IMatchRelation,        \
              typename IFindLiteralValue, typename IMakeLiteral, typename IMakeIndex, typename IMakeFunctor,   \
-             typename IMakeVar>
+             typename IMakeVar, typename IFindElements, typename IMakeList, typename IMakeLambda,             \
+             typename IMeasureCost, typename IFindHole>
 #define PROG_DECOMPOSING_HYPOTHESES                                                                             \
-    prog_decomposing_hypotheses<IFindProgram, IFillHole, IEvaluateWith, IMatchRelation, IFindLiteralValue,    \
-                                IMakeLiteral, IMakeIndex, IMakeFunctor, IMakeVar>
+    prog_decomposing_hypotheses<IFindProgram, IFillHole, IInterpret, IMatchRelation, IFindLiteralValue,       \
+                                IMakeLiteral, IMakeIndex, IMakeFunctor, IMakeVar, IFindElements, IMakeList,   \
+                                IMakeLambda, IMeasureCost, IFindHole>
 
 PROG_DECOMPOSING_HYPOTHESES_TEMPLATE PROG_DECOMPOSING_HYPOTHESES::prog_decomposing_hypotheses(
     IFindProgram& find_program,
     IFillHole& fill_hole,
-    IEvaluateWith& evaluate_with,
+    IInterpret& interpret,
     IMatchRelation& match_relation,
     IFindLiteralValue& find_literal_value,
     IMakeLiteral& make_literal,
     IMakeIndex& make_index,
     IMakeFunctor& make_functor,
     IMakeVar& make_var,
+    IFindElements& find_elements,
+    IMakeList& make_list,
+    IMakeLambda& make_lambda,
+    IMeasureCost& measure_cost,
+    IFindHole& find_hole,
     prog_symbols symbols,
     size_t max_depth,
     size_t top_terms,
@@ -150,13 +163,18 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE PROG_DECOMPOSING_HYPOTHESES::prog_decomposi
     size_t max_searches)
     : find_program_(find_program)
     , fill_hole_(fill_hole)
-    , evaluate_with_(evaluate_with)
+    , interpret_(interpret)
     , match_relation_(match_relation)
     , find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_index_(make_index)
     , make_functor_(make_functor)
     , make_var_(make_var)
+    , find_elements_(find_elements)
+    , make_list_(make_list)
+    , make_lambda_(make_lambda)
+    , measure_cost_(measure_cost)
+    , find_hole_(find_hole)
     , symbols_(symbols)
     , max_depth_(max_depth)
     , top_terms_(top_terms)
@@ -183,7 +201,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::propose_h
         // the samples without holes, their inputs as environments (a tuple is several inputs)
         prog_spec spec{.envs = {}, .outputs = {}, .relation = k_prog_relation_equal};
         for (const pw_data_point& point : points) {
-            if (holds_hole(point.input) || holds_hole(point.output))
+            if (find_hole_.find_hole(point.input) != nullptr || find_hole_.find_hole(point.output) != nullptr)
                 continue;
             const expr::functor* f = std::get_if<expr::functor>(&point.input->content);
             const bool tuple = f != nullptr && f->id == symbols_.point;
@@ -210,7 +228,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE std::optional<const expr*> PROG_DECOMPOSING
     // known: a program (kept when within the bound), or none within a bound at least this one
     const bool settled = known != solved_.end()
                          && (known->second.first.has_value() || known->second.second >= bound);
-    if (settled && known->second.first.has_value() && count_nodes(known->second.first.value()) > bound)
+    if (settled && known->second.first.has_value() && measure_cost_.measure_cost(known->second.first.value()) > bound)
         return std::nullopt;
     if (settled)
         return known->second.first;
@@ -221,10 +239,10 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE std::optional<const expr*> PROG_DECOMPOSING
         ++solves_;
         const std::optional<const expr*> found =
             find_program_.find_program(spec, bound, depth == 0 ? top_terms_ : sub_terms_);
-        if (found.has_value() && count_nodes(found.value()) <= bound)
+        if (found.has_value() && measure_cost_.measure_cost(found.value()) <= bound)
             keep(found.value(), spec, best);
     }
-    const bool small = best.has_value() && count_nodes(best.value()) <= k_prog_default_split_size;
+    const bool small = best.has_value() && measure_cost_.measure_cost(best.value()) <= k_prog_default_split_size;
     const bool deeper = depth < max_depth_ && solves_ < max_solves_ && !small;
     if (deeper && depth == 0)
         fill_helpers(spec, best);
@@ -234,7 +252,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE std::optional<const expr*> PROG_DECOMPOSING
         fill_aggregates(spec, best);
         fill_unordered(spec, best);
     }
-    const bool within = best.has_value() && count_nodes(best.value()) <= bound;
+    const bool within = best.has_value() && measure_cost_.measure_cost(best.value()) <= bound;
     solved_[spec] = {within ? best : std::nullopt, bound};
     return within ? best : std::nullopt;
 }
@@ -242,7 +260,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE std::optional<const expr*> PROG_DECOMPOSING
 // the nodes a part may have so that, with `overhead` nodes around it, the whole is smaller than the best so far
 PROG_DECOMPOSING_HYPOTHESES_TEMPLATE size_t PROG_DECOMPOSING_HYPOTHESES::find_room(
     const std::optional<const expr*>& best, size_t overhead) {
-    const size_t limit = best.has_value() ? count_nodes(best.value()) - 1 : k_prog_default_unbounded;
+    const size_t limit = best.has_value() ? measure_cost_.measure_cost(best.value()) - 1 : k_prog_default_unbounded;
     return limit > overhead ? limit - overhead : 0;
 }
 
@@ -256,7 +274,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_lis
     bool sorted = true;
     bool strict = true;
     for (const expr* output : spec.outputs) {
-        const std::optional<values_t> elements = find_list(output);
+        const std::optional<values_t> elements = find_elements_.find_elements(output);
         if (!elements.has_value())
             return;
         outputs.push_back(elements.value());
@@ -298,7 +316,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_lis
         bool fits = true;
         for (size_t j = 0; j < spec.envs.size(); ++j) {
             aligned = aligned && inputs.value()[j].size() == outputs[j].size();
-            subsequence = subsequence && match_relation_.matches(k_prog_relation_supersequence,
+            subsequence = subsequence && match_relation_.match(k_prog_relation_supersequence,
                                                                  spec.envs[j][position], spec.outputs[j]);
             fits = fits && inputs.value()[j].size() <= outputs[j].size();
         }
@@ -315,8 +333,8 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_lis
             const std::optional<const expr*> inner = body.envs.empty() ? std::nullopt
                                                                           : solve(body, depth + 1, find_room(best, 3));
             if (inner.has_value())
-                keep(make_functor_.make_functor(symbols_.map,
-                                                {make_function(1, inner.value()), make_input(spec, position)}),
+                keep(make_functor_.make_functor(
+                         symbols_.map, {make_lambda_.make_lambda(1, inner.value()), make_input(spec, position)}),
                      spec, best);
         }
         if (subsequence) {
@@ -334,8 +352,8 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_lis
             for (size_t j = 0; j < spec.envs.size(); ++j) {
                 const size_t length = inputs.value()[j].size();
                 const size_t cut = prefix ? length : outputs[j].size() - length;
-                first.outputs.push_back(make_list(values_t(outputs[j].begin(), outputs[j].begin() + cut)));
-                second.outputs.push_back(make_list(values_t(outputs[j].begin() + cut, outputs[j].end())));
+                first.outputs.push_back(make_list_.make_list(values_t(outputs[j].begin(), outputs[j].begin() + cut)));
+                second.outputs.push_back(make_list_.make_list(values_t(outputs[j].begin() + cut, outputs[j].end())));
                 first_empty = first_empty && cut == 0;
                 second_empty = second_empty && cut == outputs[j].size();
             }
@@ -345,7 +363,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_lis
             if (!left.has_value())
                 continue;
             const std::optional<const expr*> right =
-                solve(second, depth + 1, find_room(best, 1 + count_nodes(left.value())));
+                solve(second, depth + 1, find_room(best, 1 + measure_cost_.measure_cost(left.value())));
             if (right.has_value())
                 keep(make_functor_.make_functor(symbols_.append, {left.value(), right.value()}), spec, best);
         }
@@ -367,7 +385,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_lis
         if (!inputs.has_value() || solves_ >= max_solves_)
             continue;
         prog_hole mapped{.frames = {make_functor_.make_functor(
-                             symbols_.map, {make_function(1, hole), make_input(spec, position)})},
+                             symbols_.map, {make_lambda_.make_lambda(1, hole), make_input(spec, position)})},
                          .marker = hole, .scope_envs = {}, .exemplar = exemplar, .spec = containing,
                          .max_size = hole_size_, .max_terms = sub_terms_};
         for (size_t j = 0; j < spec.envs.size(); ++j) {
@@ -399,7 +417,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_lis
     if (long_enough) {
         prog_spec reversed{.envs = spec.envs, .outputs = {}, .relation = k_prog_relation_equal};
         for (const values_t& elements : outputs)
-            reversed.outputs.push_back(make_list(values_t(elements.rbegin(), elements.rend())));
+            reversed.outputs.push_back(make_list_.make_list(values_t(elements.rbegin(), elements.rend())));
         const std::optional<const expr*> inner = solve(reversed, depth + 1, find_room(best, 1));
         if (inner.has_value())
             keep(make_functor_.make_functor(symbols_.reverse, {inner.value()}), spec, best);
@@ -413,9 +431,10 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::filter_fr
     prog_spec predicate{.envs = {}, .outputs = {}, .relation = k_prog_relation_truth};
     bool dropped = false;
     for (size_t j = 0; j < spec.envs.size(); ++j) {
-        const std::optional<const expr*> value = evaluate_with_.evaluate_with(source, spec.envs[j]);
-        const std::optional<values_t> elements = value.has_value() ? find_list(value.value()) : std::nullopt;
-        const std::optional<values_t> wanted = find_list(spec.outputs[j]);
+        const std::optional<const expr*> value = interpret_.interpret(source, spec.envs[j], {});
+        const std::optional<values_t> elements =
+            value.has_value() ? find_elements_.find_elements(value.value()) : std::nullopt;
+        const std::optional<values_t> wanted = find_elements_.find_elements(spec.outputs[j]);
         if (!elements.has_value() || !wanted.has_value())
             return;
         size_t matched = 0;
@@ -434,9 +453,10 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::filter_fr
     if (!dropped || predicate.envs.empty())
         return;
     const std::optional<const expr*> inner =
-        solve(predicate, depth + 1, find_room(best, 2 + count_nodes(source)));
+        solve(predicate, depth + 1, find_room(best, 2 + measure_cost_.measure_cost(source)));
     if (inner.has_value())
-        keep(make_functor_.make_functor(symbols_.filter, {make_function(1, inner.value()), source}), spec, best);
+        keep(make_functor_.make_functor(symbols_.filter, {make_lambda_.make_lambda(1, inner.value()), source}), spec,
+             best);
 }
 
 // map(f, filter(p, L)): the outputs are f's images of some of L's elements, in order; p's outputs say which (the
@@ -449,8 +469,8 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::filter_be
         bool dropped = false;
         bool complete = true;
         for (size_t j = 0; j < spec.envs.size() && complete; ++j) {
-            const std::optional<values_t> elements = find_list(spec.envs[j][position]);
-            const std::optional<values_t> wanted = find_list(spec.outputs[j]);
+            const std::optional<values_t> elements = find_elements_.find_elements(spec.envs[j][position]);
+            const std::optional<values_t> wanted = find_elements_.find_elements(spec.outputs[j]);
             complete = elements.has_value() && wanted.has_value();
             const size_t count = complete ? elements.value().size() : 0;
             std::vector<bool> kept(count, false);
@@ -459,7 +479,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::filter_be
                 const size_t at = forward ? step : count - 1 - step;
                 values_t env = spec.envs[j];
                 env.push_back(elements.value()[at]);
-                const std::optional<const expr*> image = evaluate_with_.evaluate_with(body, env);
+                const std::optional<const expr*> image = interpret_.interpret(body, env, {});
                 complete = image.has_value();
                 const size_t next = forward ? matched : wanted.value().size() - 1 - matched;
                 kept[at] = complete && matched < wanted.value().size() && wanted.value()[next] == image.value();
@@ -476,12 +496,13 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::filter_be
         }
         if (!complete || !dropped || predicate.envs.empty())
             continue;
-        const std::optional<const expr*> inner = solve(predicate, depth + 1, find_room(best, 5 + count_nodes(body)));
+        const std::optional<const expr*> inner =
+            solve(predicate, depth + 1, find_room(best, 5 + measure_cost_.measure_cost(body)));
         if (!inner.has_value())
             continue;
         const expr* filtered = make_functor_.make_functor(
-            symbols_.filter, {make_function(1, inner.value()), make_input(spec, position)});
-        keep(make_functor_.make_functor(symbols_.map, {make_function(1, body), filtered}), spec, best);
+            symbols_.filter, {make_lambda_.make_lambda(1, inner.value()), make_input(spec, position)});
+        keep(make_functor_.make_functor(symbols_.map, {make_lambda_.make_lambda(1, body), filtered}), spec, best);
     }
 }
 
@@ -511,8 +532,8 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::split_tre
         const expr* step = make_functor_.make_functor(
             symbols_.node, {make_index_.make_index(2), inner.value(), make_index_.make_index(0)});
         keep(make_functor_.make_functor(symbols_.tree_fold,
-                                        {make_function(3, step), make_functor_.make_functor(symbols_.leaf, {}),
-                                         make_input(spec, position)}),
+                                        {make_lambda_.make_lambda(3, step),
+                                         make_functor_.make_functor(symbols_.leaf, {}), make_input(spec, position)}),
              spec, best);
     }
 }
@@ -532,13 +553,13 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_aggr
         const std::optional<std::vector<values_t>> inputs = find_column_lists(spec, position);
         if (inputs.has_value()) {
             prog_hole count{.frames = {make_functor_.make_functor(
-                                symbols_.length,
-                                {make_functor_.make_functor(symbols_.filter, {make_function(1, hole), input})})},
+                                symbols_.length, {make_functor_.make_functor(
+                                                     symbols_.filter, {make_lambda_.make_lambda(1, hole), input})})},
                             .marker = hole, .scope_envs = {}, .exemplar = zero, .spec = spec,
                             .max_size = hole_size_, .max_terms = sub_terms_};
             prog_hole sum{.frames = {make_functor_.make_functor(
                               symbols_.fold,
-                              {make_function(2, make_functor_.make_functor(symbols_.add,
+                              {make_lambda_.make_lambda(2, make_functor_.make_functor(symbols_.add,
                                                                            {make_index_.make_index(1), hole})),
                                zero, input})},
                           .marker = hole, .scope_envs = {}, .exemplar = zero, .spec = spec, .max_size = hole_size_,
@@ -567,7 +588,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_aggr
             symbols_.add, {make_functor_.make_functor(symbols_.add, {make_index_.make_index(2), hole}),
                            make_index_.make_index(0)});
         prog_hole sum{.frames = {make_functor_.make_functor(symbols_.tree_fold,
-                                                            {make_function(3, step), zero, input})},
+                                                            {make_lambda_.make_lambda(3, step), zero, input})},
                       .marker = hole, .scope_envs = {}, .exemplar = zero, .spec = spec, .max_size = hole_size_,
                       .max_terms = sub_terms_};
         for (size_t j = 0; j < spec.envs.size(); ++j) {
@@ -594,7 +615,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_unor
         return;
     std::optional<const expr*> element;
     for (const expr* output : spec.outputs) {
-        const std::optional<values_t> elements = find_list(output);
+        const std::optional<values_t> elements = find_elements_.find_elements(output);
         if (!elements.has_value())
             return;
         if (!element.has_value() && !elements.value().empty())
@@ -620,7 +641,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_unor
                 symbols_.append, {make_index_.make_index(2),
                                   make_functor_.make_functor(symbols_.cons, {hole, make_index_.make_index(0)})});
             prog_hole listed{.frames = {make_functor_.make_functor(symbols_.tree_fold,
-                                                                   {make_function(3, step), nil, input})},
+                                                                   {make_lambda_.make_lambda(3, step), nil, input})},
                              .marker = hole, .scope_envs = {}, .exemplar = exemplar, .spec = spec,
                              .max_size = hole_size_, .max_terms = sub_terms_};
             for (size_t j = 0; j < spec.envs.size(); ++j) {
@@ -638,10 +659,12 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_unor
         }
         if (!inputs.has_value())
             continue;
-        prog_hole mapped{.frames = {make_functor_.make_functor(symbols_.map, {make_function(1, hole), input})},
+        prog_hole mapped{.frames = {make_functor_.make_functor(symbols_.map,
+                                                               {make_lambda_.make_lambda(1, hole), input})},
                          .marker = hole, .scope_envs = {}, .exemplar = exemplar, .spec = spec,
                          .max_size = hole_size_, .max_terms = sub_terms_};
-        prog_hole filtered{.frames = {make_functor_.make_functor(symbols_.filter, {make_function(1, hole), input})},
+        prog_hole filtered{.frames = {make_functor_.make_functor(symbols_.filter,
+                                                                 {make_lambda_.make_lambda(1, hole), input})},
                            .marker = hole, .scope_envs = {}, .exemplar = zero, .spec = spec,
                            .max_size = hole_size_, .max_terms = sub_terms_};
         for (size_t j = 0; j < spec.envs.size(); ++j) {
@@ -667,7 +690,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_help
     bool lists = true;
     for (const expr* output : spec.outputs) {
         numbers = numbers && find_literal_value_.find_value(output).has_value();
-        lists = lists && find_list(output).has_value();
+        lists = lists && find_elements_.find_elements(output).has_value();
     }
     if (!numbers && !lists)
         return;
@@ -696,7 +719,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_help
             for (const size_t position : {first, second})
                 if (std::find(arguments.begin(), arguments.end(), env[position]) == arguments.end())
                     arguments.push_back(env[position]);
-    const bool over_lists = find_list(arguments[0]).has_value();
+    const bool over_lists = find_elements_.find_elements(arguments[0]).has_value();
     // the helper's forms: a hole over the argument; a sum or a count of a hole over its elements
     const expr* input = make_index_.make_index(0);
     std::vector<std::pair<const expr*, std::vector<values_t>>> forms;
@@ -708,20 +731,20 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_help
         std::vector<values_t> summed;
         std::vector<values_t> counted;
         for (const expr* argument : arguments) {
-            const values_t elements = find_list(argument).value();
+            const values_t elements = find_elements_.find_elements(argument).value();
             for (const expr* element : elements) {
                 summed.push_back(values_t{argument, make_placeholder(summed.size()), element});
                 counted.push_back(values_t{argument, element});
             }
         }
         forms.emplace_back(make_functor_.make_functor(
-                               symbols_.fold, {make_function(2, make_functor_.make_functor(
+                               symbols_.fold, {make_lambda_.make_lambda(2, make_functor_.make_functor(
                                                                     symbols_.add, {make_index_.make_index(1), hole})),
                                                zero, input}),
                            summed);
         forms.emplace_back(make_functor_.make_functor(
-                               symbols_.length,
-                               {make_functor_.make_functor(symbols_.filter, {make_function(1, hole), input})}),
+                               symbols_.length, {make_functor_.make_functor(
+                                                    symbols_.filter, {make_lambda_.make_lambda(1, hole), input})}),
                            counted);
     }
     if (numbers && !over_lists) {
@@ -736,8 +759,8 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_help
         const expr* step = make_functor_.make_functor(
             symbols_.add, {make_functor_.make_functor(symbols_.add, {make_index_.make_index(2), hole}),
                            make_index_.make_index(0)});
-        forms.emplace_back(make_functor_.make_functor(symbols_.tree_fold, {make_function(3, step), zero, input}),
-                           summed);
+        forms.emplace_back(
+            make_functor_.make_functor(symbols_.tree_fold, {make_lambda_.make_lambda(3, step), zero, input}), summed);
     }
     std::vector<uint32_t> combiners;
     if (numbers)
@@ -764,7 +787,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::fill_help
                     symbols_.application,
                     {make_index_.make_index(0), make_index_.make_index(positions - second)});
                 helper.frames.push_back(make_functor_.make_functor(
-                    symbols_.binding, {make_function(1, form),
+                    symbols_.binding, {make_lambda_.make_lambda(1, form),
                                        make_functor_.make_functor(combiner, {call_first, call_second})}));
             }
         }
@@ -778,7 +801,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::try_fill(
     if (hole.scope_envs.empty() || hole.frames.empty() || solves_ >= max_solves_)
         return;
     // the content may make the whole no larger than the best so far less one (the frame's hole counts one node)
-    const size_t room = find_room(best, count_nodes(hole.frames[0]) - 2);
+    const size_t room = find_room(best, measure_cost_.measure_cost(hole.frames[0]) - 2);
     if (room == 0)
         return;
     prog_hole bounded = hole;
@@ -793,31 +816,14 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::try_fill(
 PROG_DECOMPOSING_HYPOTHESES_TEMPLATE void PROG_DECOMPOSING_HYPOTHESES::keep(const expr* candidate,
                                                                             const prog_spec& spec,
                                                                             std::optional<const expr*>& best) {
-    if (best.has_value() && count_nodes(best.value()) <= count_nodes(candidate))
+    if (best.has_value() && measure_cost_.measure_cost(best.value()) <= measure_cost_.measure_cost(candidate))
         return;
     for (size_t j = 0; j < spec.envs.size(); ++j) {
-        const std::optional<const expr*> value = evaluate_with_.evaluate_with(candidate, spec.envs[j]);
-        if (!value.has_value() || !match_relation_.matches(spec.relation, value.value(), spec.outputs[j]))
+        const std::optional<const expr*> value = interpret_.interpret(candidate, spec.envs[j], {});
+        if (!value.has_value() || !match_relation_.match(spec.relation, value.value(), spec.outputs[j]))
             return;
     }
     best = candidate;
-}
-
-// the elements of a `cons` chain ending in `nil`
-PROG_DECOMPOSING_HYPOTHESES_TEMPLATE std::optional<typename PROG_DECOMPOSING_HYPOTHESES::values_t>
-PROG_DECOMPOSING_HYPOTHESES::find_list(const expr* list) const {
-    values_t elements;
-    for (const expr* rest = list;;) {
-        const expr::functor* f = std::get_if<expr::functor>(&rest->content);
-        if (f == nullptr)
-            return std::nullopt;
-        if (f->id == symbols_.nil && f->args.empty())
-            return elements;
-        if (f->id != symbols_.cons || f->args.size() != 2)
-            return std::nullopt;
-        elements.push_back(f->args[0]);
-        rest = f->args[1];
-    }
 }
 
 // the elements of the input at this position in every environment, when it is a list in each
@@ -825,7 +831,7 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE std::optional<std::vector<typename PROG_DEC
 PROG_DECOMPOSING_HYPOTHESES::find_column_lists(const prog_spec& spec, size_t position) const {
     std::vector<values_t> lists;
     for (const values_t& env : spec.envs) {
-        const std::optional<values_t> elements = find_list(env[position]);
+        const std::optional<values_t> elements = find_elements_.find_elements(env[position]);
         if (!elements.has_value())
             return std::nullopt;
         lists.push_back(elements.value());
@@ -885,52 +891,10 @@ PROG_DECOMPOSING_HYPOTHESES_TEMPLATE const expr* PROG_DECOMPOSING_HYPOTHESES::ma
     return make_literal_.make_literal(integer(static_cast<long>((index * 7) % 13) - 6));
 }
 
-PROG_DECOMPOSING_HYPOTHESES_TEMPLATE const expr* PROG_DECOMPOSING_HYPOTHESES::make_list(const values_t& elements) {
-    const expr* list = make_functor_.make_functor(symbols_.nil, {});
-    for (auto element = elements.rbegin(); element != elements.rend(); ++element)
-        list = make_functor_.make_functor(symbols_.cons, {*element, list});
-    return list;
-}
-
-// `lam(b)`, `lam(lam(b))`, or `lams(k, b)` for three parameters or more
-PROG_DECOMPOSING_HYPOTHESES_TEMPLATE const expr* PROG_DECOMPOSING_HYPOTHESES::make_function(size_t parameters,
-                                                                                            const expr* body) {
-    if (parameters >= 3)
-        return make_functor_.make_functor(symbols_.lambdas,
-                                          {make_literal_.make_literal(integer(static_cast<long>(parameters))), body});
-    const expr* function = body;
-    for (size_t k = 0; k < parameters; ++k)
-        function = make_functor_.make_functor(symbols_.lambda, {function});
-    return function;
-}
-
 // the index of the variable at this position of the environments (the last is `#0`)
 PROG_DECOMPOSING_HYPOTHESES_TEMPLATE const expr* PROG_DECOMPOSING_HYPOTHESES::make_input(const prog_spec& spec,
                                                                                          size_t position) {
     return make_index_.make_index(spec.envs[0].size() - 1 - position);
-}
-
-PROG_DECOMPOSING_HYPOTHESES_TEMPLATE size_t PROG_DECOMPOSING_HYPOTHESES::count_nodes(const expr* e) {
-    size_t nodes = 0;
-    std::vector<const expr*> stack{e};
-    while (!stack.empty()) {
-        const expr* at = stack.back();
-        stack.pop_back();
-        ++nodes;
-        if (const expr::functor* f = std::get_if<expr::functor>(&at->content))
-            for (const expr* arg : f->args)
-                stack.push_back(arg);
-    }
-    return nodes;
-}
-
-PROG_DECOMPOSING_HYPOTHESES_TEMPLATE bool PROG_DECOMPOSING_HYPOTHESES::holds_hole(const expr* e) {
-    if (std::holds_alternative<expr::var>(e->content))
-        return true;
-    for (const expr* arg : std::get<expr::functor>(e->content).args)
-        if (holds_hole(arg))
-            return true;
-    return false;
 }
 
 #undef PROG_DECOMPOSING_HYPOTHESES

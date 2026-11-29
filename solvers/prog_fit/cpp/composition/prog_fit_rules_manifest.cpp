@@ -12,11 +12,29 @@ prog_fit_rules_manifest::prog_fit_rules_manifest(kernel_t& kernel, const std::ve
     , prog_symbols_(intern_symbols(kernel))
     , index_table_()
     , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_default_indices)
-    , interpreter_(index_table_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, prog_symbols_)
-    , pw_evaluator_(interpreter_, interpreter_, pw_symbols_)
+    , list_symbols_{.nil = prog_symbols_.nil,
+                    .cons = prog_symbols_.cons,
+                    .append = prog_symbols_.append,
+                    .reverse = prog_symbols_.reverse,
+                    .map = prog_symbols_.map,
+                    .filter = prog_symbols_.filter,
+                    .fold = prog_symbols_.fold,
+                    .lambda = prog_symbols_.lambda,
+                    .input = index_table_.get_symbol(0),
+                    .element = index_table_.get_symbol(0),
+                    .head = index_table_.get_symbol(0),
+                    .accumulator = index_table_.get_symbol(1)}
+    , element_finder_(list_symbols_)
+    , list_maker_(kernel.exprs_, list_symbols_)
+    , lambda_maker_(kernel.literal_maker_, kernel.exprs_, prog_symbols_)
+    , interpreter_(index_table_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, element_finder_,
+                   list_maker_, kernel.hole_finder_, prog_symbols_)
+    , evaluator_(interpreter_, prog_symbols_.point)
+    , condition_evaluator_(interpreter_, kernel.literal_table_, prog_symbols_.point)
+    , pw_evaluator_(evaluator_, condition_evaluator_, pw_symbols_)
     , function_maker_(kernel.literal_maker_, kernel.exprs_, abs_symbols_)
-    , parser_(kernel.literal_maker_, kernel.exprs_, kernel.symbols_, kernel.exprs_, prog_symbols_)
-    , matcher_(kernel.literal_table_, prog_symbols_)
+    , parser_(kernel.literal_maker_, kernel.exprs_, kernel.symbols_, kernel.exprs_, list_maker_)
+    , matcher_(kernel.literal_table_, element_finder_)
     , binder_counter_(kernel.literal_table_, abs_symbols_)
     , bound_counter_(binder_counter_, abs_symbols_)
     , shifter_(index_table_, index_maker_, bound_counter_, kernel.exprs_)
@@ -25,9 +43,10 @@ prog_fit_rules_manifest::prog_fit_rules_manifest(kernel_t& kernel, const std::ve
     , points_(parse_samples(parser_, samples))
     , constants_(kernel.cost_measurer_)
     , programs_(interpreter_, matcher_, kernel.literal_table_, kernel.literal_maker_, index_maker_, kernel.exprs_,
-                prog_symbols_)
+                element_finder_, lambda_maker_, kernel.cost_measurer_, kernel.hole_finder_, prog_symbols_)
     , compositions_(programs_, programs_, interpreter_, matcher_, kernel.literal_table_, kernel.literal_maker_,
-                    index_maker_, kernel.exprs_, kernel.exprs_, prog_symbols_)
+                    index_maker_, kernel.exprs_, kernel.exprs_, element_finder_, list_maker_, lambda_maker_,
+                    kernel.cost_measurer_, kernel.hole_finder_, prog_symbols_)
     , hypotheses_(constants_, compositions_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
                  kernel.exprs_, pw_symbols_, prog_symbols_.point, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,

@@ -31,8 +31,8 @@ struct ProgCompositionsIntegrationTest : ::testing::Test {
     }
     bool matches(uint8_t relation, const std::string& value, const std::string& wanted) {
         prog_fit_manifest m{{}, k_poly_default_limits, 1};
-        return m.rule_set_.matcher_.matches(relation, m.rule_set_.parser_.parse(value),
-                                            m.rule_set_.parser_.parse(wanted));
+        return m.rule_set_.matcher_.match(relation, m.rule_set_.parser_.parse(value),
+                                          m.rule_set_.parser_.parse(wanted));
     }
 };
 

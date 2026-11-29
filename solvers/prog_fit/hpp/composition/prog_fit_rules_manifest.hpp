@@ -17,9 +17,15 @@
 #include "infrastructure/abs_index_table.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
+#include "infrastructure/hole_finder.hpp"
+#include "infrastructure/list_element_finder.hpp"
+#include "infrastructure/list_maker.hpp"
 #include "infrastructure/abs_reducer.hpp"
 #include "infrastructure/abs_substituter.hpp"
+#include "infrastructure/prog_condition_evaluator.hpp"
+#include "infrastructure/prog_evaluator.hpp"
 #include "infrastructure/prog_interpreter.hpp"
+#include "infrastructure/prog_lambda_maker.hpp"
 #include "infrastructure/prog_relation_matcher.hpp"
 #include "infrastructure/prog_value_parser.hpp"
 #include "infrastructure/combined_detector.hpp"
@@ -30,6 +36,7 @@
 #include "rules/abs_helper_abstractor.hpp"
 #include "value_objects/abs_symbols.hpp"
 #include "value_objects/expr.hpp"
+#include "value_objects/list_symbols.hpp"
 #include "value_objects/prog_sample.hpp"
 #include "value_objects/prog_symbols.hpp"
 #include "value_objects/pw_symbols.hpp"
@@ -48,22 +55,35 @@ struct prog_fit_rules_manifest {
         using abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table,
                               abs_index_table>::abs_index_maker;
     };
-    struct interpreter_t : prog_interpreter<abs_index_table, arith_literal_table, kernel_t::literal_maker_t,
-                                            expr_pool> {
-        using prog_interpreter<abs_index_table, arith_literal_table, kernel_t::literal_maker_t,
-                               expr_pool>::prog_interpreter;
+    struct list_maker_t : list_maker<expr_pool> {
+        using list_maker<expr_pool>::list_maker;
     };
-    struct pw_evaluator_t : pw_evaluator<interpreter_t, interpreter_t> {
-        using pw_evaluator<interpreter_t, interpreter_t>::pw_evaluator;
+    struct lambda_maker_t : prog_lambda_maker<kernel_t::literal_maker_t, expr_pool> {
+        using prog_lambda_maker<kernel_t::literal_maker_t, expr_pool>::prog_lambda_maker;
+    };
+    using interpreter_base_t = prog_interpreter<abs_index_table, arith_literal_table, kernel_t::literal_maker_t,
+                                                expr_pool, list_element_finder, list_maker_t, hole_finder>;
+    struct interpreter_t : interpreter_base_t {
+        using interpreter_base_t::interpreter_base_t;
+    };
+    struct evaluator_t : prog_evaluator<interpreter_t> {
+        using prog_evaluator<interpreter_t>::prog_evaluator;
+    };
+    struct condition_evaluator_t : prog_condition_evaluator<interpreter_t, arith_literal_table> {
+        using prog_condition_evaluator<interpreter_t, arith_literal_table>::prog_condition_evaluator;
+    };
+    struct pw_evaluator_t : pw_evaluator<evaluator_t, condition_evaluator_t> {
+        using pw_evaluator<evaluator_t, condition_evaluator_t>::pw_evaluator;
     };
     struct function_maker_t : abs_function_maker<kernel_t::literal_maker_t, expr_pool> {
         using abs_function_maker<kernel_t::literal_maker_t, expr_pool>::abs_function_maker;
     };
-    struct parser_t : prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool> {
-        using prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool>::prog_value_parser;
+    struct parser_t : prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool, list_maker_t> {
+        using prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool,
+                                list_maker_t>::prog_value_parser;
     };
-    struct matcher_t : prog_relation_matcher<arith_literal_table> {
-        using prog_relation_matcher<arith_literal_table>::prog_relation_matcher;
+    struct matcher_t : prog_relation_matcher<arith_literal_table, list_element_finder> {
+        using prog_relation_matcher<arith_literal_table, list_element_finder>::prog_relation_matcher;
     };
     struct binder_counter_t : abs_binder_counter<arith_literal_table> {
         using abs_binder_counter<arith_literal_table>::abs_binder_counter;
@@ -86,13 +106,17 @@ struct prog_fit_rules_manifest {
         using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
     using programs_base_t = prog_enumerative_hypotheses<interpreter_t, matcher_t, arith_literal_table,
-                                                        kernel_t::literal_maker_t, index_maker_t, expr_pool>;
+                                                        kernel_t::literal_maker_t, index_maker_t, expr_pool,
+                                                        list_element_finder, lambda_maker_t, expr_cost_measurer,
+                                                        hole_finder>;
     struct programs_t : programs_base_t {
         using programs_base_t::programs_base_t;
     };
     using compositions_base_t = prog_decomposing_hypotheses<programs_t, programs_t, interpreter_t, matcher_t,
                                                             arith_literal_table, kernel_t::literal_maker_t,
-                                                            index_maker_t, expr_pool, expr_pool>;
+                                                            index_maker_t, expr_pool, expr_pool, list_element_finder,
+                                                            list_maker_t, lambda_maker_t, expr_cost_measurer,
+                                                            hole_finder>;
     struct compositions_t : compositions_base_t {
         using compositions_base_t::compositions_base_t;
     };
@@ -146,7 +170,13 @@ struct prog_fit_rules_manifest {
     // support
     abs_index_table index_table_;
     index_maker_t index_maker_;
+    list_symbols list_symbols_;
+    list_element_finder element_finder_;
+    list_maker_t list_maker_;
+    lambda_maker_t lambda_maker_;
     interpreter_t interpreter_;
+    evaluator_t evaluator_;
+    condition_evaluator_t condition_evaluator_;
     pw_evaluator_t pw_evaluator_;
     function_maker_t function_maker_;
     parser_t parser_;

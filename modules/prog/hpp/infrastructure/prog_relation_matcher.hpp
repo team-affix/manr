@@ -4,37 +4,33 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
-#include <variant>
 #include <vector>
 #include "value_objects/expr.hpp"
 #include "value_objects/integer.hpp"
 #include "value_objects/prog_spec.hpp"
-#include "value_objects/prog_symbols.hpp"
 
 // Whether a value meets a wanted output under a relation (`prog_spec`): equal; a permutation of its elements; the
 // same set of elements; nonzero exactly where the wanted is (a predicate); holding the wanted as a subsequence.
 // Values are interned, so elements compare by pointer.
-template<typename IFindLiteralValue>
+template<typename IFindLiteralValue, typename IFindElements>
 struct prog_relation_matcher {
-    prog_relation_matcher(IFindLiteralValue& find_literal_value, prog_symbols symbols);
-    bool matches(uint8_t relation, const expr* value, const expr* wanted) const;
+    prog_relation_matcher(IFindLiteralValue& find_literal_value, IFindElements& find_elements);
+    bool match(uint8_t relation, const expr* value, const expr* wanted) const;
 private:
-    std::optional<std::vector<const expr*>> find_elements(const expr* list) const;
-
     IFindLiteralValue& find_literal_value_;
-    prog_symbols symbols_;
+    IFindElements& find_elements_;
 };
 
-#define PROG_RELATION_MATCHER_TEMPLATE template<typename IFindLiteralValue>
-#define PROG_RELATION_MATCHER          prog_relation_matcher<IFindLiteralValue>
+#define PROG_RELATION_MATCHER_TEMPLATE template<typename IFindLiteralValue, typename IFindElements>
+#define PROG_RELATION_MATCHER          prog_relation_matcher<IFindLiteralValue, IFindElements>
 
 PROG_RELATION_MATCHER_TEMPLATE PROG_RELATION_MATCHER::prog_relation_matcher(IFindLiteralValue& find_literal_value,
-                                                                            prog_symbols symbols)
+                                                                            IFindElements& find_elements)
     : find_literal_value_(find_literal_value)
-    , symbols_(symbols) {}
+    , find_elements_(find_elements) {}
 
-PROG_RELATION_MATCHER_TEMPLATE bool PROG_RELATION_MATCHER::matches(uint8_t relation, const expr* value,
-                                                                   const expr* wanted) const {
+PROG_RELATION_MATCHER_TEMPLATE bool PROG_RELATION_MATCHER::match(uint8_t relation, const expr* value,
+                                                                 const expr* wanted) const {
     if (relation == k_prog_relation_equal)
         return value == wanted;
     if (relation == k_prog_relation_truth) {
@@ -42,8 +38,8 @@ PROG_RELATION_MATCHER_TEMPLATE bool PROG_RELATION_MATCHER::matches(uint8_t relat
         const std::optional<integer> truth = find_literal_value_.find_value(wanted);
         return got.has_value() && truth.has_value() && (got.value() != 0) == (truth.value() != 0);
     }
-    const std::optional<std::vector<const expr*>> got = find_elements(value);
-    const std::optional<std::vector<const expr*>> want = find_elements(wanted);
+    const std::optional<std::vector<const expr*>> got = find_elements_.find_elements(value);
+    const std::optional<std::vector<const expr*>> want = find_elements_.find_elements(wanted);
     if (!got.has_value() || !want.has_value())
         return false;
     std::vector<const expr*> left = got.value();
@@ -62,23 +58,6 @@ PROG_RELATION_MATCHER_TEMPLATE bool PROG_RELATION_MATCHER::matches(uint8_t relat
         right.erase(std::unique(right.begin(), right.end()), right.end());
     }
     return left == right;
-}
-
-// the elements of a `cons` chain ending in `nil`
-PROG_RELATION_MATCHER_TEMPLATE std::optional<std::vector<const expr*>> PROG_RELATION_MATCHER::find_elements(
-    const expr* list) const {
-    std::vector<const expr*> elements;
-    for (const expr* rest = list;;) {
-        const expr::functor* f = std::get_if<expr::functor>(&rest->content);
-        if (f == nullptr)
-            return std::nullopt;
-        if (f->id == symbols_.nil && f->args.empty())
-            return elements;
-        if (f->id != symbols_.cons || f->args.size() != 2)
-            return std::nullopt;
-        elements.push_back(f->args[0]);
-        rest = f->args[1];
-    }
 }
 
 #undef PROG_RELATION_MATCHER
