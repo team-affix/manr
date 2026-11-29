@@ -29,7 +29,7 @@ constexpr size_t k_list_default_max_sum_starts = 4;
 template<typename IFindElements,
          typename IFindLiteralValue,
          typename ISolveFold,
-         typename ISumFold,
+         typename IEvaluateFold,
          typename IConvertSamples,
          typename IProposeElementHypotheses,
          typename IMakeLiteral,
@@ -38,7 +38,7 @@ struct list_sum_fold_hypotheses {
     list_sum_fold_hypotheses(IFindElements& find_elements,
                                 IFindLiteralValue& find_literal_value,
                                 ISolveFold& solve_fold,
-                                ISumFold& sum_fold,
+                                IEvaluateFold& evaluate_fold,
                                 IConvertSamples& convert_samples,
                                 IProposeElementHypotheses& propose_element_hypotheses,
                                 IMakeLiteral& make_literal,
@@ -53,7 +53,7 @@ private:
     IFindElements& find_elements_;
     IFindLiteralValue& find_literal_value_;
     ISolveFold& solve_fold_;
-    ISumFold& sum_fold_;
+    IEvaluateFold& evaluate_fold_;
     IConvertSamples& convert_samples_;
     IProposeElementHypotheses& propose_element_hypotheses_;
     IMakeLiteral& make_literal_;
@@ -65,17 +65,17 @@ private:
 };
 
 #define LIST_SUM_FOLD_HYPOTHESES_TEMPLATE                                                               \
-    template<typename IFindElements, typename IFindLiteralValue, typename ISolveFold, typename ISumFold, \
+    template<typename IFindElements, typename IFindLiteralValue, typename ISolveFold, typename IEvaluateFold, \
              typename IConvertSamples, typename IProposeElementHypotheses, typename IMakeLiteral, typename IMakeFunctor>
 #define LIST_SUM_FOLD_HYPOTHESES                                                                    \
-    list_sum_fold_hypotheses<IFindElements, IFindLiteralValue, ISolveFold, ISumFold, IConvertSamples, \
+    list_sum_fold_hypotheses<IFindElements, IFindLiteralValue, ISolveFold, IEvaluateFold, IConvertSamples, \
                                 IProposeElementHypotheses, IMakeLiteral, IMakeFunctor>
 
 LIST_SUM_FOLD_HYPOTHESES_TEMPLATE LIST_SUM_FOLD_HYPOTHESES::list_sum_fold_hypotheses(
     IFindElements& find_elements,
     IFindLiteralValue& find_literal_value,
     ISolveFold& solve_fold,
-    ISumFold& sum_fold,
+    IEvaluateFold& evaluate_fold,
     IConvertSamples& convert_samples,
     IProposeElementHypotheses& propose_element_hypotheses,
     IMakeLiteral& make_literal,
@@ -86,7 +86,7 @@ LIST_SUM_FOLD_HYPOTHESES_TEMPLATE LIST_SUM_FOLD_HYPOTHESES::list_sum_fold_hypoth
     : find_elements_(find_elements)
     , find_literal_value_(find_literal_value)
     , solve_fold_(solve_fold)
-    , sum_fold_(sum_fold)
+    , evaluate_fold_(evaluate_fold)
     , convert_samples_(convert_samples)
     , propose_element_hypotheses_(propose_element_hypotheses)
     , make_literal_(make_literal)
@@ -131,7 +131,7 @@ LIST_SUM_FOLD_HYPOTHESES_TEMPLATE void LIST_SUM_FOLD_HYPOTHESES::propose_hypothe
             continue;
         reproduced = 0;
         for (size_t index = 0; index < lists.size(); ++index)
-            if (sum_fold_.sum(fold.value(), lists[index]) == outputs[index])
+            if (evaluate_fold_.evaluate(fold.value(), lists[index]) == outputs[index])
                 ++reproduced;
     }
     if (!fold.has_value() || reproduced <= needed)

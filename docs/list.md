@@ -75,8 +75,9 @@ fold's inner function as it stands. Sum is `fold(lam(lam(#0 + #1)), 0, xs)`.
 element domain at `point(element)` (map, filter) or `point(head, accumulator)` (fold), binding `#0` and `#1`, so a
 body is anything that domain evaluates: a polynomial in the indices, or a piecewise polynomial with regions. A body
 that is not under the right number of `lam`s has no value. Programs compose
-(`fold(lam(lam(#0 + #1)), 0, map(lam(#0^2), xs))` evaluates), and the evaluator also decides `lt(a, b)` between two
-integer-valued programs, for regions over lists.
+(`fold(lam(lam(#0 + #1)), 0, map(lam(#0^2), xs))` evaluates), and `list_condition_evaluator` decides `lt(a, b)`
+between two integer-valued programs through it, for regions over lists. List values are interned by `list_maker` and
+read back by `list_element_finder`.
 
 A fold step the element domain cannot evaluate, one that builds a list (`append(#1, cons(#0, nil))`), is evaluated by
 the list evaluator itself, with the head and the accumulator substituted for `#0` and `#1`.
@@ -118,7 +119,8 @@ not reproduce as branches.
 - **Affine folds, from whole lists.** `list_affine_fold_hypotheses` needs no tails and no empty list. It assumes the
   step is affine in the accumulator, `p(h) + c * acc`. Then a list's output is `sum_i c^(i-1) p(x_i) + c^n b`, so
   the value of every tail drops out: once `c` is fixed, the output is linear in `p`'s coefficients and the base `b`,
-  and `list_affine_fold_solver` solves for them exactly (Gauss-Jordan over the rationals). Multipliers are tried by
+  and `list_affine_fold_solver` solves for them exactly (Gauss-Jordan over the rationals), checked against every list
+  by `list_affine_fold_accumulator`. Multipliers are tried by
   magnitude up to 10, from two starting lists so that one wrong label cannot spoil both. The fold that reproduces
   the most lists (more than half, and more than its unknowns) is proposed. It covers sum, length, sum of squares,
   alternating sums and digits; it does not cover steps where `acc` is multiplied by a function of `h` (product) or
@@ -160,8 +162,8 @@ not reproduce as branches.
 - **Products of a value, from whole lists.** `list_factor_fold_hypotheses` reads `fold(lam(lam(g(#0) * #1)), b, xs)` for any
   `g`, with `list_factor_fold_solver`: values that occur only in lists whose output is 0 get the factor 0; least
   squares on `log|output|` gives every other factor's magnitude and the base's, rounded; the output signs give the
-  factors' signs by elimination mod 2. The result is checked exactly against every list and must reproduce more than
-  half. Needs more lists with a nonzero output than distinct values plus one. The identity (`h * acc`) and a
+  factors' signs by elimination mod 2. The result is checked exactly against every list (`list_factor_fold_evaluator`)
+  and must reproduce more than half. Needs more lists with a nonzero output than distinct values plus one. The identity (`h * acc`) and a
   constant factor (`c^n`, affine) are left to the specific detectors. Reduce request #3.
 
 The polynomial rules then compress the bodies, at every position, as they do for polynomial fitting.

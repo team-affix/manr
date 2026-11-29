@@ -110,10 +110,3 @@ std::optional<list_factor_fold> list_factor_fold_solver::solve(const std::vector
         fold.factors.emplace(value, 0);
     return fold;
 }
-
-integer list_factor_fold_solver::multiply(const list_factor_fold& fold, const std::vector<integer>& list) const {
-    integer product = fold.base;
-    for (const integer& value : list)
-        product *= fold.factors.at(value);
-    return product;
-}

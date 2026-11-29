@@ -22,8 +22,6 @@ struct list_affine_fold_solver {
                                           const integer& multiplier,
                                           size_t max_degree,
                                           size_t start) const;
-    // The fold of every suffix of `list`, longest first: entry i folds list[i..], and the last entry is the base.
-    std::vector<integer> accumulate(const list_affine_fold& fold, const std::vector<integer>& list) const;
 };
 
 #endif

@@ -84,16 +84,3 @@ std::optional<list_affine_fold> list_affine_fold_solver::solve(const std::vector
         fold.coefficients[exponent] = values[1 + exponent - lowest];
     return fold;
 }
-
-std::vector<integer> list_affine_fold_solver::accumulate(const list_affine_fold& fold,
-                                                         const std::vector<integer>& list) const {
-    std::vector<integer> accumulators(list.size() + 1);
-    accumulators[list.size()] = fold.base;
-    for (size_t index = list.size(); index-- > 0;) {
-        integer step = 0;
-        for (size_t exponent = fold.coefficients.size(); exponent-- > 0;)
-            step = step * list[index] + fold.coefficients[exponent];
-        accumulators[index] = step + fold.multiplier * accumulators[index + 1];
-    }
-    return accumulators;
-}

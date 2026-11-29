@@ -20,7 +20,7 @@ struct ListEvaluatorIntegrationTest : ::testing::Test {
         std::vector<const expr*> elements;
         for (const int value : values)
             elements.push_back(kernel.literal_maker_.make_literal(value));
-        return rules.values_.make_list(elements);
+        return rules.list_maker_.make_list(elements);
     }
     const expr* program(uint32_t id, const std::vector<const expr*>& args) {
         return kernel.exprs_.make_functor(id, args);
@@ -108,6 +108,7 @@ TEST_F(ListEvaluatorIntegrationTest, AProgramWhoseFunctionIsNotALambdaHasNoValue
 
 TEST_F(ListEvaluatorIntegrationTest, ARegionOverListsComparesTheirValues) {
     const expr* length = program(symbols.fold, {lam2(parse("#1 + 1")), parse("0"), xs});
-    EXPECT_EQ(rules.evaluator_.evaluate_condition_at(program(rules.less_symbol_, {length, parse("3")}), list({5, 5})),
+    EXPECT_EQ(rules.list_conditions_.evaluate_condition_at(program(rules.less_symbol_, {length, parse("3")}),
+                                                           list({5, 5})),
               std::optional<bool>{true});
 }

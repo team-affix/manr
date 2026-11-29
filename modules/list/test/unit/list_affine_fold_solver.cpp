@@ -68,8 +68,3 @@ TEST_F(ListAffineFoldSolverTest, TooFewListsToCheckOneBeyondTheUnknownsGiveNothi
     outputs = {3, 7, 11};
     EXPECT_FALSE(solver.solve(lists, outputs, 1, 6, 0).has_value());
 }
-
-TEST_F(ListAffineFoldSolverTest, AccumulatingFoldsEverySuffixDownToTheBase) {
-    const list_affine_fold digits{.multiplier = 10, .coefficients = {0, 1}, .base = 0};
-    EXPECT_EQ(solver.accumulate(digits, {1, 2, 3}), (std::vector<integer>{321, 32, 3, 0}));
-}

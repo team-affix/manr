@@ -24,7 +24,7 @@
 template<typename IFindElements,
          typename IFindLiteralValue,
          typename ISolveFold,
-         typename IMultiplyFold,
+         typename IEvaluateFold,
          typename IConvertSamples,
          typename IProposeElementHypotheses,
          typename IMakeLiteral,
@@ -33,7 +33,7 @@ struct list_factor_fold_hypotheses {
     list_factor_fold_hypotheses(IFindElements& find_elements,
                                 IFindLiteralValue& find_literal_value,
                                 ISolveFold& solve_fold,
-                                IMultiplyFold& multiply_fold,
+                                IEvaluateFold& evaluate_fold,
                                 IConvertSamples& convert_samples,
                                 IProposeElementHypotheses& propose_element_hypotheses,
                                 IMakeLiteral& make_literal,
@@ -45,7 +45,7 @@ private:
     IFindElements& find_elements_;
     IFindLiteralValue& find_literal_value_;
     ISolveFold& solve_fold_;
-    IMultiplyFold& multiply_fold_;
+    IEvaluateFold& evaluate_fold_;
     IConvertSamples& convert_samples_;
     IProposeElementHypotheses& propose_element_hypotheses_;
     IMakeLiteral& make_literal_;
@@ -56,17 +56,17 @@ private:
 };
 
 #define LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE                                                               \
-    template<typename IFindElements, typename IFindLiteralValue, typename ISolveFold, typename IMultiplyFold, \
+    template<typename IFindElements, typename IFindLiteralValue, typename ISolveFold, typename IEvaluateFold, \
              typename IConvertSamples, typename IProposeElementHypotheses, typename IMakeLiteral, typename IMakeFunctor>
 #define LIST_FACTOR_FOLD_HYPOTHESES                                                                    \
-    list_factor_fold_hypotheses<IFindElements, IFindLiteralValue, ISolveFold, IMultiplyFold, IConvertSamples, \
+    list_factor_fold_hypotheses<IFindElements, IFindLiteralValue, ISolveFold, IEvaluateFold, IConvertSamples, \
                                 IProposeElementHypotheses, IMakeLiteral, IMakeFunctor>
 
 LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE LIST_FACTOR_FOLD_HYPOTHESES::list_factor_fold_hypotheses(
     IFindElements& find_elements,
     IFindLiteralValue& find_literal_value,
     ISolveFold& solve_fold,
-    IMultiplyFold& multiply_fold,
+    IEvaluateFold& evaluate_fold,
     IConvertSamples& convert_samples,
     IProposeElementHypotheses& propose_element_hypotheses,
     IMakeLiteral& make_literal,
@@ -76,7 +76,7 @@ LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE LIST_FACTOR_FOLD_HYPOTHESES::list_factor_fo
     : find_elements_(find_elements)
     , find_literal_value_(find_literal_value)
     , solve_fold_(solve_fold)
-    , multiply_fold_(multiply_fold)
+    , evaluate_fold_(evaluate_fold)
     , convert_samples_(convert_samples)
     , propose_element_hypotheses_(propose_element_hypotheses)
     , make_literal_(make_literal)
@@ -124,7 +124,7 @@ LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE void LIST_FACTOR_FOLD_HYPOTHESES::propose_h
         return;
     size_t reproduced = 0;
     for (size_t index = 0; index < lists.size(); ++index)
-        if (multiply_fold_.multiply(fold.value(), lists[index]) == outputs[index])
+        if (evaluate_fold_.evaluate(fold.value(), lists[index]) == outputs[index])
             ++reproduced;
     if (reproduced <= needed)
         return;

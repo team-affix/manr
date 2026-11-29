@@ -22,7 +22,7 @@ struct MockProposeHypotheses {
 };
 
 using rules_t = list_fit_rules_manifest;
-using mock_maps_t = list_map_hypotheses<rules_t::values_t, MockProposeHypotheses, expr_pool>;
+using mock_maps_t = list_map_hypotheses<list_element_finder, MockProposeHypotheses, expr_pool>;
 using mock_folds_t = list_fold_hypotheses<MockProposeHypotheses, expr_pool>;
 
 struct ListGenericDetectorsIntegrationTest : ::testing::Test {
@@ -33,7 +33,7 @@ struct ListGenericDetectorsIntegrationTest : ::testing::Test {
     std::vector<const expr*> out{};
 
     const expr* literal(int value) { return kernel.literal_maker_.make_literal(value); }
-    const expr* list(const std::vector<const expr*>& elements) { return rules.values_.make_list(elements); }
+    const expr* list(const std::vector<const expr*>& elements) { return rules.list_maker_.make_list(elements); }
     const expr* point(const std::vector<const expr*>& coordinates) {
         return kernel.exprs_.make_functor(rules.point_symbol_, coordinates);
     }
@@ -83,7 +83,7 @@ TEST_F(ListGenericDetectorsIntegrationTest, TheMapDetectorHandsElementsOfAnyDoma
             handed = points;
             bodies.push_back(body);
         }));
-    mock_maps_t maps{rules.values_, element_domain, kernel.exprs_, rules.list_symbols_, rules.point_symbol_};
+    mock_maps_t maps{rules.element_finder_, element_domain, kernel.exprs_, rules.list_symbols_, rules.point_symbol_};
     maps.propose_hypotheses({{.input = list({one, two, one}), .output = list({two, one, two})}}, out);
     EXPECT_EQ(handed, (std::vector<pw_data_point>{{.input = point({one}), .output = two},
                                                   {.input = point({two}), .output = one}}));

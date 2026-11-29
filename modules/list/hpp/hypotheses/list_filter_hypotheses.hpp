@@ -22,13 +22,13 @@ template<typename IFindElements,
          typename IFindLiteralValue,
          typename IMakeLiteral,
          typename IMakeFunctor,
-         typename IProposeConditions>
+         typename IProposeConditionHypotheses>
 struct list_filter_hypotheses {
     list_filter_hypotheses(IFindElements& find_elements,
                            IFindLiteralValue& find_literal_value,
                            IMakeLiteral& make_literal,
                            IMakeFunctor& make_functor,
-                           IProposeConditions& propose_conditions,
+                           IProposeConditionHypotheses& propose_condition_hypotheses,
                            list_symbols symbols,
                            uint32_t less_symbol,
                            uint32_t point_symbol);
@@ -40,7 +40,7 @@ private:
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
-    IProposeConditions& propose_conditions_;
+    IProposeConditionHypotheses& propose_condition_hypotheses_;
     list_symbols symbols_;
     uint32_t less_symbol_;
     uint32_t point_symbol_;
@@ -49,16 +49,16 @@ private:
 
 #define LIST_FILTER_HYPOTHESES_TEMPLATE                                                                    \
     template<typename IFindElements, typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, \
-             typename IProposeConditions>
+             typename IProposeConditionHypotheses>
 #define LIST_FILTER_HYPOTHESES \
-    list_filter_hypotheses<IFindElements, IFindLiteralValue, IMakeLiteral, IMakeFunctor, IProposeConditions>
+    list_filter_hypotheses<IFindElements, IFindLiteralValue, IMakeLiteral, IMakeFunctor, IProposeConditionHypotheses>
 
 LIST_FILTER_HYPOTHESES_TEMPLATE LIST_FILTER_HYPOTHESES::list_filter_hypotheses(
     IFindElements& find_elements,
     IFindLiteralValue& find_literal_value,
     IMakeLiteral& make_literal,
     IMakeFunctor& make_functor,
-    IProposeConditions& propose_conditions,
+    IProposeConditionHypotheses& propose_condition_hypotheses,
     list_symbols symbols,
     uint32_t less_symbol,
     uint32_t point_symbol)
@@ -66,7 +66,7 @@ LIST_FILTER_HYPOTHESES_TEMPLATE LIST_FILTER_HYPOTHESES::list_filter_hypotheses(
     , find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
-    , propose_conditions_(propose_conditions)
+    , propose_condition_hypotheses_(propose_condition_hypotheses)
     , symbols_(symbols)
     , less_symbol_(less_symbol)
     , point_symbol_(point_symbol)
@@ -110,7 +110,7 @@ LIST_FILTER_HYPOTHESES_TEMPLATE void LIST_FILTER_HYPOTHESES::propose_hypotheses(
         labelled.push_back(pw_data_point{.input = key, .output = fails});
     }
     conditions_.clear();
-    propose_conditions_.propose_hypotheses(labelled, conditions_);
+    propose_condition_hypotheses_.propose_hypotheses(labelled, conditions_);
     for (const expr* condition : conditions_) {
         const expr* function = make_functor_.make_functor(symbols_.lambda, {condition});
         const expr* filter = make_functor_.make_functor(symbols_.filter, {function, list});

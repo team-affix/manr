@@ -24,6 +24,13 @@ struct ListFactorFoldSolverTest : ::testing::Test {
         lists.push_back(list);
         outputs.push_back(product);
     }
+    // the fold's value on a list: its base times the factor of every element
+    integer multiply(const list_factor_fold& fold, const std::vector<integer>& list) const {
+        integer product = fold.base;
+        for (const integer& value : list)
+            product *= fold.factors.at(value);
+        return product;
+    }
 
     list_factor_fold_solver solver;
     std::vector<std::vector<integer>> lists;
@@ -65,7 +72,7 @@ TEST_F(ListFactorFoldSolverTest, AFoldReproducesTheListsItWasSolvedFrom) {
     const std::optional<list_factor_fold> fold = solver.solve(lists, outputs);
     ASSERT_TRUE(fold.has_value());
     for (size_t index = 0; index < lists.size(); ++index)
-        EXPECT_EQ(solver.multiply(fold.value(), lists[index]), outputs[index]);
+        EXPECT_EQ(multiply(fold.value(), lists[index]), outputs[index]);
 }
 
 TEST_F(ListFactorFoldSolverTest, AllZeroOutputsGiveNothing) {

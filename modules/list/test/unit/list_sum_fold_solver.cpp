@@ -55,11 +55,6 @@ TEST_F(ListSumFoldSolverTest, RecoversTheBase) {
     EXPECT_EQ(fold.value().terms.at(-2), integer(4));
 }
 
-TEST_F(ListSumFoldSolverTest, SumsAListWithItsFold) {
-    const list_sum_fold fold{.terms = {{1, 10}, {2, 20}}, .base = 3};
-    EXPECT_EQ(solver.sum(fold, {1, 2, 2}), integer(53));
-}
-
 TEST_F(ListSumFoldSolverTest, FindsNothingWithNoMoreListsThanUnknowns) {
     add({1, 2}, 0, square);
     add({2, 3}, 0, square);

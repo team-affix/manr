@@ -58,15 +58,15 @@ struct ListHolesIntegrationTest : ::testing::Test {
 }
 
 TEST_F(ListHolesIntegrationTest, AnOutputListHoldingAHoleIsExplainedByTheModel) {
-    const expr* input = rules.values_.make_list({literal(3), literal(4), literal(1)});
-    const expr* output = rules.values_.make_list({literal(9), manifest.kernel_.exprs_.make_var(1), literal(1)});
+    const expr* input = rules.list_maker_.make_list({literal(3), literal(4), literal(1)});
+    const expr* output = rules.list_maker_.make_list({literal(9), manifest.kernel_.exprs_.make_var(1), literal(1)});
     rules.piecewise_.binder_.detect(squares_with(input, output), out);
     EXPECT_THAT(performed(), Contains("lam(map(lam(#0^2), #0))"));
 }
 
 TEST_F(ListHolesIntegrationTest, AnOutputListHoldingAHoleTheModelCannotMatchStays) {
-    const expr* input = rules.values_.make_list({literal(3), literal(4), literal(1)});
-    const expr* output = rules.values_.make_list({literal(8), manifest.kernel_.exprs_.make_var(1), literal(1)});
+    const expr* input = rules.list_maker_.make_list({literal(3), literal(4), literal(1)});
+    const expr* output = rules.list_maker_.make_list({literal(8), manifest.kernel_.exprs_.make_var(1), literal(1)});
     rules.piecewise_.binder_.detect(squares_with(input, output), out);
     EXPECT_THAT(performed(), Contains("pw(case(cons(3, cons(4, cons(1, nil))), cons(8, cons(?1, cons(1, nil)))), "
                                       "lam(map(lam(#0^2), #0)))"));
@@ -74,16 +74,16 @@ TEST_F(ListHolesIntegrationTest, AnOutputListHoldingAHoleTheModelCannotMatchStay
 
 TEST_F(ListHolesIntegrationTest, AnInputListHoldingAHoleIsSolvedThroughTheModel) {
     // reduce request #20: squares, with ?2 in an input, so ?2^2 = 16
-    const expr* input = rules.values_.make_list({literal(3), manifest.kernel_.exprs_.make_var(2), literal(1)});
-    const expr* output = rules.values_.make_list({literal(9), literal(16), literal(1)});
+    const expr* input = rules.list_maker_.make_list({literal(3), manifest.kernel_.exprs_.make_var(2), literal(1)});
+    const expr* output = rules.list_maker_.make_list({literal(9), literal(16), literal(1)});
     rules.piecewise_.binder_.detect(squares_with(input, output), out);
     EXPECT_THAT(performed(), Contains("lam(map(lam(#0^2), #0))"));
 }
 
 TEST_F(ListHolesIntegrationTest, AnInputListHoldingAHoleNoValueExplainsStays) {
     // ?2^2 = 15 has no integer root
-    const expr* input = rules.values_.make_list({literal(3), manifest.kernel_.exprs_.make_var(2), literal(1)});
-    const expr* output = rules.values_.make_list({literal(9), literal(15), literal(1)});
+    const expr* input = rules.list_maker_.make_list({literal(3), manifest.kernel_.exprs_.make_var(2), literal(1)});
+    const expr* output = rules.list_maker_.make_list({literal(9), literal(15), literal(1)});
     rules.piecewise_.binder_.detect(squares_with(input, output), out);
     EXPECT_THAT(performed(), Contains("pw(case(cons(3, cons(?2, cons(1, nil))), cons(9, cons(15, cons(1, nil)))), "
                                       "lam(map(lam(#0^2), #0)))"));
@@ -91,9 +91,9 @@ TEST_F(ListHolesIntegrationTest, AnInputListHoldingAHoleNoValueExplainsStays) {
 
 TEST_F(ListHolesIntegrationTest, AnInputHoleTheFilterStopsAtIsBoundSoTheFilterReproducesTheCase) {
     // reduce request #36: `lt(0, ?1)` has no truth value until ?1 is bound; at ?1 = 0 the filter gives [4, 7]
-    const expr* input = rules.values_.make_list({literal(4), manifest.kernel_.exprs_.make_var(1), literal(-5),
+    const expr* input = rules.list_maker_.make_list({literal(4), manifest.kernel_.exprs_.make_var(1), literal(-5),
                                                  literal(7)});
-    const expr* start = positives_with(input, rules.values_.make_list({literal(4), literal(7)}));
+    const expr* start = positives_with(input, rules.list_maker_.make_list({literal(4), literal(7)}));
     search_record record{};
     list_fit_manifest::expander_t expander{rules.rules_, manifest.kernel_.cost_measurer_, record, record, record, record,
                                            record, start, 20000};

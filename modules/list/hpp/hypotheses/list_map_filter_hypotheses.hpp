@@ -35,7 +35,7 @@ template<typename IFindElements,
          typename IFindLiteralValue,
          typename IConvertSamples,
          typename IProposeElementHypotheses,
-         typename IProposeConditions,
+         typename IProposeConditionHypotheses,
          typename IMakeLiteral,
          typename IMakeFunctor>
 struct list_map_filter_hypotheses {
@@ -43,7 +43,7 @@ struct list_map_filter_hypotheses {
                                IFindLiteralValue& find_literal_value,
                                IConvertSamples& convert_samples,
                                IProposeElementHypotheses& propose_element_hypotheses,
-                               IProposeConditions& propose_conditions,
+                               IProposeConditionHypotheses& propose_condition_hypotheses,
                                IMakeLiteral& make_literal,
                                IMakeFunctor& make_functor,
                                list_symbols symbols,
@@ -57,7 +57,7 @@ private:
     IFindLiteralValue& find_literal_value_;
     IConvertSamples& convert_samples_;
     IProposeElementHypotheses& propose_element_hypotheses_;
-    IProposeConditions& propose_conditions_;
+    IProposeConditionHypotheses& propose_condition_hypotheses_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
@@ -69,18 +69,18 @@ private:
 
 #define LIST_MAP_FILTER_HYPOTHESES_TEMPLATE                                                           \
     template<typename IFindElements, typename IFindLiteralValue, typename IConvertSamples,          \
-             typename IProposeElementHypotheses, typename IProposeConditions, typename IMakeLiteral,     \
+             typename IProposeElementHypotheses, typename IProposeConditionHypotheses, typename IMakeLiteral,     \
              typename IMakeFunctor>
 #define LIST_MAP_FILTER_HYPOTHESES                                                                    \
     list_map_filter_hypotheses<IFindElements, IFindLiteralValue, IConvertSamples, IProposeElementHypotheses, \
-                               IProposeConditions, IMakeLiteral, IMakeFunctor>
+                               IProposeConditionHypotheses, IMakeLiteral, IMakeFunctor>
 
 LIST_MAP_FILTER_HYPOTHESES_TEMPLATE LIST_MAP_FILTER_HYPOTHESES::list_map_filter_hypotheses(
     IFindElements& find_elements,
     IFindLiteralValue& find_literal_value,
     IConvertSamples& convert_samples,
     IProposeElementHypotheses& propose_element_hypotheses,
-    IProposeConditions& propose_conditions,
+    IProposeConditionHypotheses& propose_condition_hypotheses,
     IMakeLiteral& make_literal,
     IMakeFunctor& make_functor,
     list_symbols symbols,
@@ -90,7 +90,7 @@ LIST_MAP_FILTER_HYPOTHESES_TEMPLATE LIST_MAP_FILTER_HYPOTHESES::list_map_filter_
     , find_literal_value_(find_literal_value)
     , convert_samples_(convert_samples)
     , propose_element_hypotheses_(propose_element_hypotheses)
-    , propose_conditions_(propose_conditions)
+    , propose_condition_hypotheses_(propose_condition_hypotheses)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
     , symbols_(symbols)
@@ -202,7 +202,7 @@ LIST_MAP_FILTER_HYPOTHESES_TEMPLATE void LIST_MAP_FILTER_HYPOTHESES::propose_hyp
         labelled.push_back(pw_data_point{
             .input = make_functor_.make_functor(point_symbol_, {make_literal_.make_literal(value)}), .output = fails});
     conditions_.clear();
-    propose_conditions_.propose_hypotheses(labelled, conditions_);
+    propose_condition_hypotheses_.propose_hypotheses(labelled, conditions_);
     for (const expr* condition : conditions_)
         if (std::find(conditions.begin(), conditions.end(), condition) == conditions.end())
             conditions.push_back(condition);

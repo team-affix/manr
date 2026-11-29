@@ -38,7 +38,8 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , less_symbol_(kernel.symbols_.intern_symbol("lt"))
     , element_fit_(kernel, {"#0"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
     , step_fit_(kernel, {"#0", "#1"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
-    , values_(kernel.exprs_, list_symbols_)
+    , element_finder_(list_symbols_)
+    , list_maker_(kernel.exprs_, list_symbols_)
     , binder_counter_(kernel.literal_table_, abs_symbols_)
     , body_finder_(binder_counter_)
     , function_maker_(kernel.literal_maker_, kernel.exprs_, abs_symbols_)
@@ -57,12 +58,13 @@ list_fit_rules_manifest::list_fit_rules_manifest(
                               num_symbols_)
     , step_conditions_(step_number_conditions_, logic_symbols_)
     , step_values_(step_numbers_, step_conditions_, pw_symbols_)
-    , evaluator_(values_, values_, kernel.exprs_, kernel.literal_table_, element_values_, conditions_, step_values_,
-                 body_finder_, binder_counter_, list_symbols_, point_symbol_, less_symbol_)
+    , evaluator_(element_finder_, list_maker_, kernel.exprs_, kernel.literal_table_, element_values_, conditions_,
+                 step_values_, body_finder_, binder_counter_, list_symbols_, point_symbol_)
+    , list_conditions_(evaluator_, kernel.literal_table_, less_symbol_)
     , applying_(binder_counter_, evaluator_)
-    , plain_evaluator_(applying_, evaluator_, pw_symbols_)
+    , plain_evaluator_(applying_, list_conditions_, pw_symbols_)
     , pw_evaluator_(reducer_, plain_evaluator_)
-    , converter_(values_, kernel.literal_maker_)
+    , converter_(list_maker_, kernel.literal_maker_)
     , constants_(kernel.cost_measurer_)
     , primes_(kernel.literal_table_, nth_prime_finder_, primality_finder_, kernel.exprs_, num_symbols_, list_symbols_.element)
     , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, list_symbols_.element, less_symbol_,
@@ -74,36 +76,39 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , assembler_(kernel.exprs_, pw_symbols_)
     , guarded_(conditions_union_, atoms_, element_fit_.hypotheses_, element_fit_.interpolations_, element_values_,
                kernel.cost_measurer_, kernel.literal_maker_, kernel.exprs_, assembler_, pw_symbols_)
-    , integer_maps_(values_, kernel.literal_table_, element_fit_.converter_, guarded_, kernel.exprs_,
+    , integer_maps_(element_finder_, kernel.literal_table_, element_fit_.converter_, guarded_, kernel.exprs_,
                     list_symbols_)
     , integer_folds_(kernel.literal_table_, step_fit_.converter_, step_fit_.hypotheses_, kernel.exprs_, list_symbols_)
-    , filterings_(values_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, conditions_union_,
+    , filterings_(element_finder_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, conditions_union_,
                   list_symbols_, less_symbol_, point_symbol_)
-    , maps_(values_, element_fit_.hypotheses_, kernel.exprs_, list_symbols_, point_symbol_)
+    , maps_(element_finder_, element_fit_.hypotheses_, kernel.exprs_, list_symbols_, point_symbol_)
     , folds_(step_fit_.hypotheses_, kernel.exprs_, list_symbols_, point_symbol_)
     , affine_solver_()
-    , affine_folds_(values_, kernel.literal_table_, affine_solver_, affine_solver_, kernel.renderer_,
+    , affine_accumulator_()
+    , affine_folds_(element_finder_, kernel.literal_table_, affine_solver_, affine_accumulator_, kernel.renderer_,
                     kernel.literal_maker_, kernel.exprs_, list_symbols_, fit_limits.max_degree,
                     k_list_default_max_multiplier, k_list_default_max_fold_starts)
-    , extremum_folds_(values_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, list_symbols_, pw_symbols_,
-                      less_symbol_)
-    , product_folds_(values_, kernel.literal_table_, kernel.renderer_, kernel.literal_maker_, kernel.exprs_,
+    , extremum_folds_(element_finder_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, list_symbols_,
+                      pw_symbols_, less_symbol_)
+    , product_folds_(element_finder_, kernel.literal_table_, kernel.renderer_, kernel.literal_maker_, kernel.exprs_,
                      list_symbols_, k_list_default_max_factor_slope, k_list_default_max_factor_offset)
-    , count_folds_(values_, kernel.literal_table_, kernel.renderer_, kernel.literal_maker_, kernel.exprs_,
+    , count_folds_(element_finder_, kernel.literal_table_, kernel.renderer_, kernel.literal_maker_, kernel.exprs_,
                    list_symbols_, pw_symbols_, less_symbol_)
-    , map_filters_(values_, kernel.literal_table_, element_fit_.converter_, element_fit_.hypotheses_, conditions_union_,
-                   kernel.literal_maker_, kernel.exprs_, list_symbols_, less_symbol_, point_symbol_)
-    , selection_folds_(values_, kernel.literal_table_, element_fit_.converter_, element_fit_.hypotheses_,
+    , map_filters_(element_finder_, kernel.literal_table_, element_fit_.converter_, element_fit_.hypotheses_,
+                   conditions_union_, kernel.literal_maker_, kernel.exprs_, list_symbols_, less_symbol_, point_symbol_)
+    , selection_folds_(element_finder_, kernel.literal_table_, element_fit_.converter_, element_fit_.hypotheses_,
                        kernel.literal_maker_, kernel.exprs_, list_symbols_, pw_symbols_, less_symbol_)
     , factor_solver_()
-    , factor_folds_(values_, kernel.literal_table_, factor_solver_, factor_solver_, element_fit_.converter_,
+    , factor_evaluator_()
+    , factor_folds_(element_finder_, kernel.literal_table_, factor_solver_, factor_evaluator_, element_fit_.converter_,
                     element_fit_.hypotheses_, kernel.literal_maker_, kernel.exprs_, list_symbols_,
                     kernel.poly_symbols_.mul)
     , sum_solver_()
-    , sum_folds_(values_, kernel.literal_table_, sum_solver_, sum_solver_, element_fit_.converter_, guarded_,
+    , sum_evaluator_()
+    , sum_folds_(element_finder_, kernel.literal_table_, sum_solver_, sum_evaluator_, element_fit_.converter_, guarded_,
                  kernel.literal_maker_, kernel.exprs_, list_symbols_, pw_symbols_, kernel.poly_symbols_.add)
-    , listed_folds_(values_, kernel.exprs_, list_symbols_)
-    , reversals_(values_, kernel.exprs_, list_symbols_)
+    , listed_folds_(element_finder_, kernel.exprs_, list_symbols_)
+    , reversals_(element_finder_, kernel.exprs_, list_symbols_)
     , hypotheses_(constants_, integer_maps_, integer_folds_, filterings_, maps_, folds_, affine_folds_, extremum_folds_,
                   product_folds_, count_folds_, map_filters_, selection_folds_, factor_folds_, sum_folds_,
                   listed_folds_, reversals_)

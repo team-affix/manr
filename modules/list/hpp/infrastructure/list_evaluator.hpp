@@ -8,7 +8,6 @@
 #include <variant>
 #include <vector>
 #include "value_objects/expr.hpp"
-#include "value_objects/integer.hpp"
 #include "value_objects/list_symbols.hpp"
 
 // The value of a list program at a list it is applied to, as an interned value: a list (`cons`/`nil` chain) or an
@@ -18,8 +17,8 @@
 // for map and filter and `point(head, accumulator)` for fold, which binds `#0` and `#1` in that order. A fold step the
 // element domain cannot evaluate, such as one building a list (`append(#1, cons(#0, nil))`), is evaluated here instead,
 // with the head and the accumulator substituted for `#0` and `#1` (a nested binder is not entered: its indices are its
-// own). `append` joins the values of two lists, and `reverse` reverses one. Also decides `lt(a, b)` between two values
-// that are literals, for regions over lists. No value for anything else, or where the element domain has none.
+// own). `append` joins the values of two lists, and `reverse` reverses one. No value for anything else, or where the
+// element domain has none.
 template<typename IFindElements,
          typename IMakeList,
          typename IMakeFunctor,
@@ -40,10 +39,8 @@ struct list_evaluator {
                    IFindBody& find_body,
                    ICountBinders& count_binders,
                    list_symbols symbols,
-                   uint32_t point_symbol,
-                   uint32_t less_symbol);
+                   uint32_t point_symbol);
     std::optional<const expr*> evaluate_at(const expr* e, const expr* input);
-    std::optional<bool> evaluate_condition_at(const expr* condition, const expr* input);
 private:
     std::optional<const expr*> evaluate_map(const expr* body, const std::vector<const expr*>& elements);
     std::optional<const expr*> evaluate_filter(const expr* condition, const std::vector<const expr*>& elements);
@@ -62,7 +59,6 @@ private:
     ICountBinders& count_binders_;
     list_symbols symbols_;
     uint32_t point_symbol_;
-    uint32_t less_symbol_;
 };
 
 #define LIST_EVALUATOR_TEMPLATE                                                                               \
@@ -84,8 +80,7 @@ LIST_EVALUATOR_TEMPLATE LIST_EVALUATOR::list_evaluator(
     IFindBody& find_body,
     ICountBinders& count_binders,
     list_symbols symbols,
-    uint32_t point_symbol,
-    uint32_t less_symbol)
+    uint32_t point_symbol)
     : find_elements_(find_elements)
     , make_list_(make_list)
     , make_functor_(make_functor)
@@ -96,8 +91,7 @@ LIST_EVALUATOR_TEMPLATE LIST_EVALUATOR::list_evaluator(
     , find_body_(find_body)
     , count_binders_(count_binders)
     , symbols_(symbols)
-    , point_symbol_(point_symbol)
-    , less_symbol_(less_symbol) {}
+    , point_symbol_(point_symbol) {}
 
 LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_at(const expr* e, const expr* input) {
     const expr::functor* f = std::get_if<expr::functor>(&e->content);
@@ -168,23 +162,6 @@ LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_at(c
     if (!base.has_value())
         return std::nullopt;
     return evaluate_fold(body, base.value(), elements.value(), input);
-}
-
-LIST_EVALUATOR_TEMPLATE std::optional<bool> LIST_EVALUATOR::evaluate_condition_at(const expr* condition, const expr* input) {
-    const expr::functor* f = std::get_if<expr::functor>(&condition->content);
-    if (f == nullptr || f->id != less_symbol_ || f->args.size() != 2)
-        return std::nullopt;
-    const std::optional<const expr*> left = evaluate_at(f->args[0], input);
-    if (!left.has_value())
-        return std::nullopt;
-    const std::optional<const expr*> right = evaluate_at(f->args[1], input);
-    if (!right.has_value())
-        return std::nullopt;
-    const std::optional<integer> left_value = find_literal_value_.find_value(left.value());
-    const std::optional<integer> right_value = find_literal_value_.find_value(right.value());
-    if (!left_value.has_value() || !right_value.has_value())
-        return std::nullopt;
-    return left_value.value() < right_value.value();
 }
 
 LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_map(

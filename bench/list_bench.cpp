@@ -139,7 +139,7 @@ const expr* parse_list(list_fit_manifest& m, const std::string& text) {
         elements.push_back(item[0] == '?' ? m.kernel_.exprs_.make_var(static_cast<uint32_t>(std::stoi(item.substr(1))))
                                           : m.kernel_.literal_maker_.make_literal(std::stoi(item)));
     }
-    return m.rule_set_.values_.make_list(elements);
+    return m.rule_set_.list_maker_.make_list(elements);
 }
 
 // The problem's samples as data points, plus its samples holding holes.

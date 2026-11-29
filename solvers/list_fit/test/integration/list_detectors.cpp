@@ -103,8 +103,8 @@ TEST_F(ListDetectorsIntegrationTest, TheFilterDetectorCombinesThresholdsWhenNoOn
                                          out);
     ASSERT_FALSE(out.empty());
     const auto literal = [&](int value) { return manifest.kernel_.literal_maker_.make_literal(value); };
-    const expr* input = rules.values_.make_list({literal(-12), literal(0), literal(9), literal(0), literal(-1)});
-    const expr* nonzero = rules.values_.make_list({literal(-12), literal(9), literal(-1)});
+    const expr* input = rules.list_maker_.make_list({literal(-12), literal(0), literal(9), literal(0), literal(-1)});
+    const expr* nonzero = rules.list_maker_.make_list({literal(-12), literal(9), literal(-1)});
     for (const expr* proposal : out)
         EXPECT_EQ(rules.evaluator_.evaluate_at(proposal, input), std::optional<const expr*>(nonzero)) << print(proposal);
 }
@@ -508,8 +508,8 @@ TEST_F(ListDetectorsIntegrationTest, TheFilterDetectorReadsAConditionOfThreePred
     const expr* smallest = out.front();
     for (const expr* proposal : out)
         smallest = manifest.kernel_.cost_measurer_.measure_cost(proposal) < manifest.kernel_.cost_measurer_.measure_cost(smallest) ? proposal : smallest;
-    EXPECT_EQ(rules.evaluator_.evaluate_at(smallest, rules.values_.make_list(input)),
-              std::optional<const expr*>(rules.values_.make_list(expected)))
+    EXPECT_EQ(rules.evaluator_.evaluate_at(smallest, rules.list_maker_.make_list(input)),
+              std::optional<const expr*>(rules.list_maker_.make_list(expected)))
         << print(smallest);
 }
 

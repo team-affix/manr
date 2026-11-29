@@ -65,10 +65,3 @@ std::optional<list_sum_fold> list_sum_fold_solver::solve(const std::vector<std::
         fold.terms.emplace(value, solution[column]);
     return fold;
 }
-
-integer list_sum_fold_solver::sum(const list_sum_fold& fold, const std::vector<integer>& list) const {
-    integer total = fold.base;
-    for (const integer& value : list)
-        total += fold.terms.at(value);
-    return total;
-}
