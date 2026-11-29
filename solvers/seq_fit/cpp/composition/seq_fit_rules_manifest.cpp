@@ -31,7 +31,10 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
     , first_free_steps_(kernel, {"#1"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
     , second_free_steps_(kernel, {"#1", "#2"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
     , third_free_steps_(kernel, {"#1", "#2", "#3"}, fit_limits, pw_symbols_, point_symbol_, less_symbol_)
-    , prime_table_(k_num_default_max_value)
+    , prime_store_(k_num_default_max_value)
+    , sieve_extender_(prime_store_)
+    , nth_prime_finder_(prime_store_, prime_store_, prime_store_, sieve_extender_, prime_store_)
+    , primality_finder_(prime_store_, prime_store_, sieve_extender_, prime_store_)
     , binder_counter_(kernel.literal_table_, abs_symbols_)
     , body_finder_(binder_counter_)
     , function_maker_(kernel.literal_maker_, kernel.exprs_, abs_symbols_)
@@ -39,7 +42,7 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
                  kernel.exprs_, seq_symbols_, kernel.poly_symbols_, point_symbol_, k_seq_default_max_index)
     , conditions_(evaluator_, kernel.literal_table_, less_symbol_, fit_.equal_symbol_, fit_.modulo_symbol_)
     , body_evaluator_(evaluator_, conditions_, pw_symbols_)
-    , numbers_(body_evaluator_, conditions_, kernel.literal_table_, kernel.literal_maker_, prime_table_, prime_table_,
+    , numbers_(body_evaluator_, kernel.literal_table_, kernel.literal_maker_, nth_prime_finder_, primality_finder_,
                num_symbols_)
     , applying_(binder_counter_, numbers_)
     , pw_evaluator_(applying_, conditions_, pw_symbols_)
@@ -52,7 +55,7 @@ seq_fit_rules_manifest::seq_fit_rules_manifest(
     , third_order_(kernel.literal_table_, third_steps_.converter_, third_steps_.interpolations_,
                    third_free_steps_.converter_, third_free_steps_.interpolations_, kernel.literal_maker_,
                    kernel.exprs_, third_steps_.evaluator_, seq_symbols_, fit_.variables_[0], point_symbol_, 3)
-    , primes_(kernel.literal_table_, prime_table_, prime_table_, kernel.exprs_, num_symbols_, seq_symbols_.index)
+    , primes_(kernel.literal_table_, nth_prime_finder_, primality_finder_, kernel.exprs_, num_symbols_, seq_symbols_.index)
     , hypotheses_(fit_.hypotheses_, first_order_, second_order_, third_order_, primes_)
     , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
                  kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,

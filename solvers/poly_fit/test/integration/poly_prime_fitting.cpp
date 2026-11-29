@@ -4,7 +4,9 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include "composition/poly_fit_manifest.hpp"
-#include "infrastructure/num_prime_table.hpp"
+#include "infrastructure/num_primality_finder.hpp"
+#include "infrastructure/num_prime_store.hpp"
+#include "infrastructure/num_sieve_extender.hpp"
 #include "value_objects/poly_default_limits.hpp"
 #include "value_objects/poly_fit_default_limits.hpp"
 
@@ -14,10 +16,13 @@ namespace {
 
 // n -> 1 if n is prime, else 0, for n = 0..40
 std::vector<poly_sample> primality_samples() {
-    num_prime_table table{k_num_default_max_value};
+    num_prime_store store{k_num_default_max_value};
+    num_sieve_extender<num_prime_store> extender{store};
+    num_primality_finder<num_prime_store, num_prime_store, num_sieve_extender<num_prime_store>, num_prime_store>
+        primality_finder{store, store, extender, store};
     std::vector<poly_sample> samples;
     for (int n = 0; n <= 40; ++n)
-        samples.push_back(poly_sample{.inputs = {n}, .output = table.find_primality(n).value() ? 1 : 0});
+        samples.push_back(poly_sample{.inputs = {n}, .output = primality_finder.find_primality(n).value() ? 1 : 0});
     return samples;
 }
 

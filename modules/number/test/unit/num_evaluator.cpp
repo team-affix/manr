@@ -15,9 +15,6 @@ namespace {
 struct MockEvaluateInnerAt {
     MOCK_METHOD(std::optional<const expr*>, evaluate_at, (const expr*, const expr*));
 };
-struct MockHoldsInnerAt {
-    MOCK_METHOD(std::optional<bool>, evaluate_condition_at, (const expr*, const expr*));
-};
 struct MockFindLiteralValue {
     MOCK_METHOD(std::optional<integer>, find_value, (const expr*));
 };
@@ -52,14 +49,12 @@ struct NumEvaluatorTest : ::testing::Test {
 
     expr_pool pool{};
     ::testing::NiceMock<MockEvaluateInnerAt> evaluate_inner_at;
-    ::testing::NiceMock<MockHoldsInnerAt> holds_inner_at;
     ::testing::NiceMock<MockFindLiteralValue> find_literal_value;
     ::testing::NiceMock<MockMakeLiteral> make_literal;
     ::testing::NiceMock<MockFindNthPrime> find_nth_prime;
     ::testing::NiceMock<MockFindPrimality> find_primality;
-    num_evaluator<MockEvaluateInnerAt, MockHoldsInnerAt, MockFindLiteralValue, MockMakeLiteral, MockFindNthPrime,
-                  MockFindPrimality>
-        evaluator{evaluate_inner_at, holds_inner_at, find_literal_value, make_literal, find_nth_prime, find_primality,
+    num_evaluator<MockEvaluateInnerAt, MockFindLiteralValue, MockMakeLiteral, MockFindNthPrime, MockFindPrimality>
+        evaluator{evaluate_inner_at, find_literal_value, make_literal, find_nth_prime, find_primality,
                   num_symbols{.prime = k_prime, .is_prime = k_is_prime}};
     const expr* variable = pool.make_functor(1, {});
     const expr* input = pool.make_functor(2, {});
@@ -86,20 +81,18 @@ TEST_F(NumEvaluatorTest, PrimitivesNest) {
     EXPECT_EQ(evaluator.evaluate_at(nested, input), std::optional<const expr*>(literal(1)));
 }
 
-TEST_F(NumEvaluatorTest, PrimalityHoldsAsACondition) {
-    EXPECT_CALL(find_primality, find_primality(integer(4))).WillOnce(Return(false));
-    EXPECT_EQ(evaluator.evaluate_condition_at(pool.make_functor(k_is_prime, {variable}), input), std::optional<bool>(false));
-}
-
 TEST_F(NumEvaluatorTest, EverythingElseGoesToTheInnerDomain) {
     const expr* other = pool.make_functor(9, {variable});
     EXPECT_CALL(evaluate_inner_at, evaluate_at(other, input)).WillOnce(Return(literal(7)));
-    EXPECT_CALL(holds_inner_at, evaluate_condition_at(other, input)).WillOnce(Return(true));
     EXPECT_EQ(evaluator.evaluate_at(other, input), std::optional<const expr*>(literal(7)));
-    EXPECT_EQ(evaluator.evaluate_condition_at(other, input), std::optional<bool>(true));
 }
 
-TEST_F(NumEvaluatorTest, NoPrimePastTheTableHasNoValue) {
+TEST_F(NumEvaluatorTest, NoPrimePastTheSieveHasNoValue) {
     EXPECT_CALL(find_nth_prime, find_nth_prime(integer(4))).WillOnce(Return(std::nullopt));
     EXPECT_FALSE(evaluator.evaluate_at(pool.make_functor(k_prime, {variable}), input).has_value());
+}
+
+TEST_F(NumEvaluatorTest, NoPrimalityPastTheSieveHasNoValue) {
+    EXPECT_CALL(find_primality, find_primality(integer(4))).WillOnce(Return(std::nullopt));
+    EXPECT_FALSE(evaluator.evaluate_at(pool.make_functor(k_is_prime, {variable}), input).has_value());
 }

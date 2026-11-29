@@ -42,14 +42,20 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , binder_counter_(kernel.literal_table_, abs_symbols_)
     , body_finder_(binder_counter_)
     , function_maker_(kernel.literal_maker_, kernel.exprs_, abs_symbols_)
-    , prime_table_(k_num_default_max_value)
-    , numbers_(element_fit_.pw_evaluator_, element_fit_.conditions_, kernel.literal_table_, kernel.literal_maker_,
-               prime_table_, prime_table_, num_symbols_)
-    , conditions_(numbers_, logic_symbols_)
+    , prime_store_(k_num_default_max_value)
+    , sieve_extender_(prime_store_)
+    , nth_prime_finder_(prime_store_, prime_store_, prime_store_, sieve_extender_, prime_store_)
+    , primality_finder_(prime_store_, prime_store_, sieve_extender_, prime_store_)
+    , numbers_(element_fit_.pw_evaluator_, kernel.literal_table_, kernel.literal_maker_, nth_prime_finder_,
+               primality_finder_, num_symbols_)
+    , number_conditions_(element_fit_.conditions_, numbers_, kernel.literal_table_, primality_finder_, num_symbols_)
+    , conditions_(number_conditions_, logic_symbols_)
     , element_values_(numbers_, conditions_, pw_symbols_)
-    , step_numbers_(step_fit_.pw_evaluator_, step_fit_.conditions_, kernel.literal_table_, kernel.literal_maker_,
-                    prime_table_, prime_table_, num_symbols_)
-    , step_conditions_(step_numbers_, logic_symbols_)
+    , step_numbers_(step_fit_.pw_evaluator_, kernel.literal_table_, kernel.literal_maker_, nth_prime_finder_,
+                    primality_finder_, num_symbols_)
+    , step_number_conditions_(step_fit_.conditions_, step_numbers_, kernel.literal_table_, primality_finder_,
+                              num_symbols_)
+    , step_conditions_(step_number_conditions_, logic_symbols_)
     , step_values_(step_numbers_, step_conditions_, pw_symbols_)
     , evaluator_(values_, values_, kernel.exprs_, kernel.literal_table_, element_values_, conditions_, step_values_,
                  body_finder_, binder_counter_, list_symbols_, point_symbol_, less_symbol_)
@@ -58,7 +64,7 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , pw_evaluator_(reducer_, plain_evaluator_)
     , converter_(values_, kernel.literal_maker_)
     , constants_(kernel.cost_measurer_)
-    , primes_(kernel.literal_table_, prime_table_, prime_table_, kernel.exprs_, num_symbols_, list_symbols_.element)
+    , primes_(kernel.literal_table_, nth_prime_finder_, primality_finder_, kernel.exprs_, num_symbols_, list_symbols_.element)
     , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, list_symbols_.element, less_symbol_,
              element_fit_.equal_symbol_, element_fit_.modulo_symbol_, num_symbols_.is_prime)
     , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)

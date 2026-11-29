@@ -19,7 +19,10 @@
 #include "infrastructure/expr_cost_measurer.hpp"
 #include "infrastructure/hole_scope_detector.hpp"
 #include "infrastructure/num_evaluator.hpp"
-#include "infrastructure/num_prime_table.hpp"
+#include "infrastructure/num_nth_prime_finder.hpp"
+#include "infrastructure/num_primality_finder.hpp"
+#include "infrastructure/num_prime_store.hpp"
+#include "infrastructure/num_sieve_extender.hpp"
 #include "infrastructure/poly_condition_evaluator.hpp"
 #include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_evaluator.hpp"
@@ -75,10 +78,23 @@ struct seq_fit_rules_manifest {
     struct body_evaluator_t : pw_evaluator<evaluator_t, conditions_t> {
         using pw_evaluator<evaluator_t, conditions_t>::pw_evaluator;
     };
-    struct numbers_t : num_evaluator<body_evaluator_t, conditions_t, arith_literal_table, kernel_t::literal_maker_t,
-                                     num_prime_table, num_prime_table> {
-        using num_evaluator<body_evaluator_t, conditions_t, arith_literal_table, kernel_t::literal_maker_t,
-                            num_prime_table, num_prime_table>::num_evaluator;
+    struct sieve_extender_t : num_sieve_extender<num_prime_store> {
+        using num_sieve_extender<num_prime_store>::num_sieve_extender;
+    };
+    using nth_prime_finder_base_t = num_nth_prime_finder<num_prime_store, num_prime_store, num_prime_store,
+                                                         sieve_extender_t, num_prime_store>;
+    struct nth_prime_finder_t : nth_prime_finder_base_t {
+        using nth_prime_finder_base_t::nth_prime_finder_base_t;
+    };
+    using primality_finder_base_t = num_primality_finder<num_prime_store, num_prime_store, sieve_extender_t,
+                                                         num_prime_store>;
+    struct primality_finder_t : primality_finder_base_t {
+        using primality_finder_base_t::primality_finder_base_t;
+    };
+    using numbers_base_t = num_evaluator<body_evaluator_t, arith_literal_table, kernel_t::literal_maker_t,
+                                         nth_prime_finder_t, primality_finder_t>;
+    struct numbers_t : numbers_base_t {
+        using numbers_base_t::numbers_base_t;
     };
     struct applying_t : abs_applying_evaluator<binder_counter_t, numbers_t> {
         using abs_applying_evaluator<binder_counter_t, numbers_t>::abs_applying_evaluator;
@@ -95,9 +111,9 @@ struct seq_fit_rules_manifest {
     struct recurrences_t : recurrences_base_t {
         using recurrences_base_t::recurrences_base_t;
     };
-    struct primes_t : num_prime_hypotheses<arith_literal_table, num_prime_table, num_prime_table, expr_pool> {
-        using num_prime_hypotheses<arith_literal_table, num_prime_table, num_prime_table,
-                                   expr_pool>::num_prime_hypotheses;
+    using primes_base_t = num_prime_hypotheses<arith_literal_table, nth_prime_finder_t, primality_finder_t, expr_pool>;
+    struct primes_t : primes_base_t {
+        using primes_base_t::primes_base_t;
     };
     using hypotheses_base_t = pw_combined_proposer<
         fit_t::hypotheses_t,
@@ -195,7 +211,10 @@ struct seq_fit_rules_manifest {
     fit_t first_free_steps_;
     fit_t second_free_steps_;
     fit_t third_free_steps_;
-    num_prime_table prime_table_;
+    num_prime_store prime_store_;
+    sieve_extender_t sieve_extender_;
+    nth_prime_finder_t nth_prime_finder_;
+    primality_finder_t primality_finder_;
     binder_counter_t binder_counter_;
     body_finder_t body_finder_;
     function_maker_t function_maker_;

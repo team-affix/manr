@@ -26,7 +26,9 @@
 #include "bench_gate.hpp"
 #include "composition/list_fit_manifest.hpp"
 #include "composition/list_fit_mcts_manifest.hpp"
-#include "infrastructure/num_prime_table.hpp"
+#include "infrastructure/num_primality_finder.hpp"
+#include "infrastructure/num_prime_store.hpp"
+#include "infrastructure/num_sieve_extender.hpp"
 #include "value_objects/list_sample.hpp"
 #include "value_objects/poly_default_limits.hpp"
 #include "value_objects/poly_fit_default_limits.hpp"
@@ -354,10 +356,13 @@ list_t invoice_total(const list_t& list) {
 
 // The primes of a list, in order.
 list_t keep_primes(const list_t& list) {
-    num_prime_table table{k_num_default_max_value};
+    num_prime_store store{k_num_default_max_value};
+    num_sieve_extender<num_prime_store> extender{store};
+    num_primality_finder<num_prime_store, num_prime_store, num_sieve_extender<num_prime_store>, num_prime_store>
+        primality_finder{store, store, extender, store};
     list_t kept;
     for (const integer& value : list)
-        if (table.find_primality(value).value())
+        if (primality_finder.find_primality(value).value())
             kept.push_back(value);
     return kept;
 }

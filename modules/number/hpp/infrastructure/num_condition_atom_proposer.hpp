@@ -1,5 +1,5 @@
-#ifndef NUM_CONDITION_ATOMS_HPP
-#define NUM_CONDITION_ATOMS_HPP
+#ifndef NUM_CONDITION_ATOM_PROPOSER_HPP
+#define NUM_CONDITION_ATOM_PROPOSER_HPP
 
 #include <cstddef>
 #include <cstdint>
@@ -20,17 +20,17 @@ constexpr int k_num_default_max_modulus = 6;
 // `is_prime(#0)`. The data points are `point(v)`; nothing for data with points of any other shape (several inputs),
 // whose conditions these atoms over one input do not describe.
 template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
-struct num_condition_atoms {
-    num_condition_atoms(IFindLiteralValue& find_literal_value,
-                         IMakeLiteral& make_literal,
-                         IMakeFunctor& make_functor,
-                         uint32_t element_symbol,
-                         uint32_t less_symbol,
-                         uint32_t equal_symbol,
-                         uint32_t modulo_symbol,
-                         uint32_t primality_symbol,
-                         size_t max_thresholds = k_num_default_max_threshold_atoms,
-                         int max_modulus = k_num_default_max_modulus);
+struct num_condition_atom_proposer {
+    num_condition_atom_proposer(IFindLiteralValue& find_literal_value,
+                                IMakeLiteral& make_literal,
+                                IMakeFunctor& make_functor,
+                                uint32_t element_symbol,
+                                uint32_t less_symbol,
+                                uint32_t equal_symbol,
+                                uint32_t modulo_symbol,
+                                uint32_t primality_symbol,
+                                size_t max_thresholds = k_num_default_max_threshold_atoms,
+                                int max_modulus = k_num_default_max_modulus);
     void propose_atoms(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     IFindLiteralValue& find_literal_value_;
@@ -45,19 +45,21 @@ private:
     int max_modulus_;
 };
 
-#define NUM_CONDITION_ATOMS_TEMPLATE template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
-#define NUM_CONDITION_ATOMS          num_condition_atoms<IFindLiteralValue, IMakeLiteral, IMakeFunctor>
+#define NUM_CONDITION_ATOM_PROPOSER_TEMPLATE \
+    template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
+#define NUM_CONDITION_ATOM_PROPOSER num_condition_atom_proposer<IFindLiteralValue, IMakeLiteral, IMakeFunctor>
 
-NUM_CONDITION_ATOMS_TEMPLATE NUM_CONDITION_ATOMS::num_condition_atoms(IFindLiteralValue& find_literal_value,
-                                                                         IMakeLiteral& make_literal,
-                                                                         IMakeFunctor& make_functor,
-                                                                         uint32_t element_symbol,
-                                                                         uint32_t less_symbol,
-                                                                         uint32_t equal_symbol,
-                                                                         uint32_t modulo_symbol,
-                                                                         uint32_t primality_symbol,
-                                                                         size_t max_thresholds,
-                                                                         int max_modulus)
+NUM_CONDITION_ATOM_PROPOSER_TEMPLATE NUM_CONDITION_ATOM_PROPOSER::num_condition_atom_proposer(
+    IFindLiteralValue& find_literal_value,
+    IMakeLiteral& make_literal,
+    IMakeFunctor& make_functor,
+    uint32_t element_symbol,
+    uint32_t less_symbol,
+    uint32_t equal_symbol,
+    uint32_t modulo_symbol,
+    uint32_t primality_symbol,
+    size_t max_thresholds,
+    int max_modulus)
     : find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
@@ -69,8 +71,8 @@ NUM_CONDITION_ATOMS_TEMPLATE NUM_CONDITION_ATOMS::num_condition_atoms(IFindLiter
     , max_thresholds_(max_thresholds)
     , max_modulus_(max_modulus) {}
 
-NUM_CONDITION_ATOMS_TEMPLATE void NUM_CONDITION_ATOMS::propose_atoms(const std::vector<pw_data_point>& points,
-                                                                       std::vector<const expr*>& out) {
+NUM_CONDITION_ATOM_PROPOSER_TEMPLATE void NUM_CONDITION_ATOM_PROPOSER::propose_atoms(
+    const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
     std::set<integer> values;
     for (const pw_data_point& point : points) {
         const expr::functor* key = std::get_if<expr::functor>(&point.input->content);
@@ -97,7 +99,7 @@ NUM_CONDITION_ATOMS_TEMPLATE void NUM_CONDITION_ATOMS::propose_atoms(const std::
     }
 }
 
-#undef NUM_CONDITION_ATOMS
-#undef NUM_CONDITION_ATOMS_TEMPLATE
+#undef NUM_CONDITION_ATOM_PROPOSER
+#undef NUM_CONDITION_ATOM_PROPOSER_TEMPLATE
 
 #endif

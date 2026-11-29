@@ -26,9 +26,13 @@
 #include "infrastructure/abs_substituter.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/logic_condition_evaluator.hpp"
-#include "infrastructure/num_condition_atoms.hpp"
+#include "infrastructure/num_condition_atom_proposer.hpp"
+#include "infrastructure/num_condition_evaluator.hpp"
 #include "infrastructure/num_evaluator.hpp"
-#include "infrastructure/num_prime_table.hpp"
+#include "infrastructure/num_nth_prime_finder.hpp"
+#include "infrastructure/num_primality_finder.hpp"
+#include "infrastructure/num_prime_store.hpp"
+#include "infrastructure/num_sieve_extender.hpp"
 #include "infrastructure/combined_detector.hpp"
 #include "infrastructure/pw_assembler.hpp"
 #include "infrastructure/pw_evaluator.hpp"
@@ -82,13 +86,31 @@ struct poly_fit_rules_manifest {
     struct function_maker_t : abs_function_maker<kernel_t::literal_maker_t, expr_pool> {
         using abs_function_maker<kernel_t::literal_maker_t, expr_pool>::abs_function_maker;
     };
-    using numbers_base_t = num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, arith_literal_table,
-                                         kernel_t::literal_maker_t, num_prime_table, num_prime_table>;
+    struct sieve_extender_t : num_sieve_extender<num_prime_store> {
+        using num_sieve_extender<num_prime_store>::num_sieve_extender;
+    };
+    using nth_prime_finder_base_t = num_nth_prime_finder<num_prime_store, num_prime_store, num_prime_store,
+                                                         sieve_extender_t, num_prime_store>;
+    struct nth_prime_finder_t : nth_prime_finder_base_t {
+        using nth_prime_finder_base_t::nth_prime_finder_base_t;
+    };
+    using primality_finder_base_t = num_primality_finder<num_prime_store, num_prime_store, sieve_extender_t,
+                                                         num_prime_store>;
+    struct primality_finder_t : primality_finder_base_t {
+        using primality_finder_base_t::primality_finder_base_t;
+    };
+    using numbers_base_t = num_evaluator<fit_t::pw_evaluator_t, arith_literal_table, kernel_t::literal_maker_t,
+                                         nth_prime_finder_t, primality_finder_t>;
     struct numbers_t : numbers_base_t {
         using numbers_base_t::numbers_base_t;
     };
-    struct conditions_t : logic_condition_evaluator<numbers_t> {
-        using logic_condition_evaluator<numbers_t>::logic_condition_evaluator;
+    using number_conditions_base_t = num_condition_evaluator<fit_t::conditions_t, numbers_t, arith_literal_table,
+                                                             primality_finder_t>;
+    struct number_conditions_t : number_conditions_base_t {
+        using number_conditions_base_t::number_conditions_base_t;
+    };
+    struct conditions_t : logic_condition_evaluator<number_conditions_t> {
+        using logic_condition_evaluator<number_conditions_t>::logic_condition_evaluator;
     };
     struct body_t : pw_evaluator<numbers_t, conditions_t> {
         using pw_evaluator<numbers_t, conditions_t>::pw_evaluator;
@@ -110,12 +132,13 @@ struct poly_fit_rules_manifest {
     struct iterations_t : iterations_base_t {
         using iterations_base_t::iterations_base_t;
     };
-    using primes_base_t = num_prime_hypotheses<arith_literal_table, num_prime_table, num_prime_table, expr_pool>;
+    using primes_base_t = num_prime_hypotheses<arith_literal_table, nth_prime_finder_t, primality_finder_t, expr_pool>;
     struct primes_t : primes_base_t {
         using primes_base_t::primes_base_t;
     };
-    struct atoms_t : num_condition_atoms<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
-        using num_condition_atoms<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::num_condition_atoms;
+    using atoms_base_t = num_condition_atom_proposer<arith_literal_table, kernel_t::literal_maker_t, expr_pool>;
+    struct atoms_t : atoms_base_t {
+        using atoms_base_t::atoms_base_t;
     };
     using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
     using combinations_base_t =
@@ -189,8 +212,12 @@ struct poly_fit_rules_manifest {
     substituter_t substituter_;
     reducer_t reducer_;
     function_maker_t function_maker_;
-    num_prime_table prime_table_;
+    num_prime_store prime_store_;
+    sieve_extender_t sieve_extender_;
+    nth_prime_finder_t nth_prime_finder_;
+    primality_finder_t primality_finder_;
     numbers_t numbers_;
+    number_conditions_t number_conditions_;
     conditions_t conditions_;
     body_t body_;
     applying_t applying_;

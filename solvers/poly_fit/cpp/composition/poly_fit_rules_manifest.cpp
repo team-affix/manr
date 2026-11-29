@@ -36,10 +36,14 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , substituter_(index_table_, shifter_, bound_counter_, kernel.exprs_)
     , reducer_(substituter_, shifter_, binder_counter_, kernel.literal_maker_, kernel.exprs_, abs_symbols_)
     , function_maker_(kernel.literal_maker_, kernel.exprs_, abs_symbols_)
-    , prime_table_(k_num_default_max_value)
-    , numbers_(fit_.pw_evaluator_, fit_.conditions_, kernel.literal_table_, kernel.literal_maker_, prime_table_,
-               prime_table_, num_symbols_)
-    , conditions_(numbers_, logic_symbols_)
+    , prime_store_(k_num_default_max_value)
+    , sieve_extender_(prime_store_)
+    , nth_prime_finder_(prime_store_, prime_store_, prime_store_, sieve_extender_, prime_store_)
+    , primality_finder_(prime_store_, prime_store_, sieve_extender_, prime_store_)
+    , numbers_(fit_.pw_evaluator_, kernel.literal_table_, kernel.literal_maker_, nth_prime_finder_, primality_finder_,
+               num_symbols_)
+    , number_conditions_(fit_.conditions_, numbers_, kernel.literal_table_, primality_finder_, num_symbols_)
+    , conditions_(number_conditions_, logic_symbols_)
     , body_(numbers_, conditions_, pw_symbols_)
     , applying_(binder_counter_, body_)
     , evaluator_(reducer_, applying_)
@@ -47,7 +51,7 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , iterations_(fit_.sample_finder_, fit_.interpolator_, fit_.polynomial_evaluator_, kernel.renderer_,
                   kernel.integer_root_finder_, index_maker_,
                   kernel.exprs_, abs_symbols_)
-    , primes_(kernel.literal_table_, prime_table_, prime_table_, kernel.exprs_, num_symbols_,
+    , primes_(kernel.literal_table_, nth_prime_finder_, primality_finder_, kernel.exprs_, num_symbols_,
               kernel.symbols_.intern_symbol("#0"))
     , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.symbols_.intern_symbol("#0"),
              less_symbol_, fit_.equal_symbol_, fit_.modulo_symbol_, num_symbols_.is_prime)

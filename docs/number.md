@@ -11,10 +11,16 @@ its own: it is wired into polynomial, sequence and list fitting.
 | `prime(n)` | the n-th prime, from 0 (`prime(0) = 2`); no value for a negative n |
 | `is_prime(n)` | 1 if n is prime, else 0; as a condition, it holds where n is prime |
 
-`num_prime_table` answers both from a sieve grown on demand, up to 10^7 (`k_num_default_max_value`); past that
-there is no value. `num_evaluator` evaluates the primitives over another domain's evaluator: a primitive's argument
-is evaluated through it (so they nest, and `is_prime(#0 + 1)` works), and everything else goes to the inner domain.
-The inner domain's own expressions cannot hold a primitive: `prime(#0) + 1` has no value yet.
+`num_nth_prime_finder` and `num_primality_finder` answer both from a sieve grown on demand (doubling, through
+`num_sieve_extender`, into the passive `num_prime_store`), up to 10^7 (`k_num_default_max_value`); past that there
+is no value. `num_evaluator` evaluates the primitives over another domain's evaluator: a primitive's argument is
+evaluated through it (so they nest, and `is_prime(#0 + 1)` works), and everything else goes to the inner domain.
+`num_condition_evaluator` is its mirror for conditions: `is_prime(a)` holds where `a`, valued by `num_evaluator`, is
+prime, and every other condition goes to the inner domain's condition evaluator. The inner domain's own expressions
+cannot hold a primitive: `prime(#0) + 1` has no value yet.
+
+`num_condition_atom_proposer` proposes the atomic predicates over one integer input that condition detectors combine:
+thresholds, residues and primality.
 
 ## Detector
 

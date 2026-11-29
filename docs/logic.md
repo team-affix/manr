@@ -75,7 +75,7 @@ before a solver runs.
   `logic_fit_hypotheses_manifest` packages these
   detectors for other domains.
 - **`logic_condition_hypotheses`**: condition data (a value kept or removed) as a Boolean function of atomic
-  predicates from another domain (`num_condition_atoms`: thresholds, residues, primality; any domain's predicates
+  predicates from another domain (`num_condition_atom_proposer`: thresholds, residues, primality; any domain's predicates
   can be atoms). One atom, or a connective of two; beyond that, atoms are chosen until every kept value is told apart
   from every removed one (greedily from several starts, and every triple when the greedy choice needs more than three,
   since each atom of an xor separates only half), and the labels over the chosen atoms are fitted as a truth table by

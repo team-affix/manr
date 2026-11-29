@@ -28,7 +28,10 @@
 #include "composition/poly_kernel_manifest.hpp"
 #include "composition/seq_fit_manifest.hpp"
 #include "composition/seq_fit_mcts_manifest.hpp"
-#include "infrastructure/num_prime_table.hpp"
+#include "infrastructure/num_nth_prime_finder.hpp"
+#include "infrastructure/num_primality_finder.hpp"
+#include "infrastructure/num_prime_store.hpp"
+#include "infrastructure/num_sieve_extender.hpp"
 #include "infrastructure/poly_monomial_evaluator.hpp"
 #include "infrastructure/poly_polynomial_evaluator.hpp"
 #include "value_objects/poly_default_limits.hpp"
@@ -72,8 +75,14 @@ std::vector<poly_sample> sample(const seq_problem& p) {
                                     kernel.symbols_.intern_symbol("p2"), kernel.symbols_.intern_symbol("p3")};
     const poly_monomial_evaluator monomial_evaluator{ids};
     const poly_polynomial_evaluator<const poly_monomial_evaluator> evaluator{monomial_evaluator};
-    // a number-theory primitive as the step names the sequence itself, read off the prime table
-    num_prime_table table{k_num_default_max_value};
+    // a number-theory primitive as the step names the sequence itself, read off the sieve
+    num_prime_store store{k_num_default_max_value};
+    num_sieve_extender<num_prime_store> extender{store};
+    num_nth_prime_finder<num_prime_store, num_prime_store, num_prime_store, num_sieve_extender<num_prime_store>,
+                         num_prime_store>
+        nth_prime_finder{store, store, store, extender, store};
+    num_primality_finder<num_prime_store, num_prime_store, num_sieve_extender<num_prime_store>, num_prime_store>
+        primality_finder{store, store, extender, store};
     const bool primes = p.step == "prime(i)";
     const bool primality = p.step == "is_prime(i)";
     const poly_polynomial step = primes || primality
@@ -82,8 +91,8 @@ std::vector<poly_sample> sample(const seq_problem& p) {
     std::vector<integer> terms;
     for (int index = 0; index <= p.high; ++index) {
         if (primes || primality) {
-            terms.push_back(primes ? table.find_nth_prime(index).value()
-                                   : integer(table.find_primality(index).value() ? 1 : 0));
+            terms.push_back(primes ? nth_prime_finder.find_nth_prime(index).value()
+                                   : integer(primality_finder.find_primality(index).value() ? 1 : 0));
             continue;
         }
         if (static_cast<size_t>(index) < p.bases.size()) {
