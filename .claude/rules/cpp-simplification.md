@@ -68,6 +68,17 @@ for (auto& x : xs) {
 
 Single-letter names (`n`, `i`, `k`, `t`) are only acceptable in genuine mathematical algorithms where the letter is the established notation. Everywhere else, use a 1–2 word descriptive name.
 
+One project-wide exception: `e`, the expression a rule, evaluator or other component is handed (`detect(e, out)`).
+Nothing else gets a single letter. In particular an expression's `expr::functor` content is `functor`, not `f`.
+
+```cpp
+// BAD
+const expr::functor* f = std::get_if<expr::functor>(&e->content);
+
+// GOOD
+const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+```
+
 ```cpp
 // BAD
 const size_t n = end - begin;

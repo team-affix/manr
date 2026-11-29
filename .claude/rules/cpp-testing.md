@@ -13,6 +13,9 @@ variant (e.g. `make core_debug_fast`).
 - `<package>/test/integration/` — several real components wired together
 - `<package>/test/main.cpp` — GTest entry point for that package's binary
 
+Both directories are flat: one file per component, no subdirectories. Test helpers are few and flat: a fixture
+member or a small named struct, and no helper calls another helper.
+
 ## Unit tests
 
 Verify ONE class/function (the SUT). The SUT is the only real production type;
@@ -27,6 +30,11 @@ every collaborator is a GMock mock passed as a template parameter.
 5. Call the concrete SUT directly (`detector.detect()`), not via an alias.
 
 Stack value types (`expr`, `rule`, lineages) are inputs, not collaborators.
+
+Build input expressions as stack `expr` values by default. Reach for a real `expr_pool` only when the behavior under
+test depends on interning (pointer identity of equal expressions). Using a pool to build inputs is allowed. Handing
+the pool to the SUT as a collaborator (its `IMakeFunctor`) is not: that is two real components, so the test is an
+integration test.
 
 ## Integration tests
 
@@ -51,6 +59,6 @@ have to reimplement another component to be meaningful.
 
 ## Naming
 
-- Unit: `<package>/test/unit/<area>/<component>.cpp` — `ComponentTest`.
+- Unit: `<package>/test/unit/<component>.cpp` — `ComponentTest`.
 - Integration: `<package>/test/integration/<component>.cpp` — `*IntegrationTest`.
 - Mock types: `Mock` + capability name (`MockBindMap`, `MockTrail`).

@@ -2,6 +2,11 @@
 
 Every infrastructure type has ONE job. It is either **active** or **passive**, never both.
 
+**Scope.** This applies to every infrastructure type, wherever it lives: `core/hpp/infrastructure/`, every module's
+`hpp/infrastructure/`, and `bench/hpp/infrastructure/`. Rules (`rules/`) and hypothesis sources (`hypotheses/`) keep
+their fixed architectural shape instead (`detect`, `propose_hypotheses`; `docs/architecture.md`). Manifests are value
+objects and runtimes are facades (`cpp-type-design.md`); neither is infrastructure.
+
 ## Active infra: the doer of one thing
 
 An active infra DOES A THING. It is the doer of one verb.
@@ -9,7 +14,11 @@ An active infra DOES A THING. It is the doer of one verb.
 - It is named for the doer of that verb: `normalizer`, `interpreter`, `parser`, `reducer`. Never the verb itself
   (`normalize`) and never a concept (`normal_forms`).
 - It has exactly ONE public function, and that function is the verb: `normalizer::normalize(...)`,
-  `parser::parse(...)`. Constructor and destructor aside, nothing else is public.
+  `parser::parse(...)`. Constructor and destructor aside, nothing else is public. The function may name the verb's
+  object too, `<verb>_<object>`, and the doer is then named for both: `list_element_finder::find_elements`,
+  `arith_literal_maker::make_literal`.
+- A standard functor protocol is the one exception to the verb's spelling: a hasher or a comparer handed to a
+  standard container or algorithm (`expr_hasher`, `poly_monomial_comparer`) has `operator()` as its single verb.
 - Everything else it needs is a private helper or an injected collaborator.
 - Make the verb AS CLEAR AS POSSIBLE: a plain, conventional programming verb a reader understands at once (`parse`,
   `evaluate`, `normalize`, `sort`, `merge`), never a confusing, invented or unconventional one (`transmogrify`,
@@ -48,6 +57,10 @@ A passive infra HOLDS DATA, more or less a data store.
 - It NEVER holds domain logic: no searching, deciding, computing, or transforming. If a function does more than
   read or write the stored data, it belongs in an active infra that uses the store.
 - Keep these structs VERY SIMPLE.
+- An interning store is passive: find-or-insert is container semantics, like `std::unordered_set::insert`
+  (`expr_pool::make_functor`). What a store may NOT do is reach for collaborators to build what it stores (intern a
+  symbol, then make a functor): that is an active maker over the store (`arith_literal_maker` over
+  `arith_literal_table`).
 
 ```cpp
 // GOOD: a store with plain accessors and mutators

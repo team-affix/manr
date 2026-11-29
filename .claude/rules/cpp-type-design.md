@@ -21,9 +21,12 @@ description: Struct and member design conventions for C++ types
 - Prefer a single constructor and single destructor. Do not overload them.
 - No function overloading. Two functions with distinct purposes get distinct
   names (e.g. `reduce_nullary` / `reduce_unary`, not two `reduce`).
-- No default parameters, with one exception: a rule's limit parameters (term caps, candidate counts, degree bounds)
-  take a default argument, its known reasonable value, named `k_<module>_default_<limit>` in the rule's header. A
-  caller can still pass any value. Everything else: the caller specifies every argument.
+- No default parameters, with one exception: a limit parameter (term caps, candidate counts, degree bounds, step
+  budgets) of any type (a rule, a hypothesis source or an infra) takes a default argument, its known reasonable
+  value. The constant is named exactly `k_<module>_default_<parameter>` after the parameter it defaults
+  (`max_degree = k_arith_default_max_degree`) and lives in that type's header. A caller can still pass any value. A
+  `k_<module>_default_*` name is reserved for such defaults: a fixed constant that defaults no parameter is a plain
+  `k_` name. Everything else: the caller specifies every argument.
 - No optional arguments and no optional template arguments.
 - Remove `explicit` on constructors; we don't keep it (it's usually unnecessary).
 
@@ -55,6 +58,41 @@ private:
     vec_t queue_;
 };
 ```
+
+## Manifests are value objects
+
+A manifest (`<name>_manifest`, `<name>_rules_manifest`, a kernel manifest) is the composition root. It is NOT
+infrastructure: all it does is hold its constituents. So it is a value object with two exceptions to the shape
+above: it is never compared (no `operator<=>`) and it owns its constituents by value.
+
+- Every constituent is a public member, declared in dependency order (`docs/architecture.md` fixes the sections).
+- Its only function is its constructor. No member functions, static or not: interning, parsing, converting or
+  naming anything is the job of a constituent (an infra) that the constructor's init list calls.
+- Its nested types are the naming trick only: `struct x_t : y<...> { using y<...>::y; };`.
+
+```cpp
+// BAD: a manifest with a helper
+struct list_fit_rules_manifest {
+    ...
+private:
+    static std::vector<uint32_t> intern_placeholders(kernel_t& kernel);
+};
+
+// GOOD: a constituent does it, in the init list
+struct list_fit_rules_manifest {
+    ...
+    numbered_symbol_interner_t interner_;
+    std::vector<uint32_t> placeholders_;   // , placeholders_(interner_.intern_numbered("hole_", 8))
+};
+```
+
+## Runtimes are facades
+
+A runtime (`<name>_runtime`) is neither infrastructure nor a value object. It is the non-templated facade a caller
+drives: it may expose several public functions (`next()`, `best()`, `derivation()`, …) and it has NO public member
+variables. It owns its manifest privately and does no domain work itself: each function delegates to the
+manifest's constituents. Runtimes live in their own folder, `solvers/<name>/hpp/runtime/` and `cpp/runtime/`, apart
+from `composition/`.
 
 ## Member initialization
 

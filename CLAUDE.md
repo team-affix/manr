@@ -183,8 +183,12 @@ Carried over from Atlas unchanged. The rules live in `.claude/rules/*.md` and lo
 Core of it: simplest thing that works. `struct` only. Each infra has one job: an active infra is the doer of one verb
 (`normalizer`) with that verb as its only public function, a passive infra is a simple store of accessors and mutators
 with no domain logic (`.claude/rules/cpp-infra-roles.md`). Collaborators are injected by reference as template params
-named per invoked capability. No lambdas or `std::function` (except rewrite thunks and tests), no overloads, no
-default args (except rules' limit parameters), no default member initializers. Paired operations are mirror images.
+named per invoked capability. No free functions (only `main`): logic two types need is an injected doer. No lambdas
+or `std::function` (except rewrite thunks and GMock actions), no overloads, no default args (except limit
+parameters, `k_<module>_default_<parameter>`), no default member initializers. Paired operations are mirror images.
+No single-letter names except `e`, the expression a component is handed. Manifests are value objects (public
+constituents, a constructor, nothing else); runtimes are facades (several public functions, no public members, in
+their own `runtime/` folder). The rules apply to `bench/` too.
 
 Conventions from Atlas that MANR keeps:
 - Out-of-line template definitions use a `#define X_TEMPLATE` / `#define X` macro pair, `#undef`'d at the end.
