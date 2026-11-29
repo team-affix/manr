@@ -40,10 +40,11 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , sieve_extender_(prime_store_)
     , nth_prime_finder_(prime_store_, prime_store_, prime_store_, sieve_extender_, prime_store_)
     , primality_finder_(prime_store_, prime_store_, sieve_extender_, prime_store_)
+    , connective_evaluator_(logic_symbols_)
     , numbers_(fit_.pw_evaluator_, kernel.literal_table_, kernel.literal_maker_, nth_prime_finder_, primality_finder_,
                num_symbols_)
     , number_conditions_(fit_.conditions_, numbers_, kernel.literal_table_, primality_finder_, num_symbols_)
-    , conditions_(number_conditions_, logic_symbols_)
+    , conditions_(number_conditions_, connective_evaluator_, logic_symbols_)
     , body_(numbers_, conditions_, pw_symbols_)
     , applying_(binder_counter_, body_)
     , evaluator_(reducer_, applying_)
@@ -56,8 +57,9 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.symbols_.intern_symbol("#0"),
              less_symbol_, fit_.equal_symbol_, fit_.modulo_symbol_, num_symbols_.is_prime)
     , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)
-    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literal_table_,
-                    kernel.literal_maker_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
+    , combinations_(atoms_, conditions_, connective_evaluator_, condition_logic_.hypotheses_, kernel.cost_measurer_,
+                    kernel.literal_table_, kernel.literal_maker_, condition_logic_.point_maker_, kernel.exprs_,
+                    logic_symbols_, condition_logic_.variables_)
     , conditions_union_(primes_, combinations_)
     , assembler_(kernel.exprs_, pw_symbols_)
     , guarded_(conditions_union_, atoms_, fit_.hypotheses_, fit_.interpolations_, body_, kernel.cost_measurer_,

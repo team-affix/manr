@@ -57,11 +57,11 @@ constexpr size_t k_pw_default_max_atom_depth = 2;
 // `max_atom_depth` peels deep; the first atom that gives a reading ends it. So data that is `#0^2` at the primes, `2 *
 // #0` at the multiples of 4 and `#0 + 1` elsewhere reads as those three branches. Only on data of at least three times
 // `min_guarded` points that no model, piecewise or not, reproduces.
-template<typename IProposeConditions, typename IProposeAtoms, typename IProposeValues,
+template<typename IProposeConditionHypotheses, typename IProposeAtoms, typename IProposeValues,
          typename IProposeAtomValues, typename IEvaluateAt, typename IMeasureCost, typename IMakeLiteral,
          typename IMakeFunctor, typename IAssemble>
 struct pw_guarded_hypotheses {
-    pw_guarded_hypotheses(IProposeConditions& propose_conditions,
+    pw_guarded_hypotheses(IProposeConditionHypotheses& propose_condition_hypotheses,
                           IProposeAtoms& propose_atoms,
                           IProposeValues& propose_values,
                           IProposeAtomValues& propose_atom_values,
@@ -87,7 +87,7 @@ private:
     void propose_atom_peeled(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
     bool reproduces(const expr* reading, const std::vector<pw_data_point>& points);
 
-    IProposeConditions& propose_conditions_;
+    IProposeConditionHypotheses& propose_condition_hypotheses_;
     IProposeAtoms& propose_atoms_;
     IProposeValues& propose_values_;
     IProposeAtomValues& propose_atom_values_;
@@ -108,30 +108,31 @@ private:
 };
 
 #define PW_GUARDED_HYPOTHESES_TEMPLATE                                                                      \
-    template<typename IProposeConditions, typename IProposeAtoms, typename IProposeValues,                    \
-             typename IProposeAtomValues, typename IEvaluateAt, typename IMeasureCost, typename IMakeLiteral,     \
+    template<typename IProposeConditionHypotheses, typename IProposeAtoms, typename IProposeValues,        \
+             typename IProposeAtomValues, typename IEvaluateAt, typename IMeasureCost, typename IMakeLiteral, \
              typename IMakeFunctor, typename IAssemble>
-#define PW_GUARDED_HYPOTHESES                                                                                   \
-    pw_guarded_hypotheses<IProposeConditions, IProposeAtoms, IProposeValues, IProposeAtomValues, IEvaluateAt,  \
-                          IMeasureCost, IMakeLiteral, IMakeFunctor, IAssemble>
+#define PW_GUARDED_HYPOTHESES                                                                                     \
+    pw_guarded_hypotheses<IProposeConditionHypotheses, IProposeAtoms, IProposeValues, IProposeAtomValues,         \
+                          IEvaluateAt, IMeasureCost, IMakeLiteral, IMakeFunctor, IAssemble>
 
-PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(IProposeConditions& propose_conditions,
-                                                                            IProposeAtoms& propose_atoms,
-                                                                            IProposeValues& propose_values,
-                                                                            IProposeAtomValues& propose_atom_values,
-                                                                            IEvaluateAt& evaluate_at,
-                                                                            IMeasureCost& measure_cost,
-                                                                            IMakeLiteral& make_literal,
-                                                                            IMakeFunctor& make_functor,
-                                                                            IAssemble& assemble,
-                                                                            pw_symbols symbols,
-                                                                            size_t max_guards,
-                                                                            size_t max_models,
-                                                                            size_t min_guarded,
-                                                                            size_t max_proposals,
-                                                                            size_t max_atoms,
-                                                                            size_t max_atom_depth)
-    : propose_conditions_(propose_conditions)
+PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(
+    IProposeConditionHypotheses& propose_condition_hypotheses,
+    IProposeAtoms& propose_atoms,
+    IProposeValues& propose_values,
+    IProposeAtomValues& propose_atom_values,
+    IEvaluateAt& evaluate_at,
+    IMeasureCost& measure_cost,
+    IMakeLiteral& make_literal,
+    IMakeFunctor& make_functor,
+    IAssemble& assemble,
+    pw_symbols symbols,
+    size_t max_guards,
+    size_t max_models,
+    size_t min_guarded,
+    size_t max_proposals,
+    size_t max_atoms,
+    size_t max_atom_depth)
+    : propose_condition_hypotheses_(propose_condition_hypotheses)
     , propose_atoms_(propose_atoms)
     , propose_values_(propose_values)
     , propose_atom_values_(propose_atom_values)
@@ -274,7 +275,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_guarded(const
             values_data.push_back(points[index]);
     }
     std::vector<const expr*> conditions;
-    propose_conditions_.propose_hypotheses(conditions_data, conditions);
+    propose_condition_hypotheses_.propose_hypotheses(conditions_data, conditions);
     if (conditions.empty())
         return;
     std::vector<const expr*> values;
@@ -305,7 +306,7 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_peeled(const 
             rest.push_back(point);
     }
     std::vector<const expr*> conditions;
-    propose_conditions_.propose_hypotheses(conditions_data, conditions);
+    propose_condition_hypotheses_.propose_hypotheses(conditions_data, conditions);
     if (conditions.empty())
         return;
     std::vector<const expr*> defaults;

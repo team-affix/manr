@@ -47,16 +47,17 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , sieve_extender_(prime_store_)
     , nth_prime_finder_(prime_store_, prime_store_, prime_store_, sieve_extender_, prime_store_)
     , primality_finder_(prime_store_, prime_store_, sieve_extender_, prime_store_)
+    , connective_evaluator_(logic_symbols_)
     , numbers_(element_fit_.pw_evaluator_, kernel.literal_table_, kernel.literal_maker_, nth_prime_finder_,
                primality_finder_, num_symbols_)
     , number_conditions_(element_fit_.conditions_, numbers_, kernel.literal_table_, primality_finder_, num_symbols_)
-    , conditions_(number_conditions_, logic_symbols_)
+    , conditions_(number_conditions_, connective_evaluator_, logic_symbols_)
     , element_values_(numbers_, conditions_, pw_symbols_)
     , step_numbers_(step_fit_.pw_evaluator_, kernel.literal_table_, kernel.literal_maker_, nth_prime_finder_,
                     primality_finder_, num_symbols_)
     , step_number_conditions_(step_fit_.conditions_, step_numbers_, kernel.literal_table_, primality_finder_,
                               num_symbols_)
-    , step_conditions_(step_number_conditions_, logic_symbols_)
+    , step_conditions_(step_number_conditions_, connective_evaluator_, logic_symbols_)
     , step_values_(step_numbers_, step_conditions_, pw_symbols_)
     , evaluator_(element_finder_, list_maker_, kernel.exprs_, kernel.literal_table_, element_values_, conditions_,
                  step_values_, body_finder_, binder_counter_, list_symbols_, point_symbol_)
@@ -70,8 +71,9 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, list_symbols_.element, less_symbol_,
              element_fit_.equal_symbol_, element_fit_.modulo_symbol_, num_symbols_.is_prime)
     , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)
-    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literal_table_,
-                    kernel.literal_maker_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
+    , combinations_(atoms_, conditions_, connective_evaluator_, condition_logic_.hypotheses_, kernel.cost_measurer_,
+                    kernel.literal_table_, kernel.literal_maker_, condition_logic_.point_maker_, kernel.exprs_,
+                    logic_symbols_, condition_logic_.variables_)
     , conditions_union_(primes_, combinations_)
     , assembler_(kernel.exprs_, pw_symbols_)
     , guarded_(conditions_union_, atoms_, element_fit_.hypotheses_, element_fit_.interpolations_, element_values_,

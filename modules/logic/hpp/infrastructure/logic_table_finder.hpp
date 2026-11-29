@@ -1,5 +1,5 @@
-#ifndef LOGIC_TABLE_READER_HPP
-#define LOGIC_TABLE_READER_HPP
+#ifndef LOGIC_TABLE_FINDER_HPP
+#define LOGIC_TABLE_FINDER_HPP
 
 #include <cstddef>
 #include <cstdint>
@@ -14,8 +14,8 @@
 // Reads data points as a truth table: every input must be `point(v1, ..., vk)` of 0s and 1s, with k the table's
 // `width`, and every output 0 or 1; otherwise there is no table. The first output seen for an input is kept.
 template<typename IFindLiteralValue>
-struct logic_table_reader {
-    logic_table_reader(IFindLiteralValue& find_literal_value, size_t width);
+struct logic_table_finder {
+    logic_table_finder(IFindLiteralValue& find_literal_value, size_t width);
     std::optional<logic_truth_table> find_table(const std::vector<pw_data_point>& points);
 private:
     std::optional<bool> find_bit(const expr* e);
@@ -24,14 +24,14 @@ private:
     size_t width_;
 };
 
-#define LOGIC_TABLE_READER_TEMPLATE template<typename IFindLiteralValue>
-#define LOGIC_TABLE_READER          logic_table_reader<IFindLiteralValue>
+#define LOGIC_TABLE_FINDER_TEMPLATE template<typename IFindLiteralValue>
+#define LOGIC_TABLE_FINDER          logic_table_finder<IFindLiteralValue>
 
-LOGIC_TABLE_READER_TEMPLATE LOGIC_TABLE_READER::logic_table_reader(IFindLiteralValue& find_literal_value, size_t width)
+LOGIC_TABLE_FINDER_TEMPLATE LOGIC_TABLE_FINDER::logic_table_finder(IFindLiteralValue& find_literal_value, size_t width)
     : find_literal_value_(find_literal_value)
     , width_(width) {}
 
-LOGIC_TABLE_READER_TEMPLATE std::optional<logic_truth_table> LOGIC_TABLE_READER::find_table(
+LOGIC_TABLE_FINDER_TEMPLATE std::optional<logic_truth_table> LOGIC_TABLE_FINDER::find_table(
     const std::vector<pw_data_point>& points) {
     logic_truth_table table{.width = width_, .rows = {}};
     for (const pw_data_point& point : points) {
@@ -53,14 +53,14 @@ LOGIC_TABLE_READER_TEMPLATE std::optional<logic_truth_table> LOGIC_TABLE_READER:
     return table;
 }
 
-LOGIC_TABLE_READER_TEMPLATE std::optional<bool> LOGIC_TABLE_READER::find_bit(const expr* e) {
+LOGIC_TABLE_FINDER_TEMPLATE std::optional<bool> LOGIC_TABLE_FINDER::find_bit(const expr* e) {
     const std::optional<integer> value = find_literal_value_.find_value(e);
     if (!value.has_value() || (value.value() != 0 && value.value() != 1))
         return std::nullopt;
     return value.value() == 1;
 }
 
-#undef LOGIC_TABLE_READER
-#undef LOGIC_TABLE_READER_TEMPLATE
+#undef LOGIC_TABLE_FINDER
+#undef LOGIC_TABLE_FINDER_TEMPLATE
 
 #endif

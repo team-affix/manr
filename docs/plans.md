@@ -203,7 +203,7 @@ carries into its elements, and the matcher matches a value holding holes against
 - **Keys the evaluators cannot carry**: a hole standing for a whole list or its length. (A hole the model stops at,
   as a filter does at `lt(0, ?1)`, is tried at 0 and at 1 by the uncovered branch finder, #36; labels with holes matched
   against residuals with holes compare as polynomials.)
-- Holes in labels the logic table reader refutes (a truth table with an unknown row is a don't care there).
+- Holes in labels the logic table finder refutes (a truth table with an unknown row is a don't care there).
 - **Binding rules on expressions** in more domains: polynomials have `poly_hole_binder` (#17, #25, #26), logic the
   truth-table refit (#19); lists, sequences and conditions have none. Polynomial holes are read in one hole
   (including middle terms by the completing shift, #32) and jointly when linear (#33), not in one term together.

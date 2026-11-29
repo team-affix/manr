@@ -35,24 +35,27 @@ template<typename IMeasureCost,
          typename IEvaluateConditionAt,
          typename IProposeHypotheses,
          typename IFindLiteralValue,
+         typename ICollectHoles,
          typename IMakeLiteral,
+         typename IMakePoint,
          typename IMakeFunctor>
 struct logic_formula_refitter {
     logic_formula_refitter(IMeasureCost& measure_cost,
                            IEvaluateConditionAt& evaluate_condition_at,
                            IProposeHypotheses& propose_hypotheses,
                            IFindLiteralValue& find_literal_value,
+                           ICollectHoles& collect_holes,
                            IMakeLiteral& make_literal,
+                           IMakePoint& make_point,
                            IMakeFunctor& make_functor,
                            logic_symbols symbols,
                            std::vector<uint32_t> variables,
-                           uint32_t point_symbol,
                            size_t max_width = k_logic_default_max_refit_width,
                            size_t max_holes = k_logic_default_max_refit_holes);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     const expr* find_refit(const expr* e);
-    bool collect_holes(const expr* e, std::set<uint32_t>& holes) const;
+    bool is_formula(const expr* e) const;
     const expr* substitute(const expr* e, const std::vector<uint32_t>& holes, uint64_t assignment);
     std::optional<bool> find_constant(const std::vector<pw_data_point>& points);
 
@@ -60,11 +63,12 @@ private:
     IEvaluateConditionAt& evaluate_condition_at_;
     IProposeHypotheses& propose_hypotheses_;
     IFindLiteralValue& find_literal_value_;
+    ICollectHoles& collect_holes_;
     IMakeLiteral& make_literal_;
+    IMakePoint& make_point_;
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
     std::vector<uint32_t> variables_;
-    uint32_t point_symbol_;
     size_t max_width_;
     size_t max_holes_;
     std::unordered_map<const expr*, const expr*> refits_;
@@ -73,31 +77,33 @@ private:
 
 #define LOGIC_FORMULA_REFITTER_TEMPLATE                                                                 \
     template<typename IMeasureCost, typename IEvaluateConditionAt, typename IProposeHypotheses, typename IFindLiteralValue, \
-             typename IMakeLiteral, typename IMakeFunctor>
+             typename ICollectHoles, typename IMakeLiteral, typename IMakePoint, typename IMakeFunctor>
 #define LOGIC_FORMULA_REFITTER                                                                              \
-    logic_formula_refitter<IMeasureCost, IEvaluateConditionAt, IProposeHypotheses, IFindLiteralValue, IMakeLiteral, \
-                           IMakeFunctor>
+    logic_formula_refitter<IMeasureCost, IEvaluateConditionAt, IProposeHypotheses, IFindLiteralValue, ICollectHoles, \
+                           IMakeLiteral, IMakePoint, IMakeFunctor>
 
 LOGIC_FORMULA_REFITTER_TEMPLATE LOGIC_FORMULA_REFITTER::logic_formula_refitter(IMeasureCost& measure_cost,
                                                                                IEvaluateConditionAt& evaluate_condition_at,
                                                                                IProposeHypotheses& propose_hypotheses,
                                                                                IFindLiteralValue& find_literal_value,
+                                                                               ICollectHoles& collect_holes,
                                                                                IMakeLiteral& make_literal,
+                                                                               IMakePoint& make_point,
                                                                                IMakeFunctor& make_functor,
                                                                                logic_symbols symbols,
                                                                                std::vector<uint32_t> variables,
-                                                                               uint32_t point_symbol,
                                                                                size_t max_width,
                                                                                size_t max_holes)
     : measure_cost_(measure_cost)
     , evaluate_condition_at_(evaluate_condition_at)
     , propose_hypotheses_(propose_hypotheses)
     , find_literal_value_(find_literal_value)
+    , collect_holes_(collect_holes)
     , make_literal_(make_literal)
+    , make_point_(make_point)
     , make_functor_(make_functor)
     , symbols_(symbols)
     , variables_(std::move(variables))
-    , point_symbol_(point_symbol)
     , max_width_(max_width)
     , max_holes_(max_holes)
     , refits_()
@@ -120,8 +126,11 @@ LOGIC_FORMULA_REFITTER_TEMPLATE void LOGIC_FORMULA_REFITTER::detect(const expr* 
 
 // The smallest fit of e's truth table, or nullptr when there is none smaller than e.
 LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(const expr* e) {
+    if (!is_formula(e))
+        return nullptr;
     std::set<uint32_t> hole_set;
-    if (!collect_holes(e, hole_set) || hole_set.size() > max_holes_)
+    collect_holes_.collect_holes(e, hole_set);
+    if (hole_set.size() > max_holes_)
         return nullptr;
     const std::vector<uint32_t> holes(hole_set.begin(), hole_set.end());
     std::vector<const expr*> filled;
@@ -130,11 +139,7 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(c
     // the rows the holes cannot change, as data points
     std::vector<pw_data_point> points;
     for (uint64_t row = 0; row < (uint64_t(1) << variables_.size()); ++row) {
-        std::vector<const expr*> coordinates;
-        coordinates.reserve(variables_.size());
-        for (size_t index = 0; index < variables_.size(); ++index)
-            coordinates.push_back(make_literal_.make_literal(integer((row >> index) & 1)));
-        const expr* input = make_functor_.make_functor(point_symbol_, coordinates);
+        const expr* input = make_point_.make_point(row, variables_.size());
         bool seen_true = false;
         bool seen_false = false;
         for (const expr* formula : filled) {
@@ -177,14 +182,11 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(c
     return best;
 }
 
-// Whether e is in the vocabulary, collecting the holes it holds.
-LOGIC_FORMULA_REFITTER_TEMPLATE bool LOGIC_FORMULA_REFITTER::collect_holes(const expr* e,
-                                                                           std::set<uint32_t>& holes) const {
+// Whether e is in the vocabulary: connectives, primitives, nullary functors and holes.
+LOGIC_FORMULA_REFITTER_TEMPLATE bool LOGIC_FORMULA_REFITTER::is_formula(const expr* e) const {
     const expr::var* hole = std::get_if<expr::var>(&e->content);
-    if (hole != nullptr) {
-        holes.insert(hole->index);
+    if (hole != nullptr)
         return true;
-    }
     const expr::functor& f = std::get<expr::functor>(e->content);
     if (f.args.empty())
         return true;
@@ -196,7 +198,7 @@ LOGIC_FORMULA_REFITTER_TEMPLATE bool LOGIC_FORMULA_REFITTER::collect_holes(const
     if (!connective)
         return false;
     for (const expr* arg : f.args)
-        if (!collect_holes(arg, holes))
+        if (!is_formula(arg))
             return false;
     return true;
 }

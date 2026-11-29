@@ -20,7 +20,7 @@ using ::testing::Return;
 
 namespace {
 
-struct MockProposeConditions {
+struct MockProposeConditionHypotheses {
     MOCK_METHOD(void, propose_hypotheses, (const std::vector<pw_data_point>&, std::vector<const expr*>&));
 };
 struct MockProposeAtoms {
@@ -66,7 +66,7 @@ struct PwGuardedHypothesesTest : ::testing::Test {
             }));
     }
     expr_pool pool{};
-    ::testing::NiceMock<MockProposeConditions> conditions;
+    ::testing::NiceMock<MockProposeConditionHypotheses> conditions;
     ::testing::NiceMock<MockProposeAtoms> atoms;
     ::testing::NiceMock<MockProposeValues> values;
     ::testing::NiceMock<MockEvaluateAt> evaluate_at;
@@ -74,7 +74,7 @@ struct PwGuardedHypothesesTest : ::testing::Test {
     ::testing::NiceMock<MockMakeLiteral> make_literal;
     ::testing::NiceMock<MockAssemble> assemble;
     pw_symbols symbols{.piecewise = 7, .branch = 8, .region = 9};
-    using guarded_t = pw_guarded_hypotheses<MockProposeConditions, MockProposeAtoms, MockProposeValues,
+    using guarded_t = pw_guarded_hypotheses<MockProposeConditionHypotheses, MockProposeAtoms, MockProposeValues,
                                             MockProposeValues, MockEvaluateAt, MockMeasureCost, MockMakeLiteral,
                                             expr_pool, MockAssemble>;
     guarded_t guarded{conditions, atoms, values, values, evaluate_at, measure_cost, make_literal, pool, assemble,

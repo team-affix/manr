@@ -53,6 +53,7 @@
 #include "infrastructure/list_sum_fold_evaluator.hpp"
 #include "infrastructure/list_sum_fold_solver.hpp"
 #include "infrastructure/logic_condition_evaluator.hpp"
+#include "infrastructure/logic_connective_evaluator.hpp"
 #include "infrastructure/num_condition_atom_proposer.hpp"
 #include "infrastructure/num_condition_evaluator.hpp"
 #include "infrastructure/num_evaluator.hpp"
@@ -143,8 +144,8 @@ struct list_fit_rules_manifest {
     struct number_conditions_t : number_conditions_base_t {
         using number_conditions_base_t::number_conditions_base_t;
     };
-    struct conditions_t : logic_condition_evaluator<number_conditions_t> {
-        using logic_condition_evaluator<number_conditions_t>::logic_condition_evaluator;
+    struct conditions_t : logic_condition_evaluator<number_conditions_t, logic_connective_evaluator> {
+        using logic_condition_evaluator<number_conditions_t, logic_connective_evaluator>::logic_condition_evaluator;
     };
     struct element_values_t : pw_evaluator<numbers_t, conditions_t> {
         using pw_evaluator<numbers_t, conditions_t>::pw_evaluator;
@@ -159,8 +160,8 @@ struct list_fit_rules_manifest {
     struct step_number_conditions_t : step_number_conditions_base_t {
         using step_number_conditions_base_t::step_number_conditions_base_t;
     };
-    struct step_conditions_t : logic_condition_evaluator<step_number_conditions_t> {
-        using logic_condition_evaluator<step_number_conditions_t>::logic_condition_evaluator;
+    struct step_conditions_t : logic_condition_evaluator<step_number_conditions_t, logic_connective_evaluator> {
+        using logic_condition_evaluator<step_number_conditions_t, logic_connective_evaluator>::logic_condition_evaluator;
     };
     struct step_values_t : pw_evaluator<step_numbers_t, step_conditions_t> {
         using pw_evaluator<step_numbers_t, step_conditions_t>::pw_evaluator;
@@ -219,8 +220,10 @@ struct list_fit_rules_manifest {
         using atoms_base_t::atoms_base_t;
     };
     using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
-    using combinations_base_t = logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_cost_measurer,
-                                                           arith_literal_table, kernel_t::literal_maker_t, expr_pool>;
+    using combinations_base_t =
+        logic_condition_hypotheses<atoms_t, conditions_t, logic_connective_evaluator, formulas_t, expr_cost_measurer,
+                                   arith_literal_table, kernel_t::literal_maker_t,
+                                   logic_fit_hypotheses_manifest::point_maker_t, expr_pool>;
     struct combinations_t : combinations_base_t {
         using combinations_base_t::combinations_base_t;
     };
@@ -423,6 +426,7 @@ struct list_fit_rules_manifest {
     sieve_extender_t sieve_extender_;
     nth_prime_finder_t nth_prime_finder_;
     primality_finder_t primality_finder_;
+    logic_connective_evaluator connective_evaluator_;
     numbers_t numbers_;
     number_conditions_t number_conditions_;
     conditions_t conditions_;

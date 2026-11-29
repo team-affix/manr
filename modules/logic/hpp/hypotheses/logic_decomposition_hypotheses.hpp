@@ -20,15 +20,15 @@
 // domain (primitives and parities), and each g it proposes becomes `and(g, x)`, `or(g, x)`, `xor(g, x)`, or with x
 // negated `and(g, not(x))`, `imp(x, g)`, `xnor(g, x)`. A g that is constant is skipped: the outer reading alone covers
 // it.
-template<typename IFindTable, typename IProposeInner, typename IMakeLiteral, typename IMakeFunctor>
+template<typename IFindTable, typename IProposeInner, typename IMakeLiteral, typename IMakePoint, typename IMakeFunctor>
 struct logic_decomposition_hypotheses {
     logic_decomposition_hypotheses(IFindTable& find_table,
                                    IProposeInner& propose_inner,
                                    IMakeLiteral& make_literal,
+                                   IMakePoint& make_point,
                                    IMakeFunctor& make_functor,
                                    logic_symbols symbols,
-                                   std::vector<uint32_t> variables,
-                                   uint32_t point_symbol);
+                                   std::vector<uint32_t> variables);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     std::optional<std::vector<pw_data_point>> find_inner(const logic_truth_table& table, uint32_t combiner,
@@ -38,33 +38,33 @@ private:
     IFindTable& find_table_;
     IProposeInner& propose_inner_;
     IMakeLiteral& make_literal_;
+    IMakePoint& make_point_;
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
     std::vector<uint32_t> variables_;
-    uint32_t point_symbol_;
     std::vector<const expr*> inner_;
 };
 
 #define LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE \
-    template<typename IFindTable, typename IProposeInner, typename IMakeLiteral, typename IMakeFunctor>
+    template<typename IFindTable, typename IProposeInner, typename IMakeLiteral, typename IMakePoint, typename IMakeFunctor>
 #define LOGIC_DECOMPOSITION_HYPOTHESES \
-    logic_decomposition_hypotheses<IFindTable, IProposeInner, IMakeLiteral, IMakeFunctor>
+    logic_decomposition_hypotheses<IFindTable, IProposeInner, IMakeLiteral, IMakePoint, IMakeFunctor>
 
 LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_DECOMPOSITION_HYPOTHESES::logic_decomposition_hypotheses(
     IFindTable& find_table,
     IProposeInner& propose_inner,
     IMakeLiteral& make_literal,
+    IMakePoint& make_point,
     IMakeFunctor& make_functor,
     logic_symbols symbols,
-    std::vector<uint32_t> variables,
-    uint32_t point_symbol)
+    std::vector<uint32_t> variables)
     : find_table_(find_table)
     , propose_inner_(propose_inner)
     , make_literal_(make_literal)
+    , make_point_(make_point)
     , make_functor_(make_functor)
     , symbols_(symbols)
     , variables_(std::move(variables))
-    , point_symbol_(point_symbol)
     , inner_() {}
 
 LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE void LOGIC_DECOMPOSITION_HYPOTHESES::propose_hypotheses(
@@ -112,12 +112,8 @@ LOGIC_DECOMPOSITION_HYPOTHESES::find_inner(const logic_truth_table& table, uint3
             continue;
         seen_true = seen_true || value.value();
         seen_false = seen_false || !value.value();
-        std::vector<const expr*> coordinates;
-        coordinates.reserve(variables_.size());
-        for (size_t index = 0; index < variables_.size(); ++index)
-            coordinates.push_back(make_literal_.make_literal(integer((row >> index) & 1)));
+        const expr* input = make_point_.make_point(row, variables_.size());
         const expr* label = make_literal_.make_literal(integer(value.value() ? 1 : 0));
-        const expr* input = make_functor_.make_functor(point_symbol_, coordinates);
         inner.push_back(pw_data_point{.input = input, .output = label});
     }
     const bool constant = !seen_true || !seen_false;

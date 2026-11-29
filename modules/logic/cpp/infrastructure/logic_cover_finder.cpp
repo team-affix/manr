@@ -1,12 +1,12 @@
-#include "infrastructure/logic_cover_solver.hpp"
+#include "infrastructure/logic_cover_finder.hpp"
 #include <bit>
 #include <iterator>
 #include <utility>
 
-logic_cover_solver::logic_cover_solver(size_t max_width)
+logic_cover_finder::logic_cover_finder(size_t max_width)
     : max_width_(max_width) {}
 
-std::vector<logic_implicant> logic_cover_solver::find_cover(const logic_truth_table& table, bool output) const {
+std::vector<logic_implicant> logic_cover_finder::find_cover(const logic_truth_table& table, bool output) const {
     std::vector<logic_implicant> cover;
     if (table.width > max_width_)
         return cover;
@@ -57,7 +57,7 @@ std::vector<logic_implicant> logic_cover_solver::find_cover(const logic_truth_ta
 }
 
 // Merges implicants that differ in exactly one cared variable until nothing merges; the ones never merged are prime.
-std::set<logic_implicant> logic_cover_solver::find_primes(const logic_truth_table& table, bool output) const {
+std::set<logic_implicant> logic_cover_finder::find_primes(const logic_truth_table& table, bool output) const {
     const uint64_t full = (uint64_t(1) << table.width) - 1;
     std::set<logic_implicant> current;
     for (uint64_t input = 0; input <= full; ++input) {

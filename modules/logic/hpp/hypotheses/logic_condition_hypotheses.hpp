@@ -35,19 +35,21 @@ constexpr size_t k_logic_default_max_condition_triples = 200000;
 // (`IProposeFormulas`: primitives, parities, covers, compositions of any depth) over placeholder inputs, which are
 // then replaced by the atoms. The smallest readings that reproduce every label are proposed, at most
 // `max_proposals`.
-template<typename IProposeAtoms, typename IEvaluateConditionAt, typename IProposeFormulas, typename IMeasureCost,
-         typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
+template<typename IProposeAtoms, typename IEvaluateConditionAt, typename IEvaluateConnective, typename IProposeFormulas,
+         typename IMeasureCost, typename IFindLiteralValue, typename IMakeLiteral, typename IMakePoint,
+         typename IMakeFunctor>
 struct logic_condition_hypotheses {
     logic_condition_hypotheses(IProposeAtoms& propose_atoms,
                                IEvaluateConditionAt& evaluate_condition_at,
+                               IEvaluateConnective& evaluate_connective,
                                IProposeFormulas& propose_formulas,
                                IMeasureCost& measure_cost,
                                IFindLiteralValue& find_literal_value,
                                IMakeLiteral& make_literal,
+                               IMakePoint& make_point,
                                IMakeFunctor& make_functor,
                                logic_symbols symbols,
                                std::vector<uint32_t> placeholders,
-                               uint32_t point_symbol,
                                size_t max_proposals = k_logic_default_max_condition_proposals,
                                size_t max_starts = k_logic_default_max_condition_starts,
                                size_t max_triples = k_logic_default_max_condition_triples);
@@ -77,14 +79,15 @@ private:
 
     IProposeAtoms& propose_atoms_;
     IEvaluateConditionAt& evaluate_condition_at_;
+    IEvaluateConnective& evaluate_connective_;
     IProposeFormulas& propose_formulas_;
     IMeasureCost& measure_cost_;
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
+    IMakePoint& make_point_;
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
     std::vector<uint32_t> placeholders_;
-    uint32_t point_symbol_;
     size_t max_proposals_;
     size_t max_starts_;
     size_t max_triples_;
@@ -92,37 +95,40 @@ private:
     std::vector<const expr*> atoms_;
 };
 
-#define LOGIC_CONDITION_HYPOTHESES_TEMPLATE                                                                \
-    template<typename IProposeAtoms, typename IEvaluateConditionAt, typename IProposeFormulas, typename IMeasureCost, \
-             typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
-#define LOGIC_CONDITION_HYPOTHESES                                                                       \
-    logic_condition_hypotheses<IProposeAtoms, IEvaluateConditionAt, IProposeFormulas, IMeasureCost, IFindLiteralValue, \
-                               IMakeLiteral, IMakeFunctor>
+#define LOGIC_CONDITION_HYPOTHESES_TEMPLATE                                                                   \
+    template<typename IProposeAtoms, typename IEvaluateConditionAt, typename IEvaluateConnective,                 \
+             typename IProposeFormulas, typename IMeasureCost, typename IFindLiteralValue, typename IMakeLiteral, \
+             typename IMakePoint, typename IMakeFunctor>
+#define LOGIC_CONDITION_HYPOTHESES                                                                                \
+    logic_condition_hypotheses<IProposeAtoms, IEvaluateConditionAt, IEvaluateConnective, IProposeFormulas,         \
+                               IMeasureCost, IFindLiteralValue, IMakeLiteral, IMakePoint, IMakeFunctor>
 
 LOGIC_CONDITION_HYPOTHESES_TEMPLATE LOGIC_CONDITION_HYPOTHESES::logic_condition_hypotheses(
     IProposeAtoms& propose_atoms,
     IEvaluateConditionAt& evaluate_condition_at,
+    IEvaluateConnective& evaluate_connective,
     IProposeFormulas& propose_formulas,
     IMeasureCost& measure_cost,
     IFindLiteralValue& find_literal_value,
     IMakeLiteral& make_literal,
+    IMakePoint& make_point,
     IMakeFunctor& make_functor,
     logic_symbols symbols,
     std::vector<uint32_t> placeholders,
-    uint32_t point_symbol,
     size_t max_proposals,
     size_t max_starts,
     size_t max_triples)
     : propose_atoms_(propose_atoms)
     , evaluate_condition_at_(evaluate_condition_at)
+    , evaluate_connective_(evaluate_connective)
     , propose_formulas_(propose_formulas)
     , measure_cost_(measure_cost)
     , find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
+    , make_point_(make_point)
     , make_functor_(make_functor)
     , symbols_(symbols)
     , placeholders_(std::move(placeholders))
-    , point_symbol_(point_symbol)
     , max_proposals_(max_proposals)
     , max_starts_(max_starts)
     , max_triples_(max_triples)
@@ -218,19 +224,7 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE bool LOGIC_CONDITION_HYPOTHESES::compute(con
                                                                              bool right) const {
     const bool first = (kind.swap ? right : left) != kind.negate_left;
     const bool second = (kind.swap ? left : right) != kind.negate_right;
-    if (kind.id == symbols_.conjunction)
-        return first && second;
-    if (kind.id == symbols_.disjunction)
-        return first || second;
-    if (kind.id == symbols_.exclusion)
-        return first != second;
-    if (kind.id == symbols_.equivalence)
-        return first == second;
-    if (kind.id == symbols_.alternative_denial)
-        return !(first && second);
-    if (kind.id == symbols_.joint_denial)
-        return !(first || second);
-    return !first || second;
+    return evaluate_connective_.evaluate_connective(kind.id, {first, second});
 }
 
 LOGIC_CONDITION_HYPOTHESES_TEMPLATE const expr* LOGIC_CONDITION_HYPOTHESES::render(const connective& kind,
@@ -377,11 +371,7 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::fit_chosen(
         const size_t unused = placeholders_.size() - chosen.size();
         for (uint64_t filler = 0; filler < (uint64_t(1) << unused); ++filler) {
             const uint64_t full = row | (filler << chosen.size());
-            std::vector<const expr*> coordinates;
-            coordinates.reserve(placeholders_.size());
-            for (size_t index = 0; index < placeholders_.size(); ++index)
-                coordinates.push_back(make_literal_.make_literal(integer((full >> index) & 1)));
-            const expr* input = make_functor_.make_functor(point_symbol_, coordinates);
+            const expr* input = make_point_.make_point(full, placeholders_.size());
             const expr* label = make_literal_.make_literal(integer(labels[point] ? 1 : 0));
             table.push_back(pw_data_point{.input = input, .output = label});
         }

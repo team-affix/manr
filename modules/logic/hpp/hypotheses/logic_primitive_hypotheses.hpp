@@ -18,10 +18,11 @@ constexpr size_t k_logic_default_max_primitive_proposals = 8;
 // variables and negations is checked against the rows the data gives, so unseen rows are don't cares and a
 // primitive is found from part of its table. It proposes the readings with the fewest negations that agree with every
 // given row, at most `max_proposals` (a table of few rows agrees with many).
-// Nothing for a table the reader refutes, or one no primitive reproduces.
-template<typename IFindTable, typename IMakeFunctor>
+// Nothing for a table the table finder refutes, or one no primitive reproduces.
+template<typename IFindTable, typename IEvaluateConnective, typename IMakeFunctor>
 struct logic_primitive_hypotheses {
     logic_primitive_hypotheses(IFindTable& find_table,
+                               IEvaluateConnective& evaluate_connective,
                                IMakeFunctor& make_functor,
                                logic_symbols symbols,
                                std::vector<uint32_t> variables,
@@ -33,12 +34,12 @@ private:
         size_t arity;
         bool symmetric;
     };
-    bool compute(uint32_t id, const std::vector<bool>& arguments) const;
     bool reproduces(const logic_truth_table& table, const primitive& kind, const std::vector<size_t>& positions,
                     uint64_t negated) const;
     const expr* render(const primitive& kind, const std::vector<size_t>& positions, uint64_t negated);
 
     IFindTable& find_table_;
+    IEvaluateConnective& evaluate_connective_;
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
     std::vector<uint32_t> variables_;
@@ -46,16 +47,18 @@ private:
     size_t max_proposals_;
 };
 
-#define LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE template<typename IFindTable, typename IMakeFunctor>
-#define LOGIC_PRIMITIVE_HYPOTHESES          logic_primitive_hypotheses<IFindTable, IMakeFunctor>
+#define LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE template<typename IFindTable, typename IEvaluateConnective, typename IMakeFunctor>
+#define LOGIC_PRIMITIVE_HYPOTHESES          logic_primitive_hypotheses<IFindTable, IEvaluateConnective, IMakeFunctor>
 
 LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE LOGIC_PRIMITIVE_HYPOTHESES::logic_primitive_hypotheses(
     IFindTable& find_table,
+    IEvaluateConnective& evaluate_connective,
     IMakeFunctor& make_functor,
     logic_symbols symbols,
     std::vector<uint32_t> variables,
     size_t max_proposals)
     : find_table_(find_table)
+    , evaluate_connective_(evaluate_connective)
     , make_functor_(make_functor)
     , symbols_(symbols)
     , variables_(std::move(variables))
@@ -117,29 +120,6 @@ LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE void LOGIC_PRIMITIVE_HYPOTHESES::propose_hyp
     }
 }
 
-LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE bool LOGIC_PRIMITIVE_HYPOTHESES::compute(
-    uint32_t id, const std::vector<bool>& arguments) const {
-    if (id == symbols_.multiplexer)
-        return arguments[0] ? arguments[1] : arguments[2];
-    if (id == symbols_.majority)
-        return (arguments[0] ? 1 : 0) + (arguments[1] ? 1 : 0) + (arguments[2] ? 1 : 0) >= 2;
-    const bool left = arguments[0];
-    const bool right = arguments[1];
-    if (id == symbols_.conjunction)
-        return left && right;
-    if (id == symbols_.disjunction)
-        return left || right;
-    if (id == symbols_.exclusion)
-        return left != right;
-    if (id == symbols_.equivalence)
-        return left == right;
-    if (id == symbols_.alternative_denial)
-        return !(left && right);
-    if (id == symbols_.joint_denial)
-        return !(left || right);
-    return !left || right;
-}
-
 LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE bool LOGIC_PRIMITIVE_HYPOTHESES::reproduces(
     const logic_truth_table& table, const primitive& kind, const std::vector<size_t>& positions,
     uint64_t negated) const {
@@ -149,7 +129,7 @@ LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE bool LOGIC_PRIMITIVE_HYPOTHESES::reproduces(
             const bool bit = (row >> positions[index]) & 1;
             arguments[index] = ((negated >> index) & 1) ? !bit : bit;
         }
-        if (compute(kind.id, arguments) != output)
+        if (evaluate_connective_.evaluate_connective(kind.id, arguments) != output)
             return false;
     }
     return true;

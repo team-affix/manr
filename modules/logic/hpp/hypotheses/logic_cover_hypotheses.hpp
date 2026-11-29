@@ -13,7 +13,7 @@
 #include "value_objects/pw_data_point.hpp"
 
 // A detector that reads truth-table data as a sum of products: the cover of the rows whose output is 1 (from the
-// cover solver, with unseen inputs as don't cares), and the negated cover of the rows whose output is 0. Each cover
+// cover finder, with unseen inputs as don't cares), and the negated cover of the rows whose output is 0. Each cover
 // is factored as it is rendered: the literal shared by the most products is pulled out of them,
 // `or(and(l, rest of those), the others)`, recursively, so majority becomes `or(and(a, or(b, c)), and(b, c))`. A
 // constant is left to the constant detector.

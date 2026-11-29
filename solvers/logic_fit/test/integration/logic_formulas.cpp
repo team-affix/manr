@@ -63,7 +63,7 @@ struct LogicFormulasIntegrationTest : ::testing::Test {
             const expr* input = op(rules.point_symbol_, {kernel.literal_maker_.make_literal(row & 1),
                                                          kernel.literal_maker_.make_literal((row >> 1) & 1),
                                                          kernel.literal_maker_.make_literal((row >> 2) & 1)});
-            rows.push_back(rules.evaluator_.evaluate_condition_at(e, input).value());
+            rows.push_back(rules.conditions_.evaluate_condition_at(e, input).value());
         }
         return rows;
     }

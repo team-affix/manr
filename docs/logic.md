@@ -16,10 +16,11 @@ examples below that name an input (`x`, `xs`, `n`, `a`) mean its index: one inpu
 
 ## Modules
 
-- `modules/logic` (`logic_`): the vocabulary, its evaluator, the rules (the structural laws, `logic_simplifier`, and
+- `modules/logic` (`logic_`): the vocabulary, its evaluators, the rules (the structural laws, `logic_simplifier`, and
   the truth-table refit, `logic_formula_refitter`), the condition evaluator that lets any domain's predicates be
-  combined with the connectives (`logic_condition_evaluator`), the table reader, the two solvers and their
-  detectors.
+  combined with the connectives (`logic_condition_evaluator`), the connectives' truth
+  (`logic_connective_evaluator`), the table finder, the point maker (`logic_point_maker`: a row's input
+  `point(...)`), the parity solver, the cover finder and their detectors.
 - `solvers/logic_fit`: the composition. The rule set, the reusable `logic_fit_hypotheses_manifest`, the solver
   manifests and the runtime. It runs on a polynomial kernel for the pool, the literals and the printer.
 
@@ -32,19 +33,20 @@ examples below that name an input (`x`, `xs`, `n`, `a`) mean its index: one inpu
 | `and(x, y)`, `or(x, y)`, `xor(x, y)`, `not(x)` | the connectives |
 | `xnor(x, y)`, `nand(x, y)`, `nor(x, y)`, `imp(x, y)`, `maj(x, y, z)`, `mux(s, x, y)` | primitives: equivalence, not-and, not-or, implication, at least two of three, x where s holds else y |
 
-`logic_evaluator` gives a formula's value at `point(v1, ..., vk)` as the literal 0 or 1. As a region condition, a
-formula holds where it is 1, so a piecewise can split on any formula.
+A formula is decided at `point(v1, ..., vk)` by `logic_condition_evaluator` over `logic_leaf_condition_evaluator`
+(a variable is its coordinate, a constant 0 or 1 is itself), and `logic_evaluator` gives its value there as the
+literal 0 or 1. As a region condition, a formula holds where it is 1, so a piecewise can split on any formula.
 
 ## Detectors
 
-Both read the data as a truth table (`logic_table_reader`). The reader refutes any data that is not 0s and 1s
+Both read the data as a truth table (`logic_table_finder`). The finder refutes any data that is not 0s and 1s
 before a solver runs.
 
 - **`logic_parity_hypotheses`**: xor is linear over GF(2), so a parity (the xor of some variables, possibly negated)
   is an exact solve mod 2, by elimination on bit sets (`logic_parity_solver`). An inconsistent system refutes it.
   When it is inconsistent, each row is left out in turn, so a parity with one wrong label is still found and the
   binder keeps that row as a branch. This solves #9 in one step: `xor(xor(xor(a, b), c), d)`, cost 7.
-- **`logic_cover_hypotheses`**: a small sum of products by Quine-McCluskey (`logic_cover_solver`): prime implicants
+- **`logic_cover_hypotheses`**: a small sum of products by Quine-McCluskey (`logic_cover_finder`): prime implicants
   by merging, every essential prime, then greedy cover. Inputs the data does not give are don't cares, so a cover
   generalizes over them. The detector covers the 1s, and also the 0s, which it then negates. It factors each cover as
   it renders it: the literal shared by the most products is pulled out, recursively. Majority's cover `ab + ac + bc`

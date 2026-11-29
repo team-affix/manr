@@ -45,17 +45,17 @@ constexpr size_t k_logic_default_max_shared_inputs = 2;
 // (compatible on the rows both know), s says which, and the two classes are the branches (Ashenhurst's decomposition
 // with one intermediate). Each group of at least two inputs, not all of the support, is one table pass; s, and the
 // branches, are decomposed in turn, with s in both polarities.
-template<typename IProposeLeaves, typename IFindTable, typename IEvaluateConditionAt, typename IMeasureCost, typename IMakeLiteral,
-         typename IMakeFunctor>
+template<typename IProposeLeaves, typename IFindTable, typename IEvaluateConditionAt, typename IMeasureCost,
+         typename IMakeLiteral, typename IMakePoint, typename IMakeFunctor>
 struct logic_bidecomposition_hypotheses {
     logic_bidecomposition_hypotheses(IProposeLeaves& propose_leaves,
                                      IFindTable& find_table,
                                      IEvaluateConditionAt& evaluate_condition_at,
                                      IMeasureCost& measure_cost,
                                      IMakeLiteral& make_literal,
+                                     IMakePoint& make_point,
                                      IMakeFunctor& make_functor,
                                      logic_symbols symbols,
-                                     uint32_t point_symbol,
                                      std::vector<uint32_t> variables,
                                      size_t max_decompositions = k_logic_default_max_decompositions,
                                      size_t max_shared = k_logic_default_max_shared_inputs);
@@ -87,9 +87,9 @@ private:
     IEvaluateConditionAt& evaluate_condition_at_;
     IMeasureCost& measure_cost_;
     IMakeLiteral& make_literal_;
+    IMakePoint& make_point_;
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
-    uint32_t point_symbol_;
     std::vector<uint32_t> variables_;
     size_t width_;
     size_t max_decompositions_;
@@ -100,10 +100,10 @@ private:
 
 #define LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE                                                         \
     template<typename IProposeLeaves, typename IFindTable, typename IEvaluateConditionAt, typename IMeasureCost, \
-             typename IMakeLiteral, typename IMakeFunctor>
+             typename IMakeLiteral, typename IMakePoint, typename IMakeFunctor>
 #define LOGIC_BIDECOMPOSITION_HYPOTHESES                                                                    \
     logic_bidecomposition_hypotheses<IProposeLeaves, IFindTable, IEvaluateConditionAt, IMeasureCost, IMakeLiteral, \
-                                     IMakeFunctor>
+                                     IMakePoint, IMakeFunctor>
 
 LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_BIDECOMPOSITION_HYPOTHESES::logic_bidecomposition_hypotheses(
     IProposeLeaves& propose_leaves,
@@ -111,9 +111,9 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_BIDECOMPOSITION_HYPOTHESES::logi
     IEvaluateConditionAt& evaluate_condition_at,
     IMeasureCost& measure_cost,
     IMakeLiteral& make_literal,
+    IMakePoint& make_point,
     IMakeFunctor& make_functor,
     logic_symbols symbols,
-    uint32_t point_symbol,
     std::vector<uint32_t> variables,
     size_t max_decompositions,
     size_t max_shared)
@@ -122,9 +122,9 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_BIDECOMPOSITION_HYPOTHESES::logi
     , evaluate_condition_at_(evaluate_condition_at)
     , measure_cost_(measure_cost)
     , make_literal_(make_literal)
+    , make_point_(make_point)
     , make_functor_(make_functor)
     , symbols_(symbols)
-    , point_symbol_(point_symbol)
     , variables_(std::move(variables))
     , width_(variables_.size())
     , max_decompositions_(max_decompositions)
@@ -500,11 +500,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE std::vector<pw_data_point> LOGIC_BIDEC
     std::vector<pw_data_point> points;
     points.reserve(table.rows.size());
     for (const auto& [row, output] : table.rows) {
-        std::vector<const expr*> coordinates;
-        coordinates.reserve(width_);
-        for (size_t position = 0; position < width_; ++position)
-            coordinates.push_back(make_literal_.make_literal(integer((row >> position) & 1)));
-        const expr* input = make_functor_.make_functor(point_symbol_, coordinates);
+        const expr* input = make_point_.make_point(row, width_);
         points.push_back(pw_data_point{.input = input, .output = make_literal_.make_literal(integer(output ? 1 : 0))});
     }
     return points;

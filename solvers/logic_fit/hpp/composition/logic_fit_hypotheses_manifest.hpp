@@ -11,10 +11,13 @@
 #include "hypotheses/logic_primitive_hypotheses.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/expr_cost_measurer.hpp"
-#include "infrastructure/logic_cover_solver.hpp"
-#include "infrastructure/logic_evaluator.hpp"
+#include "infrastructure/logic_condition_evaluator.hpp"
+#include "infrastructure/logic_connective_evaluator.hpp"
+#include "infrastructure/logic_cover_finder.hpp"
+#include "infrastructure/logic_leaf_condition_evaluator.hpp"
 #include "infrastructure/logic_parity_solver.hpp"
-#include "infrastructure/logic_table_reader.hpp"
+#include "infrastructure/logic_point_maker.hpp"
+#include "infrastructure/logic_table_finder.hpp"
 #include "infrastructure/pw_combined_proposer.hpp"
 #include "value_objects/logic_symbols.hpp"
 
@@ -29,30 +32,37 @@ struct logic_fit_hypotheses_manifest {
     using kernel_t = poly_kernel_manifest;
 
     // ---- support: what the hypotheses use ----
-    struct evaluator_t : logic_evaluator<arith_literal_table, kernel_t::literal_maker_t> {
-        using logic_evaluator<arith_literal_table, kernel_t::literal_maker_t>::logic_evaluator;
+    struct leaf_conditions_t : logic_leaf_condition_evaluator<arith_literal_table> {
+        using logic_leaf_condition_evaluator<arith_literal_table>::logic_leaf_condition_evaluator;
     };
-    struct reader_t : logic_table_reader<arith_literal_table> {
-        using logic_table_reader<arith_literal_table>::logic_table_reader;
+    struct conditions_t : logic_condition_evaluator<leaf_conditions_t, logic_connective_evaluator> {
+        using logic_condition_evaluator<leaf_conditions_t, logic_connective_evaluator>::logic_condition_evaluator;
+    };
+    struct point_maker_t : logic_point_maker<kernel_t::literal_maker_t, expr_pool> {
+        using logic_point_maker<kernel_t::literal_maker_t, expr_pool>::logic_point_maker;
+    };
+    struct table_finder_t : logic_table_finder<arith_literal_table> {
+        using logic_table_finder<arith_literal_table>::logic_table_finder;
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
-    struct parities_t : logic_parity_hypotheses<reader_t, logic_parity_solver, expr_pool> {
-        using logic_parity_hypotheses<reader_t, logic_parity_solver, expr_pool>::logic_parity_hypotheses;
+    struct parities_t : logic_parity_hypotheses<table_finder_t, logic_parity_solver, expr_pool> {
+        using logic_parity_hypotheses<table_finder_t, logic_parity_solver, expr_pool>::logic_parity_hypotheses;
     };
-    struct covers_t : logic_cover_hypotheses<reader_t, logic_cover_solver, expr_pool> {
-        using logic_cover_hypotheses<reader_t, logic_cover_solver, expr_pool>::logic_cover_hypotheses;
+    struct covers_t : logic_cover_hypotheses<table_finder_t, logic_cover_finder, expr_pool> {
+        using logic_cover_hypotheses<table_finder_t, logic_cover_finder, expr_pool>::logic_cover_hypotheses;
     };
-    struct primitives_t : logic_primitive_hypotheses<reader_t, expr_pool> {
-        using logic_primitive_hypotheses<reader_t, expr_pool>::logic_primitive_hypotheses;
+    struct primitives_t : logic_primitive_hypotheses<table_finder_t, logic_connective_evaluator, expr_pool> {
+        using logic_primitive_hypotheses<table_finder_t, logic_connective_evaluator, expr_pool>::logic_primitive_hypotheses;
     };
     struct leaves_t : pw_combined_proposer<parities_t, covers_t, primitives_t> {
         using pw_combined_proposer<parities_t, covers_t, primitives_t>::pw_combined_proposer;
     };
-    struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
-                                                             kernel_t::literal_maker_t, expr_pool> {
-        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
-                                               kernel_t::literal_maker_t, expr_pool>::logic_bidecomposition_hypotheses;
+    struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, table_finder_t, conditions_t, expr_cost_measurer,
+                                                             kernel_t::literal_maker_t, point_maker_t, expr_pool> {
+        using logic_bidecomposition_hypotheses<leaves_t, table_finder_t, conditions_t, expr_cost_measurer,
+                                               kernel_t::literal_maker_t, point_maker_t,
+                                               expr_pool>::logic_bidecomposition_hypotheses;
     };
     using hypotheses_base_t = pw_combined_proposer<
         leaves_t,
@@ -69,11 +79,14 @@ struct logic_fit_hypotheses_manifest {
     logic_symbols logic_symbols_;
     std::vector<uint32_t> variables_;
     uint32_t point_symbol_;
-    evaluator_t evaluator_;
-    reader_t reader_;
+    logic_connective_evaluator connective_evaluator_;
+    leaf_conditions_t leaf_conditions_;
+    conditions_t conditions_;
+    point_maker_t point_maker_;
+    table_finder_t table_finder_;
     logic_parity_solver parity_solver_;
     parities_t parities_;
-    logic_cover_solver cover_solver_;
+    logic_cover_finder cover_finder_;
     covers_t covers_;
     primitives_t primitives_;
     leaves_t leaves_;
