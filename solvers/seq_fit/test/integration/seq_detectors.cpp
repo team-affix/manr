@@ -34,7 +34,7 @@ struct SeqDetectorsIntegrationTest : ::testing::Test {
         return texts;
     }
     const expr* literal(int value) {
-        return kernel.literals_.make_literal(value);
+        return kernel.literal_maker_.make_literal(value);
     }
     const expr* index() {
         return kernel.parser_.parse("#0");
@@ -57,7 +57,7 @@ struct SeqDetectorsIntegrationTest : ::testing::Test {
         const std::optional<const expr*> value = rules.pw_evaluator_.evaluate_at(e, input);
         if (!value.has_value())
             return std::nullopt;
-        return kernel.literals_.find_value(value.value());
+        return kernel.literal_table_.find_value(value.value());
     }
     std::vector<std::string> closed(const expr* e) {
         std::vector<rewrite> rewrites;

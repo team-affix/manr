@@ -24,7 +24,8 @@ struct SeqOpenListsIntegrationTest : ::testing::Test {
         const uint32_t cons = kernel.symbols_.intern_symbol("cons");
         const expr* list = kernel.exprs_.make_var(0);
         for (int index = static_cast<int>(terms.size()) - 1; index >= 0; --index) {
-            const expr* term = index == unknown ? kernel.exprs_.make_var(1) : kernel.literals_.make_literal(terms[index]);
+            const expr* term =
+                index == unknown ? kernel.exprs_.make_var(1) : kernel.literal_maker_.make_literal(terms[index]);
             list = kernel.exprs_.make_functor(cons, {term, list});
         }
         return list;
@@ -54,10 +55,11 @@ TEST_F(SeqOpenListsIntegrationTest, AnOpenListIsReadAsTheInfiniteListOfItsTermsD
 TEST_F(SeqOpenListsIntegrationTest, AClosedListOrOneWithATermThatIsNotANumberIsNotRead) {
     const uint32_t cons = kernel.symbols_.intern_symbol("cons");
     const expr* closed = kernel.exprs_.make_functor(
-        cons, {kernel.literals_.make_literal(1), kernel.exprs_.make_functor(kernel.symbols_.intern_symbol("nil"), {})});
+        cons, {kernel.literal_maker_.make_literal(1), kernel.exprs_.make_functor(kernel.symbols_.intern_symbol("nil"),
+                                                                                 {})});
     rules.open_lists_.detect(closed, out);
     const expr* unknown = kernel.exprs_.make_functor(
-        cons, {kernel.exprs_.make_functor(kernel.symbols_.intern_symbol("f"), {kernel.literals_.make_literal(1)}),
+        cons, {kernel.exprs_.make_functor(kernel.symbols_.intern_symbol("f"), {kernel.literal_maker_.make_literal(1)}),
                open_list({1, 2, 3})});
     rules.open_lists_.detect(unknown, out);
     EXPECT_THAT(out, IsEmpty());

@@ -32,7 +32,7 @@ struct ListGenericDetectorsIntegrationTest : ::testing::Test {
     NiceMock<MockProposeHypotheses> element_domain;
     std::vector<const expr*> out{};
 
-    const expr* literal(int value) { return kernel.literals_.make_literal(value); }
+    const expr* literal(int value) { return kernel.literal_maker_.make_literal(value); }
     const expr* list(const std::vector<const expr*>& elements) { return rules.values_.make_list(elements); }
     const expr* point(const std::vector<const expr*>& coordinates) {
         return kernel.exprs_.make_functor(rules.point_symbol_, coordinates);

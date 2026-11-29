@@ -29,16 +29,16 @@ struct poly_fit_hypotheses_manifest {
     using kernel_t = poly_kernel_manifest;
 
     // ---- support: what the hypotheses use ----
-    struct converter_t : poly_sample_converter<kernel_t::literals_t, expr_pool, kernel_t::literals_t> {
-        using poly_sample_converter<kernel_t::literals_t, expr_pool, kernel_t::literals_t>::poly_sample_converter;
+    struct converter_t : poly_sample_converter<kernel_t::literal_maker_t, expr_pool, arith_literal_table> {
+        using poly_sample_converter<kernel_t::literal_maker_t, expr_pool, arith_literal_table>::poly_sample_converter;
     };
     struct evaluator_t
-        : poly_point_evaluator<kernel_t::expander_t, kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using poly_point_evaluator<kernel_t::expander_t, kernel_t::literals_t, kernel_t::literals_t,
+        : poly_point_evaluator<kernel_t::expander_t, arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using poly_point_evaluator<kernel_t::expander_t, arith_literal_table, kernel_t::literal_maker_t,
                                    expr_pool>::poly_point_evaluator;
     };
-    struct conditions_t : poly_condition_evaluator<evaluator_t, kernel_t::literals_t> {
-        using poly_condition_evaluator<evaluator_t, kernel_t::literals_t>::poly_condition_evaluator;
+    struct conditions_t : poly_condition_evaluator<evaluator_t, arith_literal_table> {
+        using poly_condition_evaluator<evaluator_t, arith_literal_table>::poly_condition_evaluator;
     };
     struct pw_evaluator_t : pw_evaluator<evaluator_t, conditions_t> {
         using pw_evaluator<evaluator_t, conditions_t>::pw_evaluator;
@@ -51,14 +51,14 @@ struct poly_fit_hypotheses_manifest {
             poly_interpolation_hypotheses;
     };
     struct splits_t : poly_split_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                            expr_cost_measurer, kernel_t::literals_t, expr_pool> {
+                                            expr_cost_measurer, kernel_t::literal_maker_t, expr_pool> {
         using poly_split_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                    expr_cost_measurer, kernel_t::literals_t, expr_pool>::poly_split_hypotheses;
+                                    expr_cost_measurer, kernel_t::literal_maker_t, expr_pool>::poly_split_hypotheses;
     };
     struct residues_t : poly_residue_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                                kernel_t::literals_t, expr_pool> {
+                                                kernel_t::literal_maker_t, expr_pool> {
         using poly_residue_hypotheses<converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
-                                      kernel_t::literals_t, expr_pool>::poly_residue_hypotheses;
+                                      kernel_t::literal_maker_t, expr_pool>::poly_residue_hypotheses;
     };
     struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
         using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;

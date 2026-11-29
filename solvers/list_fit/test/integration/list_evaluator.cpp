@@ -19,7 +19,7 @@ struct ListEvaluatorIntegrationTest : ::testing::Test {
     const expr* list(const std::vector<int>& values) {
         std::vector<const expr*> elements;
         for (const int value : values)
-            elements.push_back(kernel.literals_.make_literal(value));
+            elements.push_back(kernel.literal_maker_.make_literal(value));
         return rules.values_.make_list(elements);
     }
     const expr* program(uint32_t id, const std::vector<const expr*>& args) {
@@ -55,17 +55,18 @@ TEST_F(ListEvaluatorIntegrationTest, AFilterKeepsTheElementsWhereItsConditionHol
 TEST_F(ListEvaluatorIntegrationTest, AFoldRunsItsStepFromTheRight) {
     // 2 * #1 + #0 (twice the accumulator plus the head) reads the list as binary digits, least significant first
     EXPECT_EQ(evaluate(program(symbols.fold, {lam2(parse("2 * #1 + #0")), parse("0"), xs}), {1, 1, 0, 1}),
-              kernel.literals_.make_literal(11));
+              kernel.literal_maker_.make_literal(11));
 }
 
 TEST_F(ListEvaluatorIntegrationTest, AFoldOfTheEmptyListIsItsBase) {
-    EXPECT_EQ(evaluate(program(symbols.fold, {lam2(parse("#0 + #1")), parse("7"), xs}), {}), kernel.literals_.make_literal(7));
+    EXPECT_EQ(evaluate(program(symbols.fold, {lam2(parse("#0 + #1")), parse("7"), xs}), {}),
+              kernel.literal_maker_.make_literal(7));
 }
 
 TEST_F(ListEvaluatorIntegrationTest, ProgramsCompose) {
     const expr* squares = program(symbols.map, {lam("#0^2"), xs});
     EXPECT_EQ(evaluate(program(symbols.fold, {lam2(parse("#0 + #1")), parse("0"), squares}), {1, 2, 3}),
-              kernel.literals_.make_literal(14));
+              kernel.literal_maker_.make_literal(14));
 }
 
 TEST_F(ListEvaluatorIntegrationTest, AFoldStepMayBeAPiecewise) {
@@ -73,7 +74,8 @@ TEST_F(ListEvaluatorIntegrationTest, AFoldStepMayBeAPiecewise) {
                                  {program(rules.pw_symbols_.region, {program(rules.less_symbol_, {parse("#1"), parse("#0")}),
                                                                      parse("#0")}),
                                   parse("#1")});
-    EXPECT_EQ(evaluate(program(symbols.fold, {lam2(larger), parse("0"), xs}), {3, 9, 4}), kernel.literals_.make_literal(9));
+    EXPECT_EQ(evaluate(program(symbols.fold, {lam2(larger), parse("0"), xs}), {3, 9, 4}),
+              kernel.literal_maker_.make_literal(9));
 }
 
 TEST_F(ListEvaluatorIntegrationTest, AppendJoinsTwoLists) {

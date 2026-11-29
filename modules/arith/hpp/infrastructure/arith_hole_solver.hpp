@@ -27,11 +27,12 @@ constexpr size_t k_arith_default_max_root_trials = 100000;
 // When every coefficient vanishes the hole is free and is bound to 0. A value holding holes is moved to the pattern's
 // side (`pattern - value = 0`), so two forms of one polynomial in the holes match. Nothing for any other value that
 // is not a literal, any other leaf or functor, or no integer solution.
-template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
+template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, typename ICollectHoles>
 struct arith_hole_solver {
     arith_hole_solver(IFindLiteralValue& find_literal_value,
                       IMakeLiteral& make_literal,
                       IMakeFunctor& make_functor,
+                      ICollectHoles& collect_holes,
                       uint32_t add_symbol,
                       uint32_t sub_symbol,
                       uint32_t mul_symbol,
@@ -44,7 +45,6 @@ private:
     std::optional<const expr*> solve_hole(const expr* pattern, uint32_t hole, const expr* value,
                                           const std::map<uint32_t, const expr*>& bindings);
     std::optional<const expr*> isolate(const expr* e, uint32_t hole, const expr* target);
-    void collect_holes(const expr* e, std::set<uint32_t>& holes);
     using coefficients_t = std::vector<integer>;
     static constexpr int k_max_exponent = 64;
     std::optional<coefficients_t> find_coefficients(const expr* e, uint32_t hole,
@@ -56,6 +56,7 @@ private:
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
+    ICollectHoles& collect_holes_;
     uint32_t add_symbol_;
     uint32_t sub_symbol_;
     uint32_t mul_symbol_;
@@ -64,12 +65,14 @@ private:
     size_t max_root_trials_;
 };
 
-#define ARITH_HOLE_SOLVER_TEMPLATE template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
-#define ARITH_HOLE_SOLVER          arith_hole_solver<IFindLiteralValue, IMakeLiteral, IMakeFunctor>
+#define ARITH_HOLE_SOLVER_TEMPLATE \
+    template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor, typename ICollectHoles>
+#define ARITH_HOLE_SOLVER arith_hole_solver<IFindLiteralValue, IMakeLiteral, IMakeFunctor, ICollectHoles>
 
 ARITH_HOLE_SOLVER_TEMPLATE ARITH_HOLE_SOLVER::arith_hole_solver(IFindLiteralValue& find_literal_value,
                                                                  IMakeLiteral& make_literal,
                                                                  IMakeFunctor& make_functor,
+                                                                 ICollectHoles& collect_holes,
                                                                  uint32_t add_symbol,
                                                                  uint32_t sub_symbol,
                                                                  uint32_t mul_symbol,
@@ -79,6 +82,7 @@ ARITH_HOLE_SOLVER_TEMPLATE ARITH_HOLE_SOLVER::arith_hole_solver(IFindLiteralValu
     : find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
+    , collect_holes_(collect_holes)
     , add_symbol_(add_symbol)
     , sub_symbol_(sub_symbol)
     , mul_symbol_(mul_symbol)
@@ -91,14 +95,14 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<std::map<uint32_t, const expr*>> ARITH_
     const bool literal = find_literal_value_.find_value(value).has_value();
     if (!literal) {
         std::set<uint32_t> value_holes;
-        collect_holes(value, value_holes);
+        collect_holes_.collect_holes(value, value_holes);
         if (value_holes.empty())
             return std::nullopt;
         const expr* difference = make_functor_.make_functor(sub_symbol_, {pattern, value});
         return solve_holes(difference, make_literal_.make_literal(integer(0)), bindings);
     }
     std::set<uint32_t> holes;
-    collect_holes(pattern, holes);
+    collect_holes_.collect_holes(pattern, holes);
     std::vector<uint32_t> unbound;
     for (const uint32_t hole : holes)
         if (bindings.find(hole) == bindings.end())
@@ -207,8 +211,8 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<const expr*> ARITH_HOLE_SOLVER::isolate
         return std::nullopt;
     std::set<uint32_t> left_holes;
     std::set<uint32_t> right_holes;
-    collect_holes(f.args[0], left_holes);
-    collect_holes(f.args[1], right_holes);
+    collect_holes_.collect_holes(f.args[0], left_holes);
+    collect_holes_.collect_holes(f.args[1], right_holes);
     const bool in_left = left_holes.contains(hole);
     const bool in_right = right_holes.contains(hole);
     if (in_left == in_right)
@@ -268,16 +272,6 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<integer> ARITH_HOLE_SOLVER::find_root(c
             }
     }
     return best;
-}
-
-ARITH_HOLE_SOLVER_TEMPLATE void ARITH_HOLE_SOLVER::collect_holes(const expr* e, std::set<uint32_t>& holes) {
-    const expr::var* hole = std::get_if<expr::var>(&e->content);
-    if (hole != nullptr) {
-        holes.insert(hole->index);
-        return;
-    }
-    for (const expr* arg : std::get<expr::functor>(e->content).args)
-        collect_holes(arg, holes);
 }
 
 ARITH_HOLE_SOLVER_TEMPLATE integer ARITH_HOLE_SOLVER::evaluate(const coefficients_t& equation, const integer& at) {

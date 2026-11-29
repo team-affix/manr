@@ -60,16 +60,17 @@ struct LogicFormulasIntegrationTest : ::testing::Test {
     std::vector<bool> table(const expr* e) {
         std::vector<bool> rows;
         for (int row = 0; row < 8; ++row) {
-            const expr* input = op(rules.point_symbol_, {kernel.literals_.make_literal(row & 1),
-                                                         kernel.literals_.make_literal((row >> 1) & 1),
-                                                         kernel.literals_.make_literal((row >> 2) & 1)});
+            const expr* input = op(rules.point_symbol_, {kernel.literal_maker_.make_literal(row & 1),
+                                                         kernel.literal_maker_.make_literal((row >> 1) & 1),
+                                                         kernel.literal_maker_.make_literal((row >> 2) & 1)});
             rows.push_back(rules.evaluator_.evaluate_condition_at(e, input).value());
         }
         return rows;
     }
     // a random formula over the three inputs and the constants, of every connective
     const expr* random_formula(std::mt19937& rng, int depth) {
-        const std::vector<const expr*> leaves{a, b, c, kernel.literals_.make_literal(0), kernel.literals_.make_literal(1)};
+        const std::vector<const expr*> leaves{a, b, c, kernel.literal_maker_.make_literal(0),
+                                              kernel.literal_maker_.make_literal(1)};
         if (depth == 0 || rng() % 4 == 0)
             return leaves[rng() % leaves.size()];
         const std::vector<uint32_t> binary{s.conjunction, s.disjunction, s.exclusion, s.equivalence,

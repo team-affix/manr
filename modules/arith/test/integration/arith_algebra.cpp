@@ -2,7 +2,8 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/arith_evaluator.hpp"
-#include "infrastructure/arith_literals.hpp"
+#include "infrastructure/arith_literal_maker.hpp"
+#include "infrastructure/arith_literal_table.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/symbol_table.hpp"
 #include "rules/arith_simplifier.hpp"
@@ -19,9 +20,12 @@ struct ArithAlgebraIntegrationTest : ::testing::Test {
         .add = symbols.intern_symbol("add"),
         .sub = symbols.intern_symbol("sub"),
         .mul = symbols.intern_symbol("mul")};
-    arith_literals<symbol_table, expr_pool> literals{symbols, pool};
-    arith_evaluator<decltype(literals), decltype(literals)> evaluator{literals, literals, vocabulary};
-    arith_simplifier<decltype(literals), decltype(literals)> simplifier{literals, literals, vocabulary};
+    arith_literal_table literal_table{};
+    arith_literal_maker<symbol_table, expr_pool, arith_literal_table> literal_maker{symbols, pool, literal_table};
+    arith_evaluator<decltype(literal_table), decltype(literal_maker)> evaluator{literal_table, literal_maker,
+                                                                                 vocabulary};
+    arith_simplifier<decltype(literal_table), decltype(literal_maker)> simplifier{literal_table, literal_maker,
+                                                                                   vocabulary};
     const expr* x = pool.make_functor(vocabulary.input, {});
     std::vector<rewrite> out{};
 
@@ -32,7 +36,7 @@ struct ArithAlgebraIntegrationTest : ::testing::Test {
         return results;
     }
 
-    const expr* lit(int64_t value) { return literals.make_literal(value); }
+    const expr* lit(int64_t value) { return literal_maker.make_literal(value); }
     const expr* add(const expr* l, const expr* r) { return pool.make_functor(vocabulary.add, {l, r}); }
     const expr* sub(const expr* l, const expr* r) { return pool.make_functor(vocabulary.sub, {l, r}); }
     const expr* mul(const expr* l, const expr* r) { return pool.make_functor(vocabulary.mul, {l, r}); }
@@ -42,8 +46,8 @@ struct ArithAlgebraIntegrationTest : ::testing::Test {
 
 TEST_F(ArithAlgebraIntegrationTest, ALiteralIsInternedOnceAndReadsBack) {
     EXPECT_EQ(lit(-3), lit(-3));
-    EXPECT_EQ(literals.find_value(lit(-3)), std::optional<int64_t>(-3));
-    EXPECT_FALSE(literals.find_value(x).has_value());
+    EXPECT_EQ(literal_table.find_value(lit(-3)), std::optional<int64_t>(-3));
+    EXPECT_FALSE(literal_table.find_value(x).has_value());
 }
 
 TEST_F(ArithAlgebraIntegrationTest, EvaluationBindsTheInputAndReturnsAnInternedLiteral) {
@@ -68,6 +72,6 @@ TEST_F(ArithAlgebraIntegrationTest, IdentitiesDropTheNeutralOperand) {
 }
 
 TEST_F(ArithAlgebraIntegrationTest, FoldingPast64BitsIsExact) {
-    simplifier.detect(mul(literals.make_literal(integer("9223372036854775807")), lit(2)), out);
-    EXPECT_EQ(perform(), std::vector<const expr*>{literals.make_literal(integer("18446744073709551614"))});
+    simplifier.detect(mul(literal_maker.make_literal(integer("9223372036854775807")), lit(2)), out);
+    EXPECT_EQ(perform(), std::vector<const expr*>{literal_maker.make_literal(integer("18446744073709551614"))});
 }

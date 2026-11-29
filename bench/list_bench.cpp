@@ -135,7 +135,7 @@ const expr* parse_list(list_fit_manifest& m, const std::string& text) {
             continue;
         item = item.substr(first);
         elements.push_back(item[0] == '?' ? m.kernel_.exprs_.make_var(static_cast<uint32_t>(std::stoi(item.substr(1))))
-                                          : m.kernel_.literals_.make_literal(std::stoi(item)));
+                                          : m.kernel_.literal_maker_.make_literal(std::stoi(item)));
     }
     return m.rule_set_.values_.make_list(elements);
 }
@@ -158,7 +158,7 @@ bool reproduces_holed(Manifest& m, const expr* best, const pw_data_point& point)
     for (const int filler : {0, 1}) {
         std::map<uint32_t, const expr*> filled;
         for (uint32_t hole = 0; hole < 10; ++hole)
-            filled.emplace(hole, m.kernel_.literals_.make_literal(filler));
+            filled.emplace(hole, m.kernel_.literal_maker_.make_literal(filler));
         const expr* input = m.rule_set_.piecewise_.matcher_.substitute_holes(point.input, filled);
         const std::optional<const expr*> value = m.rule_set_.pw_evaluator_.evaluate_at(best, input);
         if (value.has_value() && value.value() == point.output)

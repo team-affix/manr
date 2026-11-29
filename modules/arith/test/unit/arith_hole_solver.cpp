@@ -1,10 +1,12 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include "infrastructure/arith_hole_solver.hpp"
 #include "infrastructure/expr_pool.hpp"
+#include "infrastructure/hole_collector.hpp"
 #include "value_objects/integer.hpp"
 
 using ::testing::_;
@@ -19,6 +21,10 @@ struct MockFindLiteralValue {
 
 struct MockMakeLiteral {
     MOCK_METHOD(const expr*, make_literal, (const integer&));
+};
+
+struct MockCollectHoles {
+    MOCK_METHOD(void, collect_holes, (const expr*, std::set<uint32_t>&));
 };
 
 constexpr uint32_t k_add = 20;
@@ -38,14 +44,17 @@ struct ArithHoleSolverTest : ::testing::Test {
         ON_CALL(make_literal, make_literal(_)).WillByDefault(Invoke([this](const integer& value) {
             return literal(value.convert_to<int>());
         }));
+        ON_CALL(collect_holes, collect_holes(_, _)).WillByDefault(Invoke(&collector, &hole_collector::collect_holes));
     }
     const expr* literal(int value) { return pool.make_functor(static_cast<uint32_t>(value + 100), {}); }
 
     ::testing::NiceMock<MockFindLiteralValue> find_literal_value;
     ::testing::NiceMock<MockMakeLiteral> make_literal;
+    ::testing::NiceMock<MockCollectHoles> collect_holes;
+    hole_collector collector{};
     expr_pool pool{};
-    arith_hole_solver<MockFindLiteralValue, MockMakeLiteral, expr_pool> solver{find_literal_value, make_literal, pool,
-                                                                               k_add, k_sub, k_mul, k_pow};
+    arith_hole_solver<MockFindLiteralValue, MockMakeLiteral, expr_pool, MockCollectHoles> solver{
+        find_literal_value, make_literal, pool, collect_holes, k_add, k_sub, k_mul, k_pow};
     const expr* hole = pool.make_var(2);
     std::map<uint32_t, const expr*> bindings{};
 
@@ -152,4 +161,11 @@ TEST_F(ArithHoleSolverTest, AValueHoldingHolesIsSolvedForWhenTheFormsDiffer) {
     // ?2 * (3 - ?2) against 2 * ?2: -?2^2 + ?2 = 0 gives ?2 = 0 (or 1)
     const expr* pattern = pool.make_functor(k_mul, {hole, pool.make_functor(k_sub, {literal(3), hole})});
     EXPECT_EQ(solve(pattern, pool.make_functor(k_mul, {literal(2), hole})), only(0));
+}
+
+TEST_F(ArithHoleSolverTest, TheHolesOfAValueThatIsNotALiteralAreThoseTheCollectorFinds) {
+    // ?5 holds a hole, but a collector that finds none leaves nothing to move to the pattern's side
+    const expr* value = pool.make_var(5);
+    EXPECT_CALL(collect_holes, collect_holes(value, _)).WillOnce(Return());
+    EXPECT_FALSE(solve(pool.make_functor(k_mul, {literal(2), hole}), value).has_value());
 }

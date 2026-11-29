@@ -29,11 +29,11 @@ struct logic_fit_hypotheses_manifest {
     using kernel_t = poly_kernel_manifest;
 
     // ---- support: what the hypotheses use ----
-    struct evaluator_t : logic_evaluator<kernel_t::literals_t, kernel_t::literals_t> {
-        using logic_evaluator<kernel_t::literals_t, kernel_t::literals_t>::logic_evaluator;
+    struct evaluator_t : logic_evaluator<arith_literal_table, kernel_t::literal_maker_t> {
+        using logic_evaluator<arith_literal_table, kernel_t::literal_maker_t>::logic_evaluator;
     };
-    struct reader_t : logic_table_reader<kernel_t::literals_t> {
-        using logic_table_reader<kernel_t::literals_t>::logic_table_reader;
+    struct reader_t : logic_table_reader<arith_literal_table> {
+        using logic_table_reader<arith_literal_table>::logic_table_reader;
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
@@ -50,9 +50,9 @@ struct logic_fit_hypotheses_manifest {
         using pw_combined_proposer<parities_t, covers_t, primitives_t>::pw_combined_proposer;
     };
     struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
-                                                             kernel_t::literals_t, expr_pool> {
-        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer, kernel_t::literals_t,
-                                               expr_pool>::logic_bidecomposition_hypotheses;
+                                                             kernel_t::literal_maker_t, expr_pool> {
+        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
+                                               kernel_t::literal_maker_t, expr_pool>::logic_bidecomposition_hypotheses;
     };
     using hypotheses_base_t = pw_combined_proposer<
         leaves_t,

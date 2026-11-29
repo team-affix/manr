@@ -12,8 +12,8 @@ struct poly_local_rules_manifest {
     using kernel_t = poly_kernel_manifest;
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct low_level_t : poly_local_rules<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using poly_local_rules<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::poly_local_rules;
+    struct low_level_t : poly_local_rules<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using poly_local_rules<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::poly_local_rules;
     };
 
     // ---- the rule lists ----

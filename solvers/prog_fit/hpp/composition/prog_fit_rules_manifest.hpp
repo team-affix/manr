@@ -48,24 +48,25 @@ struct prog_fit_rules_manifest {
         using abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table,
                               abs_index_table>::abs_index_maker;
     };
-    struct interpreter_t : prog_interpreter<abs_index_table, kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using prog_interpreter<abs_index_table, kernel_t::literals_t, kernel_t::literals_t,
+    struct interpreter_t : prog_interpreter<abs_index_table, arith_literal_table, kernel_t::literal_maker_t,
+                                            expr_pool> {
+        using prog_interpreter<abs_index_table, arith_literal_table, kernel_t::literal_maker_t,
                                expr_pool>::prog_interpreter;
     };
     struct pw_evaluator_t : pw_evaluator<interpreter_t, interpreter_t> {
         using pw_evaluator<interpreter_t, interpreter_t>::pw_evaluator;
     };
-    struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
-        using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
+    struct function_maker_t : abs_function_maker<kernel_t::literal_maker_t, expr_pool> {
+        using abs_function_maker<kernel_t::literal_maker_t, expr_pool>::abs_function_maker;
     };
-    struct parser_t : prog_value_parser<kernel_t::literals_t, expr_pool, symbol_table, expr_pool> {
-        using prog_value_parser<kernel_t::literals_t, expr_pool, symbol_table, expr_pool>::prog_value_parser;
+    struct parser_t : prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool> {
+        using prog_value_parser<kernel_t::literal_maker_t, expr_pool, symbol_table, expr_pool>::prog_value_parser;
     };
-    struct matcher_t : prog_relation_matcher<kernel_t::literals_t> {
-        using prog_relation_matcher<kernel_t::literals_t>::prog_relation_matcher;
+    struct matcher_t : prog_relation_matcher<arith_literal_table> {
+        using prog_relation_matcher<arith_literal_table>::prog_relation_matcher;
     };
-    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
-        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
+    struct binder_counter_t : abs_binder_counter<arith_literal_table> {
+        using abs_binder_counter<arith_literal_table>::abs_binder_counter;
     };
     struct bound_counter_t : abs_bound_counter<binder_counter_t> {
         using abs_bound_counter<binder_counter_t>::abs_bound_counter;
@@ -76,21 +77,22 @@ struct prog_fit_rules_manifest {
     struct substituter_t : abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool> {
         using abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool>::abs_substituter;
     };
-    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool> {
-        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool>::abs_reducer;
+    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literal_maker_t, expr_pool> {
+        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literal_maker_t,
+                          expr_pool>::abs_reducer;
     };
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
     struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
         using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
-    using programs_base_t = prog_enumerative_hypotheses<interpreter_t, matcher_t, kernel_t::literals_t,
-                                                        kernel_t::literals_t, index_maker_t, expr_pool>;
+    using programs_base_t = prog_enumerative_hypotheses<interpreter_t, matcher_t, arith_literal_table,
+                                                        kernel_t::literal_maker_t, index_maker_t, expr_pool>;
     struct programs_t : programs_base_t {
         using programs_base_t::programs_base_t;
     };
     using compositions_base_t = prog_decomposing_hypotheses<programs_t, programs_t, interpreter_t, matcher_t,
-                                                            kernel_t::literals_t, kernel_t::literals_t, index_maker_t,
-                                                            expr_pool, expr_pool>;
+                                                            arith_literal_table, kernel_t::literal_maker_t,
+                                                            index_maker_t, expr_pool, expr_pool>;
     struct compositions_t : compositions_base_t {
         using compositions_base_t::compositions_base_t;
     };
@@ -102,9 +104,10 @@ struct prog_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, kernel_t::literals_t> {
+    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                               kernel_t::literal_maker_t> {
         using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    kernel_t::literals_t>::pw_fit_rules_manifest;
+                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
     };
 
     // a fragment that recurs around different arguments, named once as a helper (`let` and `app`)

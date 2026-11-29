@@ -49,12 +49,12 @@ struct LogicFitIntegrationTest : ::testing::Test {
     }
     std::optional<integer> value_at(const expr* e, int a, int b, int c) {
         const expr* input = kernel.exprs_.make_functor(
-            rules.point_symbol_, {kernel.literals_.make_literal(a), kernel.literals_.make_literal(b),
-                                  kernel.literals_.make_literal(c)});
+            rules.point_symbol_, {kernel.literal_maker_.make_literal(a), kernel.literal_maker_.make_literal(b),
+                                  kernel.literal_maker_.make_literal(c)});
         const std::optional<const expr*> value = rules.pw_evaluator_.evaluate_at(e, input);
         if (!value.has_value())
             return std::nullopt;
-        return kernel.literals_.find_value(value.value());
+        return kernel.literal_table_.find_value(value.value());
     }
 };
 
@@ -86,7 +86,7 @@ TEST_F(LogicFitIntegrationTest, TheEvaluatorComputesEveryConnective) {
 }
 
 TEST_F(LogicFitIntegrationTest, TheEvaluatorHasNoValueForAnotherLiteral) {
-    EXPECT_FALSE(value_at(kernel.literals_.make_literal(2), 0, 0, 0).has_value());
+    EXPECT_FALSE(value_at(kernel.literal_maker_.make_literal(2), 0, 0, 0).has_value());
 }
 
 TEST_F(LogicFitIntegrationTest, TheParityDetectorReadsAnXorChain) {

@@ -63,8 +63,8 @@ struct poly_fit_rules_manifest {
         using abs_index_maker<symbol_table, expr_pool, abs_index_table, abs_index_table,
                               abs_index_table>::abs_index_maker;
     };
-    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
-        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
+    struct binder_counter_t : abs_binder_counter<arith_literal_table> {
+        using abs_binder_counter<arith_literal_table>::abs_binder_counter;
     };
     struct bound_counter_t : abs_bound_counter<binder_counter_t> {
         using abs_bound_counter<binder_counter_t>::abs_bound_counter;
@@ -75,14 +75,15 @@ struct poly_fit_rules_manifest {
     struct substituter_t : abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool> {
         using abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool>::abs_substituter;
     };
-    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool> {
-        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool>::abs_reducer;
+    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literal_maker_t, expr_pool> {
+        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literal_maker_t,
+                          expr_pool>::abs_reducer;
     };
-    struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
-        using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
+    struct function_maker_t : abs_function_maker<kernel_t::literal_maker_t, expr_pool> {
+        using abs_function_maker<kernel_t::literal_maker_t, expr_pool>::abs_function_maker;
     };
-    using numbers_base_t = num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, kernel_t::literals_t,
-                                         kernel_t::literals_t, num_prime_table, num_prime_table>;
+    using numbers_base_t = num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, arith_literal_table,
+                                         kernel_t::literal_maker_t, num_prime_table, num_prime_table>;
     struct numbers_t : numbers_base_t {
         using numbers_base_t::numbers_base_t;
     };
@@ -108,17 +109,17 @@ struct poly_fit_rules_manifest {
         using poly_iteration_hypotheses<fit_t::converter_t, poly_interpolator, poly_interpolator, kernel_t::renderer_t,
                                         index_maker_t, expr_pool>::poly_iteration_hypotheses;
     };
-    using primes_base_t = num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool>;
+    using primes_base_t = num_prime_hypotheses<arith_literal_table, num_prime_table, num_prime_table, expr_pool>;
     struct primes_t : primes_base_t {
         using primes_base_t::primes_base_t;
     };
-    struct atoms_t : num_condition_atoms<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using num_condition_atoms<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::num_condition_atoms;
+    struct atoms_t : num_condition_atoms<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using num_condition_atoms<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::num_condition_atoms;
     };
     using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
     using combinations_base_t =
-        logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_cost_measurer, kernel_t::literals_t,
-                                   kernel_t::literals_t, expr_pool>;
+        logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_cost_measurer, arith_literal_table,
+                                   kernel_t::literal_maker_t, expr_pool>;
     struct combinations_t : combinations_base_t {
         using combinations_base_t::combinations_base_t;
     };
@@ -126,7 +127,7 @@ struct poly_fit_rules_manifest {
         using pw_combined_proposer<primes_t, combinations_t>::pw_combined_proposer;
     };
     using guarded_base_t = pw_guarded_hypotheses<conditions_union_t, atoms_t, fit_t::hypotheses_t, fit_t::interpolations_t, body_t, expr_cost_measurer,
-                                                 kernel_t::literals_t, expr_pool>;
+                                                 kernel_t::literal_maker_t, expr_pool>;
     struct guarded_t : guarded_base_t {
         using guarded_base_t::guarded_base_t;
     };
@@ -139,9 +140,10 @@ struct poly_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, kernel_t::literals_t> {
+    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                               kernel_t::literal_maker_t> {
         using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    kernel_t::literals_t>::pw_fit_rules_manifest;
+                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
     };
 
     // ---- the rule lists ----

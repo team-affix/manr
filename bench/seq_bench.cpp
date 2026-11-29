@@ -108,7 +108,7 @@ std::vector<pw_data_point> find_points(Manifest& m, const seq_problem& p, const 
     uint32_t next = 1;
     for (const auto& [index, coefficient] : p.holes) {
         const expr* hole = m.kernel_.exprs_.make_var(next++);
-        const expr* scale = m.kernel_.literals_.make_literal(coefficient);
+        const expr* scale = m.kernel_.literal_maker_.make_literal(coefficient);
         points[index].output =
             coefficient == 1 ? hole : m.kernel_.exprs_.make_functor(m.kernel_.poly_symbols_.mul, {scale, hole});
     }
@@ -153,7 +153,7 @@ outcome run_open_list(const seq_problem& p, const std::vector<poly_sample>& samp
     for (size_t index = samples.size(); index-- > 0;) {
         const auto hole = unknown.find(index);
         const expr* term = hole == unknown.end()
-                               ? kernel.literals_.make_literal(samples[index].output)
+                               ? kernel.literal_maker_.make_literal(samples[index].output)
                                : kernel.exprs_.make_var(static_cast<uint32_t>(std::distance(unknown.begin(), hole) + 1));
         list = kernel.exprs_.make_functor(kernel.symbols_.intern_symbol("cons"), {term, list});
     }
@@ -167,7 +167,7 @@ outcome run_open_list(const seq_problem& p, const std::vector<poly_sample>& samp
     const seq_symbols& symbols = m.rule_set_.seq_symbols_;
     bool sound = best == list;
     for (size_t index = 0; index < samples.size() && !sound; ++index) {
-        const expr* at = kernel.literals_.make_literal(static_cast<int>(index));
+        const expr* at = kernel.literal_maker_.make_literal(static_cast<int>(index));
         const expr* point = kernel.exprs_.make_functor(m.rule_set_.point_symbol_, {at});
         std::optional<const expr*> term;
         if (top.id == symbols.tabulation)
@@ -178,7 +178,7 @@ outcome run_open_list(const seq_problem& p, const std::vector<poly_sample>& samp
             term = m.rule_set_.pw_evaluator_.evaluate_at(kernel.exprs_.make_functor(symbols.recurrence, args), point);
         }
         const bool checked = !unknown.contains(index);
-        if (checked && (!term.has_value() || term.value() != kernel.literals_.make_literal(samples[index].output)))
+        if (checked && (!term.has_value() || term.value() != kernel.literal_maker_.make_literal(samples[index].output)))
             break;
         sound = index + 1 == samples.size();
     }
@@ -276,7 +276,8 @@ outcome run_expression(const expression_problem& p) {
     const expr* bound_best = m.rule_set_.piecewise_.matcher_.substitute_holes(record.best(), bindings);
     bool sound = true;
     for (int index = 0; index <= 12; ++index) {
-        const expr* point = m.kernel_.exprs_.make_functor(m.rule_set_.point_symbol_, {m.kernel_.literals_.make_literal(index)});
+        const expr* point = m.kernel_.exprs_.make_functor(m.rule_set_.point_symbol_,
+                                                          {m.kernel_.literal_maker_.make_literal(index)});
         const std::optional<const expr*> expected = m.rule_set_.pw_evaluator_.evaluate_at(bound_input, point);
         const std::optional<const expr*> value = m.rule_set_.pw_evaluator_.evaluate_at(bound_best, point);
         sound = sound && expected.has_value() && value.has_value() && value.value() == expected.value();

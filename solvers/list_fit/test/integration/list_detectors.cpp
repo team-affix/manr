@@ -102,7 +102,7 @@ TEST_F(ListDetectorsIntegrationTest, TheFilterDetectorCombinesThresholdsWhenNoOn
                                          })),
                                          out);
     ASSERT_FALSE(out.empty());
-    const auto literal = [&](int value) { return manifest.kernel_.literals_.make_literal(value); };
+    const auto literal = [&](int value) { return manifest.kernel_.literal_maker_.make_literal(value); };
     const expr* input = rules.values_.make_list({literal(-12), literal(0), literal(9), literal(0), literal(-1)});
     const expr* nonzero = rules.values_.make_list({literal(-12), literal(9), literal(-1)});
     for (const expr* proposal : out)
@@ -501,9 +501,9 @@ TEST_F(ListDetectorsIntegrationTest, TheFilterDetectorReadsAConditionOfThreePred
     std::vector<const expr*> input;
     std::vector<const expr*> expected;
     for (const integer& value : fresh) {
-        input.push_back(manifest.kernel_.literals_.make_literal(value));
+        input.push_back(manifest.kernel_.literal_maker_.make_literal(value));
         if (condition(value))
-            expected.push_back(manifest.kernel_.literals_.make_literal(value));
+            expected.push_back(manifest.kernel_.literal_maker_.make_literal(value));
     }
     const expr* smallest = out.front();
     for (const expr* proposal : out)

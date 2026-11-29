@@ -55,7 +55,7 @@ TEST_F(AbsReducerIntegrationTest, AnIndexPastTheBinderIsShiftedWhenTheLambdaGoes
 
 TEST_F(AbsReducerIntegrationTest, ALamsTakesItsFirstArgumentAsItsOutermostIndex) {
     const expr* difference = kernel.exprs_.make_functor(rules.abs_symbols_.lambdas,
-                                                        {kernel.literals_.make_literal(2), parse("#1 - #0")});
+                                                        {kernel.literal_maker_.make_literal(2), parse("#1 - #0")});
     EXPECT_EQ(reduced(app(app(difference, parse("7")), parse("3"))), "7 - 3");
 }
 
@@ -71,6 +71,7 @@ TEST_F(AbsReducerIntegrationTest, AReductionThatDoesNotFinishHasNoResult) {
 TEST_F(AbsReducerIntegrationTest, AClosedModelWithAHelperIsAppliedToTheInput) {
     const expr* helper = lam(parse("#0^2 + 1"));
     const expr* model = lam(let(helper, app(parse("#0"), app(parse("#0"), parse("#1")))));
-    const expr* input = kernel.exprs_.make_functor(rules.point_symbol_, {kernel.literals_.make_literal(2)});
-    EXPECT_EQ(rules.pw_evaluator_.evaluate_at(model, input), std::optional<const expr*>{kernel.literals_.make_literal(26)});
+    const expr* input = kernel.exprs_.make_functor(rules.point_symbol_, {kernel.literal_maker_.make_literal(2)});
+    EXPECT_EQ(rules.pw_evaluator_.evaluate_at(model, input),
+              std::optional<const expr*>{kernel.literal_maker_.make_literal(26)});
 }

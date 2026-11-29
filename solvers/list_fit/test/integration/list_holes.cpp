@@ -17,7 +17,7 @@ struct ListHolesIntegrationTest : ::testing::Test {
     list_fit_rules_manifest& rules = manifest.rule_set_;
     std::vector<rewrite> out{};
 
-    const expr* literal(int value) { return manifest.kernel_.literals_.make_literal(value); }
+    const expr* literal(int value) { return manifest.kernel_.literal_maker_.make_literal(value); }
 
     // squares of every list of up to 2 elements in [-2, 2], plus the given case, under an open catch-all
     const expr* squares_with(const expr* input, const expr* output) {

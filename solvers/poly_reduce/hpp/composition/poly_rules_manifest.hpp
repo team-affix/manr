@@ -32,8 +32,8 @@ struct poly_rules_manifest {
     using kernel_t = poly_kernel_manifest;
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct low_level_t : poly_local_rules<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using poly_local_rules<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::poly_local_rules;
+    struct low_level_t : poly_local_rules<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using poly_local_rules<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::poly_local_rules;
     };
     using collector_base_t = poly_collector<kernel_t::expander_t, kernel_t::renderer_t, kernel_t::renderer_t, expr_cost_measurer>;
     struct collector_t : collector_base_t {
@@ -49,18 +49,20 @@ struct poly_rules_manifest {
         using factor_base_t::factor_base_t;
     };
     using power_base_t = poly_power_detector<kernel_t::expander_t, kernel_t::roots_t, kernel_t::renderer_t,
-                                             kernel_t::renderer_t, expr_pool, kernel_t::literals_t, expr_cost_measurer>;
+                                             kernel_t::renderer_t, expr_pool, kernel_t::literal_maker_t,
+                                             expr_cost_measurer>;
     struct power_t : power_base_t {
         using power_base_t::power_base_t;
     };
     struct splitter_t
-        : poly_component_splitter<kernel_t::expander_t, kernel_t::renderer_t, expr_pool, kernel_t::literals_t> {
+        : poly_component_splitter<kernel_t::expander_t, kernel_t::renderer_t, expr_pool, kernel_t::literal_maker_t> {
         using poly_component_splitter<kernel_t::expander_t, kernel_t::renderer_t, expr_pool,
-                                      kernel_t::literals_t>::poly_component_splitter;
+                                      kernel_t::literal_maker_t>::poly_component_splitter;
     };
     struct like_terms_t
-        : poly_like_terms<kernel_t::expander_t, kernel_t::literals_t, expr_pool, kernel_t::literals_t, expr_cost_measurer> {
-        using poly_like_terms<kernel_t::expander_t, kernel_t::literals_t, expr_pool, kernel_t::literals_t,
+        : poly_like_terms<kernel_t::expander_t, arith_literal_table, expr_pool, kernel_t::literal_maker_t,
+                          expr_cost_measurer> {
+        using poly_like_terms<kernel_t::expander_t, arith_literal_table, expr_pool, kernel_t::literal_maker_t,
                               expr_cost_measurer>::poly_like_terms;
     };
     using quotients_base_t = rat_quotient_canceller<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
@@ -70,7 +72,8 @@ struct poly_rules_manifest {
     };
     using fractions_base_t = rat_fraction_combiner<kernel_t::expander_t, poly_arithmetic, poly_arithmetic,
                                                    poly_arithmetic, poly_arithmetic, poly_arithmetic, poly_arithmetic,
-                                                   kernel_t::literals_t, kernel_t::renderer_t, expr_pool, expr_cost_measurer>;
+                                                   arith_literal_table, kernel_t::renderer_t, expr_pool,
+                                                   expr_cost_measurer>;
     struct fractions_t : fractions_base_t {
         using fractions_base_t::fractions_base_t;
     };

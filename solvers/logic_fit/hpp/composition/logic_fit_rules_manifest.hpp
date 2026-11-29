@@ -49,14 +49,14 @@
 struct logic_fit_rules_manifest {
     using kernel_t = poly_kernel_manifest;
     // ---- support: what the hypotheses and rules use ----
-    struct converter_t : poly_sample_converter<kernel_t::literals_t, expr_pool, kernel_t::literals_t> {
-        using poly_sample_converter<kernel_t::literals_t, expr_pool, kernel_t::literals_t>::poly_sample_converter;
+    struct converter_t : poly_sample_converter<kernel_t::literal_maker_t, expr_pool, arith_literal_table> {
+        using poly_sample_converter<kernel_t::literal_maker_t, expr_pool, arith_literal_table>::poly_sample_converter;
     };
-    struct evaluator_t : logic_evaluator<kernel_t::literals_t, kernel_t::literals_t> {
-        using logic_evaluator<kernel_t::literals_t, kernel_t::literals_t>::logic_evaluator;
+    struct evaluator_t : logic_evaluator<arith_literal_table, kernel_t::literal_maker_t> {
+        using logic_evaluator<arith_literal_table, kernel_t::literal_maker_t>::logic_evaluator;
     };
-    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
-        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
+    struct binder_counter_t : abs_binder_counter<arith_literal_table> {
+        using abs_binder_counter<arith_literal_table>::abs_binder_counter;
     };
     struct applying_t : abs_applying_evaluator<binder_counter_t, evaluator_t> {
         using abs_applying_evaluator<binder_counter_t, evaluator_t>::abs_applying_evaluator;
@@ -64,11 +64,11 @@ struct logic_fit_rules_manifest {
     struct pw_evaluator_t : pw_evaluator<applying_t, evaluator_t> {
         using pw_evaluator<applying_t, evaluator_t>::pw_evaluator;
     };
-    struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
-        using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
+    struct function_maker_t : abs_function_maker<kernel_t::literal_maker_t, expr_pool> {
+        using abs_function_maker<kernel_t::literal_maker_t, expr_pool>::abs_function_maker;
     };
-    struct reader_t : logic_table_reader<kernel_t::literals_t> {
-        using logic_table_reader<kernel_t::literals_t>::logic_table_reader;
+    struct reader_t : logic_table_reader<arith_literal_table> {
+        using logic_table_reader<arith_literal_table>::logic_table_reader;
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
@@ -87,17 +87,17 @@ struct logic_fit_rules_manifest {
     struct inner_t : pw_combined_proposer<parities_t, primitives_t> {
         using pw_combined_proposer<parities_t, primitives_t>::pw_combined_proposer;
     };
-    struct decompositions_t : logic_decomposition_hypotheses<reader_t, inner_t, kernel_t::literals_t, expr_pool> {
-        using logic_decomposition_hypotheses<reader_t, inner_t, kernel_t::literals_t,
+    struct decompositions_t : logic_decomposition_hypotheses<reader_t, inner_t, kernel_t::literal_maker_t, expr_pool> {
+        using logic_decomposition_hypotheses<reader_t, inner_t, kernel_t::literal_maker_t,
                                              expr_pool>::logic_decomposition_hypotheses;
     };
     struct leaves_t : pw_combined_proposer<parities_t, covers_t, primitives_t> {
         using pw_combined_proposer<parities_t, covers_t, primitives_t>::pw_combined_proposer;
     };
     struct compositions_t : logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
-                                                             kernel_t::literals_t, expr_pool> {
-        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer, kernel_t::literals_t,
-                                               expr_pool>::logic_bidecomposition_hypotheses;
+                                                             kernel_t::literal_maker_t, expr_pool> {
+        using logic_bidecomposition_hypotheses<leaves_t, reader_t, evaluator_t, expr_cost_measurer,
+                                               kernel_t::literal_maker_t, expr_pool>::logic_bidecomposition_hypotheses;
     };
     using hypotheses_base_t = pw_combined_proposer<
         constants_t,
@@ -111,20 +111,21 @@ struct logic_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, kernel_t::literals_t> {
+    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                               kernel_t::literal_maker_t> {
         using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    kernel_t::literals_t>::pw_fit_rules_manifest;
+                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
     };
     struct refits_t : pw_combined_proposer<leaves_t, compositions_t> {
         using pw_combined_proposer<leaves_t, compositions_t>::pw_combined_proposer;
     };
-    struct refitter_t : logic_formula_refitter<expr_cost_measurer, evaluator_t, refits_t, kernel_t::literals_t,
-                                               kernel_t::literals_t, expr_pool> {
-        using logic_formula_refitter<expr_cost_measurer, evaluator_t, refits_t, kernel_t::literals_t,
-                                     kernel_t::literals_t, expr_pool>::logic_formula_refitter;
+    struct refitter_t : logic_formula_refitter<expr_cost_measurer, evaluator_t, refits_t, arith_literal_table,
+                                               kernel_t::literal_maker_t, expr_pool> {
+        using logic_formula_refitter<expr_cost_measurer, evaluator_t, refits_t, arith_literal_table,
+                                     kernel_t::literal_maker_t, expr_pool>::logic_formula_refitter;
     };
-    struct simplifier_t : logic_simplifier<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using logic_simplifier<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::logic_simplifier;
+    struct simplifier_t : logic_simplifier<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using logic_simplifier<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::logic_simplifier;
     };
 
     // ---- the rule lists ----

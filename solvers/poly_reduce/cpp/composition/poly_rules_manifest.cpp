@@ -2,23 +2,25 @@
 #include <string>
 
 poly_rules_manifest::poly_rules_manifest(kernel_t& kernel)
-    : low_level_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.poly_symbols_, kernel.limits_.max_exponent)
+    : low_level_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.poly_symbols_,
+                 kernel.limits_.max_exponent)
     , collector_(kernel.expander_, kernel.renderer_, kernel.renderer_, kernel.cost_measurer_)
     , horner_(kernel.expander_, kernel.horner_, kernel.cost_measurer_)
     , factor_(kernel.expander_, kernel.divisibility_, kernel.arithmetic_, kernel.linear_factors_, kernel.renderer_,
               kernel.renderer_, kernel.exprs_, kernel.cost_measurer_,
               kernel.poly_symbols_, kernel.limits_.max_factor_candidates, kernel.limits_.max_constant_divisors,
               kernel.limits_.max_constant_divisor)
-    , power_(kernel.expander_, kernel.roots_, kernel.renderer_, kernel.renderer_, kernel.exprs_, kernel.literals_,
+    , power_(kernel.expander_, kernel.roots_, kernel.renderer_, kernel.renderer_, kernel.exprs_, kernel.literal_maker_,
              kernel.cost_measurer_, kernel.poly_symbols_, kernel.limits_.max_power_degree)
-    , splitter_(kernel.expander_, kernel.renderer_, kernel.exprs_, kernel.literals_, kernel.poly_symbols_)
-    , like_terms_(kernel.expander_, kernel.literals_, kernel.exprs_, kernel.literals_, kernel.cost_measurer_,
+    , splitter_(kernel.expander_, kernel.renderer_, kernel.exprs_, kernel.literal_maker_, kernel.poly_symbols_)
+    , like_terms_(kernel.expander_, kernel.literal_table_, kernel.exprs_, kernel.literal_maker_, kernel.cost_measurer_,
                   kernel.poly_symbols_)
     , rat_symbols_{.quotient = kernel.symbols_.intern_symbol("div")}
     , quotients_(kernel.expander_, kernel.arithmetic_, kernel.arithmetic_, kernel.renderer_, kernel.exprs_, kernel.cost_measurer_,
                  rat_symbols_)
     , fractions_(kernel.expander_, kernel.arithmetic_, kernel.arithmetic_, kernel.arithmetic_, kernel.arithmetic_,
-                 kernel.arithmetic_, kernel.arithmetic_, kernel.literals_, kernel.renderer_, kernel.exprs_, kernel.cost_measurer_,
+                 kernel.arithmetic_, kernel.arithmetic_, kernel.literal_table_, kernel.renderer_, kernel.exprs_,
+                 kernel.cost_measurer_,
                  rat_symbols_, kernel.poly_symbols_)
     , linear_solver_()
     , holes_(kernel.expander_, kernel.renderer_, kernel.renderer_, kernel.arithmetic_, kernel.arithmetic_,

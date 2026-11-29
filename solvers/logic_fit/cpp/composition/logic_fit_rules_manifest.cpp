@@ -21,13 +21,13 @@ logic_fit_rules_manifest::logic_fit_rules_manifest(
                      .multiplexer = kernel.symbols_.intern_symbol("mux")}
     , point_symbol_(kernel.symbols_.intern_symbol("point"))
     , variables_(intern_inputs(kernel, arity))
-    , converter_(kernel.literals_, kernel.exprs_, kernel.literals_, point_symbol_, variables_.size())
-    , evaluator_(kernel.literals_, kernel.literals_, logic_symbols_, variables_)
-    , binder_counter_(kernel.literals_, abs_symbols_)
+    , converter_(kernel.literal_maker_, kernel.exprs_, kernel.literal_table_, point_symbol_, variables_.size())
+    , evaluator_(kernel.literal_table_, kernel.literal_maker_, logic_symbols_, variables_)
+    , binder_counter_(kernel.literal_table_, abs_symbols_)
     , applying_(binder_counter_, evaluator_)
     , pw_evaluator_(applying_, evaluator_, pw_symbols_)
-    , function_maker_(kernel.literals_, kernel.exprs_, abs_symbols_)
-    , reader_(kernel.literals_, variables_.size())
+    , function_maker_(kernel.literal_maker_, kernel.exprs_, abs_symbols_)
+    , reader_(kernel.literal_table_, variables_.size())
     , constants_(kernel.cost_measurer_)
     , parity_solver_()
     , parities_(reader_, parity_solver_, kernel.exprs_, logic_symbols_, variables_)
@@ -35,17 +35,17 @@ logic_fit_rules_manifest::logic_fit_rules_manifest(
     , covers_(reader_, cover_solver_, kernel.exprs_, logic_symbols_, variables_)
     , primitives_(reader_, kernel.exprs_, logic_symbols_, variables_)
     , inner_(parities_, primitives_)
-    , decompositions_(reader_, inner_, kernel.literals_, kernel.exprs_, logic_symbols_, variables_, point_symbol_)
+    , decompositions_(reader_, inner_, kernel.literal_maker_, kernel.exprs_, logic_symbols_, variables_, point_symbol_)
     , leaves_(parities_, covers_, primitives_)
-    , compositions_(leaves_, reader_, evaluator_, kernel.cost_measurer_, kernel.literals_, kernel.exprs_, logic_symbols_,
-                    point_symbol_, variables_)
+    , compositions_(leaves_, reader_, evaluator_, kernel.cost_measurer_, kernel.literal_maker_, kernel.exprs_,
+                    logic_symbols_, point_symbol_, variables_)
     , hypotheses_(constants_, parities_, covers_, primitives_, decompositions_, compositions_)
-    , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literals_, kernel.exprs_, pw_symbols_,
-                 point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub, kernel.poly_symbols_.mul,
-                 kernel.poly_symbols_.pow)
-    , simplifier_(kernel.literals_, kernel.literals_, kernel.exprs_, logic_symbols_)
+    , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
+                 kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,
+                 kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
+    , simplifier_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, logic_symbols_)
     , refits_(leaves_, compositions_)
-    , refitter_(kernel.cost_measurer_, evaluator_, refits_, kernel.literals_, kernel.literals_, kernel.exprs_,
+    , refitter_(kernel.cost_measurer_, evaluator_, refits_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_,
                 logic_symbols_, variables_, point_symbol_)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, simplifier_, refitter_)
     , root_rules_()

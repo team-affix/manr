@@ -101,19 +101,19 @@ struct list_fit_rules_manifest {
     struct values_t : list_values<expr_pool> {
         using list_values<expr_pool>::list_values;
     };
-    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
-        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
+    struct binder_counter_t : abs_binder_counter<arith_literal_table> {
+        using abs_binder_counter<arith_literal_table>::abs_binder_counter;
     };
     struct body_finder_t : abs_body_finder<binder_counter_t> {
         using abs_body_finder<binder_counter_t>::abs_body_finder;
     };
-    struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
-        using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
+    struct function_maker_t : abs_function_maker<kernel_t::literal_maker_t, expr_pool> {
+        using abs_function_maker<kernel_t::literal_maker_t, expr_pool>::abs_function_maker;
     };
-    struct numbers_t : num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, kernel_t::literals_t, kernel_t::literals_t, num_prime_table,
-                                     num_prime_table> {
-        using num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, kernel_t::literals_t, kernel_t::literals_t, num_prime_table,
-                            num_prime_table>::num_evaluator;
+    struct numbers_t : num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, arith_literal_table,
+                                     kernel_t::literal_maker_t, num_prime_table, num_prime_table> {
+        using num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, arith_literal_table, kernel_t::literal_maker_t,
+                            num_prime_table, num_prime_table>::num_evaluator;
     };
     struct conditions_t : logic_condition_evaluator<numbers_t> {
         using logic_condition_evaluator<numbers_t>::logic_condition_evaluator;
@@ -121,10 +121,10 @@ struct list_fit_rules_manifest {
     struct element_values_t : pw_evaluator<numbers_t, conditions_t> {
         using pw_evaluator<numbers_t, conditions_t>::pw_evaluator;
     };
-    struct step_numbers_t : num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, kernel_t::literals_t, kernel_t::literals_t, num_prime_table,
-                                          num_prime_table> {
-        using num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, kernel_t::literals_t, kernel_t::literals_t, num_prime_table,
-                            num_prime_table>::num_evaluator;
+    struct step_numbers_t : num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, arith_literal_table,
+                                          kernel_t::literal_maker_t, num_prime_table, num_prime_table> {
+        using num_evaluator<fit_t::pw_evaluator_t, fit_t::conditions_t, arith_literal_table, kernel_t::literal_maker_t,
+                            num_prime_table, num_prime_table>::num_evaluator;
     };
     struct step_conditions_t : logic_condition_evaluator<step_numbers_t> {
         using logic_condition_evaluator<step_numbers_t>::logic_condition_evaluator;
@@ -132,7 +132,7 @@ struct list_fit_rules_manifest {
     struct step_values_t : pw_evaluator<step_numbers_t, step_conditions_t> {
         using pw_evaluator<step_numbers_t, step_conditions_t>::pw_evaluator;
     };
-    using evaluator_base_t = list_evaluator<values_t, values_t, expr_pool, kernel_t::literals_t, element_values_t,
+    using evaluator_base_t = list_evaluator<values_t, values_t, expr_pool, arith_literal_table, element_values_t,
                                             conditions_t, step_values_t, body_finder_t, binder_counter_t>;
     struct evaluator_t : evaluator_base_t {
         using evaluator_base_t::evaluator_base_t;
@@ -158,29 +158,31 @@ struct list_fit_rules_manifest {
     struct substituter_t : abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool> {
         using abs_substituter<abs_index_table, shifter_t, bound_counter_t, expr_pool>::abs_substituter;
     };
-    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool> {
-        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literals_t, expr_pool>::abs_reducer;
+    struct reducer_t : abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literal_maker_t, expr_pool> {
+        using abs_reducer<substituter_t, shifter_t, binder_counter_t, kernel_t::literal_maker_t,
+                          expr_pool>::abs_reducer;
     };
     struct pw_evaluator_t : abs_evaluator<reducer_t, plain_evaluator_t> {
         using abs_evaluator<reducer_t, plain_evaluator_t>::abs_evaluator;
     };
-    struct converter_t : list_sample_converter<values_t, kernel_t::literals_t> {
-        using list_sample_converter<values_t, kernel_t::literals_t>::list_sample_converter;
+    struct converter_t : list_sample_converter<values_t, kernel_t::literal_maker_t> {
+        using list_sample_converter<values_t, kernel_t::literal_maker_t>::list_sample_converter;
     };
 
     // ---- hypotheses: add one's type here, then to `hypotheses_t` ----
     struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
         using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
-    struct primes_t : num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool> {
-        using num_prime_hypotheses<kernel_t::literals_t, num_prime_table, num_prime_table, expr_pool>::num_prime_hypotheses;
+    struct primes_t : num_prime_hypotheses<arith_literal_table, num_prime_table, num_prime_table, expr_pool> {
+        using num_prime_hypotheses<arith_literal_table, num_prime_table, num_prime_table,
+                                   expr_pool>::num_prime_hypotheses;
     };
-    struct atoms_t : num_condition_atoms<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using num_condition_atoms<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::num_condition_atoms;
+    struct atoms_t : num_condition_atoms<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using num_condition_atoms<arith_literal_table, kernel_t::literal_maker_t, expr_pool>::num_condition_atoms;
     };
     using formulas_t = logic_fit_hypotheses_manifest::hypotheses_t;
     using combinations_base_t = logic_condition_hypotheses<atoms_t, conditions_t, formulas_t, expr_cost_measurer,
-                                                           kernel_t::literals_t, kernel_t::literals_t, expr_pool>;
+                                                           arith_literal_table, kernel_t::literal_maker_t, expr_pool>;
     struct combinations_t : combinations_base_t {
         using combinations_base_t::combinations_base_t;
     };
@@ -188,19 +190,19 @@ struct list_fit_rules_manifest {
         using pw_combined_proposer<primes_t, combinations_t>::pw_combined_proposer;
     };
     using guarded_base_t = pw_guarded_hypotheses<conditions_union_t, atoms_t, fit_t::hypotheses_t, fit_t::interpolations_t, element_values_t, expr_cost_measurer,
-                                                 kernel_t::literals_t, expr_pool>;
+                                                 kernel_t::literal_maker_t, expr_pool>;
     struct guarded_t : guarded_base_t {
         using guarded_base_t::guarded_base_t;
     };
     using element_union_t = guarded_t;
-    struct integer_maps_t : list_integer_map_hypotheses<values_t, kernel_t::literals_t, fit_t::converter_t,
+    struct integer_maps_t : list_integer_map_hypotheses<values_t, arith_literal_table, fit_t::converter_t,
                                                         element_union_t, expr_pool> {
-        using list_integer_map_hypotheses<values_t, kernel_t::literals_t, fit_t::converter_t, element_union_t,
+        using list_integer_map_hypotheses<values_t, arith_literal_table, fit_t::converter_t, element_union_t,
                                           expr_pool>::list_integer_map_hypotheses;
     };
     struct integer_folds_t
-        : list_integer_fold_hypotheses<kernel_t::literals_t, fit_t::converter_t, fit_t::hypotheses_t, expr_pool> {
-        using list_integer_fold_hypotheses<kernel_t::literals_t, fit_t::converter_t, fit_t::hypotheses_t,
+        : list_integer_fold_hypotheses<arith_literal_table, fit_t::converter_t, fit_t::hypotheses_t, expr_pool> {
+        using list_integer_fold_hypotheses<arith_literal_table, fit_t::converter_t, fit_t::hypotheses_t,
                                            expr_pool>::list_integer_fold_hypotheses;
     };
     struct maps_t : list_map_hypotheses<values_t, fit_t::hypotheses_t, expr_pool> {
@@ -209,54 +211,54 @@ struct list_fit_rules_manifest {
     struct folds_t : list_fold_hypotheses<fit_t::hypotheses_t, expr_pool> {
         using list_fold_hypotheses<fit_t::hypotheses_t, expr_pool>::list_fold_hypotheses;
     };
-    struct affine_folds_t : list_affine_fold_hypotheses<values_t, kernel_t::literals_t, list_affine_fold_solver,
+    struct affine_folds_t : list_affine_fold_hypotheses<values_t, arith_literal_table, list_affine_fold_solver,
                                                         list_affine_fold_solver, kernel_t::renderer_t,
-                                                        kernel_t::literals_t, expr_pool> {
-        using list_affine_fold_hypotheses<values_t, kernel_t::literals_t, list_affine_fold_solver,
-                                          list_affine_fold_solver, kernel_t::renderer_t, kernel_t::literals_t,
+                                                        kernel_t::literal_maker_t, expr_pool> {
+        using list_affine_fold_hypotheses<values_t, arith_literal_table, list_affine_fold_solver,
+                                          list_affine_fold_solver, kernel_t::renderer_t, kernel_t::literal_maker_t,
                                           expr_pool>::list_affine_fold_hypotheses;
     };
     struct extremum_folds_t
-        : list_extremum_fold_hypotheses<values_t, kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using list_extremum_fold_hypotheses<values_t, kernel_t::literals_t, kernel_t::literals_t,
+        : list_extremum_fold_hypotheses<values_t, arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using list_extremum_fold_hypotheses<values_t, arith_literal_table, kernel_t::literal_maker_t,
                                             expr_pool>::list_extremum_fold_hypotheses;
     };
-    struct product_folds_t : list_product_fold_hypotheses<values_t, kernel_t::literals_t, kernel_t::renderer_t,
-                                                          kernel_t::literals_t, expr_pool> {
-        using list_product_fold_hypotheses<values_t, kernel_t::literals_t, kernel_t::renderer_t, kernel_t::literals_t,
-                                           expr_pool>::list_product_fold_hypotheses;
+    struct product_folds_t : list_product_fold_hypotheses<values_t, arith_literal_table, kernel_t::renderer_t,
+                                                          kernel_t::literal_maker_t, expr_pool> {
+        using list_product_fold_hypotheses<values_t, arith_literal_table, kernel_t::renderer_t,
+                                           kernel_t::literal_maker_t, expr_pool>::list_product_fold_hypotheses;
     };
-    struct count_folds_t : list_count_fold_hypotheses<values_t, kernel_t::literals_t, kernel_t::renderer_t,
-                                                      kernel_t::literals_t, expr_pool> {
-        using list_count_fold_hypotheses<values_t, kernel_t::literals_t, kernel_t::renderer_t, kernel_t::literals_t,
+    struct count_folds_t : list_count_fold_hypotheses<values_t, arith_literal_table, kernel_t::renderer_t,
+                                                      kernel_t::literal_maker_t, expr_pool> {
+        using list_count_fold_hypotheses<values_t, arith_literal_table, kernel_t::renderer_t, kernel_t::literal_maker_t,
                                          expr_pool>::list_count_fold_hypotheses;
     };
-    struct filterings_t : list_filter_hypotheses<values_t, kernel_t::literals_t, kernel_t::literals_t, expr_pool,
+    struct filterings_t : list_filter_hypotheses<values_t, arith_literal_table, kernel_t::literal_maker_t, expr_pool,
                                                  conditions_union_t> {
-        using list_filter_hypotheses<values_t, kernel_t::literals_t, kernel_t::literals_t, expr_pool,
+        using list_filter_hypotheses<values_t, arith_literal_table, kernel_t::literal_maker_t, expr_pool,
                                      conditions_union_t>::list_filter_hypotheses;
     };
     using map_filters_base_t =
-        list_map_filter_hypotheses<values_t, kernel_t::literals_t, fit_t::converter_t, fit_t::hypotheses_t,
-                                   conditions_union_t, kernel_t::literals_t, expr_pool>;
+        list_map_filter_hypotheses<values_t, arith_literal_table, fit_t::converter_t, fit_t::hypotheses_t,
+                                   conditions_union_t, kernel_t::literal_maker_t, expr_pool>;
     struct map_filters_t : map_filters_base_t {
         using map_filters_base_t::map_filters_base_t;
     };
     using selection_folds_base_t =
-        list_selection_fold_hypotheses<values_t, kernel_t::literals_t, fit_t::converter_t, fit_t::hypotheses_t,
-                                       kernel_t::literals_t, expr_pool>;
+        list_selection_fold_hypotheses<values_t, arith_literal_table, fit_t::converter_t, fit_t::hypotheses_t,
+                                       kernel_t::literal_maker_t, expr_pool>;
     struct selection_folds_t : selection_folds_base_t {
         using selection_folds_base_t::selection_folds_base_t;
     };
     using factor_folds_base_t =
-        list_factor_fold_hypotheses<values_t, kernel_t::literals_t, list_factor_fold_solver, list_factor_fold_solver,
-                                    fit_t::converter_t, fit_t::hypotheses_t, kernel_t::literals_t, expr_pool>;
+        list_factor_fold_hypotheses<values_t, arith_literal_table, list_factor_fold_solver, list_factor_fold_solver,
+                                    fit_t::converter_t, fit_t::hypotheses_t, kernel_t::literal_maker_t, expr_pool>;
     struct factor_folds_t : factor_folds_base_t {
         using factor_folds_base_t::factor_folds_base_t;
     };
     using sum_folds_base_t =
-        list_sum_fold_hypotheses<values_t, kernel_t::literals_t, list_sum_fold_solver, list_sum_fold_solver,
-                                 fit_t::converter_t, element_union_t, kernel_t::literals_t, expr_pool>;
+        list_sum_fold_hypotheses<values_t, arith_literal_table, list_sum_fold_solver, list_sum_fold_solver,
+                                 fit_t::converter_t, element_union_t, kernel_t::literal_maker_t, expr_pool>;
     struct sum_folds_t : sum_folds_base_t {
         using sum_folds_base_t::sum_folds_base_t;
     };
@@ -288,9 +290,10 @@ struct list_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, kernel_t::literals_t> {
+    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t, arith_literal_table,
+                                               kernel_t::literal_maker_t> {
         using pw_fit_rules_manifest<hypotheses_t, pw_evaluator_t, function_maker_t,
-                                    kernel_t::literals_t>::pw_fit_rules_manifest;
+                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
     };
     // the laws of list programs: fusion of maps and of filters, the identity map, reverses cancelling
     struct map_fuser_t : list_map_fuser<substituter_t, expr_cost_measurer, expr_pool> {

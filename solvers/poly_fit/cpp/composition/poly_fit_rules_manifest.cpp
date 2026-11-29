@@ -30,15 +30,15 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
                      .multiplexer = kernel.symbols_.intern_symbol("mux")}
     , index_table_()
     , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_default_indices)
-    , binder_counter_(kernel.literals_, abs_symbols_)
+    , binder_counter_(kernel.literal_table_, abs_symbols_)
     , bound_counter_(binder_counter_, abs_symbols_)
     , shifter_(index_table_, index_maker_, bound_counter_, kernel.exprs_)
     , substituter_(index_table_, shifter_, bound_counter_, kernel.exprs_)
-    , reducer_(substituter_, shifter_, binder_counter_, kernel.literals_, kernel.exprs_, abs_symbols_)
-    , function_maker_(kernel.literals_, kernel.exprs_, abs_symbols_)
+    , reducer_(substituter_, shifter_, binder_counter_, kernel.literal_maker_, kernel.exprs_, abs_symbols_)
+    , function_maker_(kernel.literal_maker_, kernel.exprs_, abs_symbols_)
     , prime_table_(k_num_default_max_value)
-    , numbers_(fit_.pw_evaluator_, fit_.conditions_, kernel.literals_, kernel.literals_, prime_table_, prime_table_,
-               num_symbols_)
+    , numbers_(fit_.pw_evaluator_, fit_.conditions_, kernel.literal_table_, kernel.literal_maker_, prime_table_,
+               prime_table_, num_symbols_)
     , conditions_(numbers_, logic_symbols_)
     , body_(numbers_, conditions_, pw_symbols_)
     , applying_(binder_counter_, body_)
@@ -46,20 +46,20 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
     , pw_evaluator_(evaluator_, fit_.conditions_, pw_symbols_)
     , iterations_(fit_.converter_, fit_.interpolator_, fit_.interpolator_, kernel.renderer_, index_maker_,
                   kernel.exprs_, abs_symbols_)
-    , primes_(kernel.literals_, prime_table_, prime_table_, kernel.exprs_, num_symbols_,
+    , primes_(kernel.literal_table_, prime_table_, prime_table_, kernel.exprs_, num_symbols_,
               kernel.symbols_.intern_symbol("#0"))
-    , atoms_(kernel.literals_, kernel.literals_, kernel.exprs_, kernel.symbols_.intern_symbol("#0"), less_symbol_,
-             fit_.equal_symbol_, fit_.modulo_symbol_, num_symbols_.is_prime)
+    , atoms_(kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, kernel.symbols_.intern_symbol("#0"),
+             less_symbol_, fit_.equal_symbol_, fit_.modulo_symbol_, num_symbols_.is_prime)
     , condition_logic_(kernel, logic_symbols_, intern_placeholders(kernel), point_symbol_)
-    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literals_,
-                    kernel.literals_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
+    , combinations_(atoms_, conditions_, condition_logic_.hypotheses_, kernel.cost_measurer_, kernel.literal_table_,
+                    kernel.literal_maker_, kernel.exprs_, logic_symbols_, condition_logic_.variables_, point_symbol_)
     , conditions_union_(primes_, combinations_)
     , guarded_(conditions_union_, atoms_, fit_.hypotheses_, fit_.interpolations_, body_, kernel.cost_measurer_,
-               kernel.literals_, kernel.exprs_, pw_symbols_)
+               kernel.literal_maker_, kernel.exprs_, pw_symbols_)
     , hypotheses_(guarded_, iterations_, primes_)
-    , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literals_, kernel.exprs_, pw_symbols_,
-                 point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub, kernel.poly_symbols_.mul,
-                 kernel.poly_symbols_.pow)
+    , piecewise_(hypotheses_, pw_evaluator_, function_maker_, kernel.literal_table_, kernel.literal_maker_,
+                 kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add, kernel.poly_symbols_.sub,
+                 kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
     , local_rules_(piecewise_.binder_, piecewise_.absorber_, poly_rules_.local_rules_)
     , root_rules_()
     , subterms_(local_rules_, kernel.exprs_)

@@ -58,7 +58,7 @@ std::string print(poly_kernel_manifest& kernel, const expr* e) {
 // sums, differences, products, quotients and powers of fractions combine by the usual rules of fractions.
 std::optional<std::pair<const expr*, const expr*>> find_fraction(poly_kernel_manifest& kernel, const expr* e) {
     if (kernel.expander_.find_polynomial(e).has_value())
-        return std::make_pair(e, kernel.literals_.make_literal(1));
+        return std::make_pair(e, kernel.literal_maker_.make_literal(1));
     const expr::functor* f = std::get_if<expr::functor>(&e->content);
     if (f == nullptr || f->args.size() != 2)
         return std::nullopt;

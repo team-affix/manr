@@ -49,7 +49,7 @@ TEST_F(PolyPrimeFittingIntegrationTest, AFittedIsPrimeEvaluatesThroughTheApplyin
                                                             {manifest.kernel_.parser_.parse("#0 + 1")});
     const expr* function = manifest.kernel_.exprs_.make_functor(rules.abs_symbols_.lambda, {body});
     const expr* at_six = manifest.kernel_.exprs_.make_functor(rules.point_symbol_,
-                                                              {manifest.kernel_.literals_.make_literal(6)});
+                                                              {manifest.kernel_.literal_maker_.make_literal(6)});
     EXPECT_EQ(rules.pw_evaluator_.evaluate_at(function, at_six),
-              std::optional<const expr*>(manifest.kernel_.literals_.make_literal(1)));
+              std::optional<const expr*>(manifest.kernel_.literal_maker_.make_literal(1)));
 }

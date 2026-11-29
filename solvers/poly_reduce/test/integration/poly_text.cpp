@@ -14,7 +14,7 @@ TEST_F(PolyTextIntegrationTest, PrecedenceAndAssociativityRoundTrip) {
 }
 
 TEST_F(PolyTextIntegrationTest, UnaryMinusOfALiteralIsANegativeLiteralAndOfAnythingElseATimesMinusOne) {
-    EXPECT_EQ(parse("-4"), kernel.literals_.make_literal(-4));
+    EXPECT_EQ(parse("-4"), kernel.literal_maker_.make_literal(-4));
     EXPECT_EQ(print(parse("-x^2")), "-1 * x^2");
 }
 

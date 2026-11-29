@@ -9,5 +9,6 @@ arith_kernel_manifest::arith_kernel_manifest()
           .add = symbols_.intern_symbol("add"),
           .sub = symbols_.intern_symbol("sub"),
           .mul = symbols_.intern_symbol("mul")}
-    , literals_(symbols_, exprs_)
+    , literal_table_()
+    , literal_maker_(symbols_, exprs_, literal_table_)
     , printer_(symbols_) {}

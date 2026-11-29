@@ -22,9 +22,9 @@ struct SeqClosedFormsIntegrationTest : ::testing::Test {
     const expr* recurrence(const std::string& step, const std::vector<int>& bases) {
         std::vector<const expr*> args{kernel.exprs_.make_functor(
             rules.abs_symbols_.lambdas,
-            {kernel.literals_.make_literal(static_cast<int>(bases.size()) + 1), kernel.parser_.parse(step)})};
+            {kernel.literal_maker_.make_literal(static_cast<int>(bases.size()) + 1), kernel.parser_.parse(step)})};
         for (const int base : bases)
-            args.push_back(kernel.literals_.make_literal(base));
+            args.push_back(kernel.literal_maker_.make_literal(base));
         args.push_back(kernel.parser_.parse("#0"));
         return kernel.exprs_.make_functor(rules.seq_symbols_.recurrence, args);
     }

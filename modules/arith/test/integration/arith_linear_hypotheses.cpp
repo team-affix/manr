@@ -1,7 +1,8 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "hypotheses/arith_linear_hypotheses.hpp"
-#include "infrastructure/arith_literals.hpp"
+#include "infrastructure/arith_literal_maker.hpp"
+#include "infrastructure/arith_literal_table.hpp"
 #include "infrastructure/expr_pool.hpp"
 #include "infrastructure/symbol_table.hpp"
 
@@ -15,14 +16,15 @@ struct ArithLinearHypothesesIntegrationTest : ::testing::Test {
         .add = symbols.intern_symbol("add"),
         .sub = symbols.intern_symbol("sub"),
         .mul = symbols.intern_symbol("mul")};
-    arith_literals<symbol_table, expr_pool> literals{symbols, pool};
-    arith_linear_hypotheses<decltype(literals), decltype(literals), expr_pool> lines{
-        literals, literals, pool, vocabulary};
+    arith_literal_table literal_table{};
+    arith_literal_maker<symbol_table, expr_pool, arith_literal_table> literal_maker{symbols, pool, literal_table};
+    arith_linear_hypotheses<decltype(literal_table), decltype(literal_maker), expr_pool> lines{
+        literal_table, literal_maker, pool, vocabulary};
     const expr* x = pool.make_functor(vocabulary.input, {});
     std::vector<const expr*> out{};
 
     pw_data_point point(int64_t input, int64_t output) {
-        return pw_data_point{.input = literals.make_literal(input), .output = literals.make_literal(output)};
+        return pw_data_point{.input = literal_maker.make_literal(input), .output = literal_maker.make_literal(output)};
     }
 };
 
@@ -31,7 +33,8 @@ struct ArithLinearHypothesesIntegrationTest : ::testing::Test {
 TEST_F(ArithLinearHypothesesIntegrationTest, ThePairsOfOneLineGiveThatLineOnce) {
     lines.propose_hypotheses({point(0, 1), point(1, 3), point(2, 5)}, out);
     const expr* line = pool.make_functor(
-        vocabulary.add, {pool.make_functor(vocabulary.mul, {literals.make_literal(2), x}), literals.make_literal(1)});
+        vocabulary.add,
+        {pool.make_functor(vocabulary.mul, {literal_maker.make_literal(2), x}), literal_maker.make_literal(1)});
     EXPECT_EQ(out, std::vector<const expr*>{line});
 }
 

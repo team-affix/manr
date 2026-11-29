@@ -320,7 +320,8 @@ template<typename Manifest>
 bool reproduces(Manifest& m, const expr* best) {
     std::map<uint32_t, const expr*> bindings;
     for (const pw_data_point& point : m.rule_set_.points_) {
-        std::vector<const expr*> fillers{nullptr, m.kernel_.literals_.make_literal(0), m.kernel_.literals_.make_literal(1)};
+        std::vector<const expr*> fillers{nullptr, m.kernel_.literal_maker_.make_literal(0),
+                                         m.kernel_.literal_maker_.make_literal(1)};
         std::vector<const expr*> stack{point.output};
         while (!stack.empty()) {
             const expr* at = stack.back();

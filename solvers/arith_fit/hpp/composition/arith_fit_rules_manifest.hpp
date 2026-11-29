@@ -31,17 +31,17 @@ struct arith_fit_rules_manifest {
     using kernel_t = arith_kernel_manifest;
 
     // ---- support: what the hypotheses and rules use ----
-    struct function_maker_t : abs_function_maker<kernel_t::literals_t, expr_pool> {
-        using abs_function_maker<kernel_t::literals_t, expr_pool>::abs_function_maker;
+    struct function_maker_t : abs_function_maker<kernel_t::literal_maker_t, expr_pool> {
+        using abs_function_maker<kernel_t::literal_maker_t, expr_pool>::abs_function_maker;
     };
-    struct converter_t : arith_sample_converter<kernel_t::literals_t> {
-        using arith_sample_converter<kernel_t::literals_t>::arith_sample_converter;
+    struct converter_t : arith_sample_converter<kernel_t::literal_maker_t> {
+        using arith_sample_converter<kernel_t::literal_maker_t>::arith_sample_converter;
     };
-    struct evaluator_t : arith_evaluator<kernel_t::literals_t, kernel_t::literals_t> {
-        using arith_evaluator<kernel_t::literals_t, kernel_t::literals_t>::arith_evaluator;
+    struct evaluator_t : arith_evaluator<arith_literal_table, kernel_t::literal_maker_t> {
+        using arith_evaluator<arith_literal_table, kernel_t::literal_maker_t>::arith_evaluator;
     };
-    struct binder_counter_t : abs_binder_counter<kernel_t::literals_t> {
-        using abs_binder_counter<kernel_t::literals_t>::abs_binder_counter;
+    struct binder_counter_t : abs_binder_counter<arith_literal_table> {
+        using abs_binder_counter<arith_literal_table>::abs_binder_counter;
     };
     struct applying_t : abs_applying_evaluator<binder_counter_t, evaluator_t> {
         using abs_applying_evaluator<binder_counter_t, evaluator_t>::abs_applying_evaluator;
@@ -51,8 +51,9 @@ struct arith_fit_rules_manifest {
     struct constants_t : pw_constant_hypotheses<expr_cost_measurer> {
         using pw_constant_hypotheses<expr_cost_measurer>::pw_constant_hypotheses;
     };
-    struct lines_t : arith_linear_hypotheses<kernel_t::literals_t, kernel_t::literals_t, expr_pool> {
-        using arith_linear_hypotheses<kernel_t::literals_t, kernel_t::literals_t, expr_pool>::arith_linear_hypotheses;
+    struct lines_t : arith_linear_hypotheses<arith_literal_table, kernel_t::literal_maker_t, expr_pool> {
+        using arith_linear_hypotheses<arith_literal_table, kernel_t::literal_maker_t,
+                                      expr_pool>::arith_linear_hypotheses;
     };
     using hypotheses_base_t = pw_combined_proposer<
         constants_t,
@@ -62,12 +63,13 @@ struct arith_fit_rules_manifest {
     };
 
     // ---- rules: add a rule's type here, then to `local_rules_t` (every position) or `root_rules_t` (the root) ----
-    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, applying_t, function_maker_t, kernel_t::literals_t> {
+    struct piecewise_t : pw_fit_rules_manifest<hypotheses_t, applying_t, function_maker_t, arith_literal_table,
+                                               kernel_t::literal_maker_t> {
         using pw_fit_rules_manifest<hypotheses_t, applying_t, function_maker_t,
-                                    kernel_t::literals_t>::pw_fit_rules_manifest;
+                                    arith_literal_table, kernel_t::literal_maker_t>::pw_fit_rules_manifest;
     };
-    struct simplifier_t : arith_simplifier<kernel_t::literals_t, kernel_t::literals_t> {
-        using arith_simplifier<kernel_t::literals_t, kernel_t::literals_t>::arith_simplifier;
+    struct simplifier_t : arith_simplifier<arith_literal_table, kernel_t::literal_maker_t> {
+        using arith_simplifier<arith_literal_table, kernel_t::literal_maker_t>::arith_simplifier;
     };
 
     // ---- the rule lists ----
