@@ -34,6 +34,7 @@ private:
     const expr* parse_atom();
     integer parse_integer();
     bool try_take(char expected);
+    void skip_whitespace();
 
     IInternSymbol& intern_symbol_;
     IMakeFunctor& make_functor_;
@@ -70,7 +71,8 @@ POLY_PARSER_TEMPLATE const expr* POLY_PARSER::parse(const std::string& text) {
     text_ = text;
     position_ = 0;
     const expr* parsed = parse_sum();
-    if (try_take('\0') || position_ != text_.size())
+    skip_whitespace();
+    if (position_ != text_.size())
         throw std::invalid_argument("unexpected text at " + std::to_string(position_) + " in: " + text_);
     return parsed;
 }
@@ -128,7 +130,8 @@ POLY_PARSER_TEMPLATE const expr* POLY_PARSER::parse_atom() {
     const size_t begin = position_;
     const bool index = position_ < text_.size() && text_[position_] == '#';
     position_ += index ? 1 : 0;
-    while (position_ < text_.size() && (std::isalnum(static_cast<unsigned char>(text_[position_])) || text_[position_] == '_'))
+    while (position_ < text_.size()
+           && (std::isalnum(static_cast<unsigned char>(text_[position_])) || text_[position_] == '_'))
         ++position_;
     if (position_ == begin + (index ? 1 : 0))
         throw std::invalid_argument("expected a term at " + std::to_string(position_) + " in: " + text_);
@@ -136,7 +139,7 @@ POLY_PARSER_TEMPLATE const expr* POLY_PARSER::parse_atom() {
 }
 
 POLY_PARSER_TEMPLATE integer POLY_PARSER::parse_integer() {
-    try_take('\0');
+    skip_whitespace();
     const size_t begin = position_;
     while (position_ < text_.size() && std::isdigit(static_cast<unsigned char>(text_[position_])))
         ++position_;
@@ -145,14 +148,18 @@ POLY_PARSER_TEMPLATE integer POLY_PARSER::parse_integer() {
     return integer(text_.substr(begin, position_ - begin));
 }
 
-// Skips whitespace, then consumes `expected` if it is next. '\0' only skips whitespace.
+// Skips whitespace, then consumes `expected` if it is next.
 POLY_PARSER_TEMPLATE bool POLY_PARSER::try_take(char expected) {
-    while (position_ < text_.size() && std::isspace(static_cast<unsigned char>(text_[position_])))
-        ++position_;
-    if (expected == '\0' || position_ == text_.size() || text_[position_] != expected)
+    skip_whitespace();
+    if (position_ == text_.size() || text_[position_] != expected)
         return false;
     ++position_;
     return true;
+}
+
+POLY_PARSER_TEMPLATE void POLY_PARSER::skip_whitespace() {
+    while (position_ < text_.size() && std::isspace(static_cast<unsigned char>(text_[position_])))
+        ++position_;
 }
 
 #undef POLY_PARSER

@@ -1,6 +1,7 @@
 #ifndef RAT_FRACTION_HPP
 #define RAT_FRACTION_HPP
 
+#include <compare>
 #include "value_objects/poly_polynomial.hpp"
 
 // A rational function as one quotient of polynomials, `numerator / denominator`.

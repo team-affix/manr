@@ -13,17 +13,17 @@
 #include "value_objects/poly_sample.hpp"
 #include "value_objects/pw_data_point.hpp"
 
-constexpr size_t k_poly_fit_default_max_iterated_degree = 16;
+constexpr size_t k_poly_default_max_iterated_degree = 16;
 
 // A detector that reads data over one input as a polynomial iterated k times, `g(g(...g(x)))`, and proposes it with a
 // helper: `let(lam(g(#0)), app(#0, app(#0, ... #1)))`, the body of the model's `lam`: in the `let`'s scope `#0` is the
 // helper and `#1` the input (`#0` outside it), and inside the helper's `lam` `#0` is its parameter. For each degree d
-// >= 2 and count k >= 2 with d^k at most `max_degree` and below the number of samples, the data is interpolated at
-// degree n = d^k; a polynomial P reproducing every sample is then solved for g with g^k = P, exactly: g's leading
-// coefficient is the integer root of P's of order (d^k - 1) / (d - 1), and each next coefficient of g, from the top, is
-// the one making the next coefficient of g^k match P's (it enters that coefficient linearly), found by trying 0 and 1
-// and dividing. The whole g^k is checked against P before anything is proposed. Whether the helper form is smaller than
-// P is the search's choice.
+// >= 2 and count k >= 2 with d^k at most `max_iterated_degree` and below the number of samples, the data is
+// interpolated at degree n = d^k; a polynomial P reproducing every sample is then solved for g with g^k = P, exactly:
+// g's leading coefficient is the integer root of P's of order (d^k - 1) / (d - 1), and each next coefficient of g,
+// from the top, is the one making the next coefficient of g^k match P's (it enters that coefficient linearly), found
+// by trying 0 and 1 and dividing. The whole g^k is checked against P before anything is proposed. Whether the helper
+// form is smaller than P is the search's choice.
 template<typename IFindSamples,
          typename IInterpolate,
          typename IEvaluatePolynomial,
@@ -40,14 +40,16 @@ struct poly_iteration_hypotheses {
                               IMakeIndex& make_index,
                               IMakeFunctor& make_functor,
                               abs_symbols symbols,
-                              size_t max_degree = k_poly_fit_default_max_iterated_degree);
+                              size_t max_iterated_degree = k_poly_default_max_iterated_degree);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     using dense_t = std::vector<integer>;  // coefficients, constant first
 
     std::optional<dense_t> find_root(const dense_t& target, size_t degree, size_t count) const;
-    static dense_t iterate(const dense_t& g, size_t count);
+    static dense_t iterate(const dense_t& function, size_t count);
     static dense_t multiply(const dense_t& left, const dense_t& right);
+
+    static constexpr size_t k_min_samples = 6;
 
     IFindSamples& find_samples_;
     IInterpolate& interpolate_;
@@ -57,7 +59,7 @@ private:
     IMakeIndex& make_index_;
     IMakeFunctor& make_functor_;
     abs_symbols symbols_;
-    size_t max_degree_;
+    size_t max_iterated_degree_;
 };
 
 #define POLY_ITERATION_HYPOTHESES_TEMPLATE                                                                     \
@@ -76,7 +78,7 @@ POLY_ITERATION_HYPOTHESES_TEMPLATE POLY_ITERATION_HYPOTHESES::poly_iteration_hyp
     IMakeIndex& make_index,
     IMakeFunctor& make_functor,
     abs_symbols symbols,
-    size_t max_degree)
+    size_t max_iterated_degree)
     : find_samples_(find_samples)
     , interpolate_(interpolate)
     , evaluate_polynomial_(evaluate_polynomial)
@@ -85,15 +87,15 @@ POLY_ITERATION_HYPOTHESES_TEMPLATE POLY_ITERATION_HYPOTHESES::poly_iteration_hyp
     , make_index_(make_index)
     , make_functor_(make_functor)
     , symbols_(symbols)
-    , max_degree_(max_degree) {}
+    , max_iterated_degree_(max_iterated_degree) {}
 
 POLY_ITERATION_HYPOTHESES_TEMPLATE void POLY_ITERATION_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
     const std::vector<poly_sample> samples = find_samples_.find_samples(points);
-    if (samples.size() < 6 || samples.front().inputs.size() != 1)
+    if (samples.size() < k_min_samples || samples.front().inputs.size() != 1)
         return;
-    for (size_t degree = 2; degree * degree <= max_degree_; ++degree)
-        for (size_t count = 2, total = degree * degree; total <= max_degree_ && total + 2 <= samples.size();
+    for (size_t degree = 2; degree * degree <= max_iterated_degree_; ++degree)
+        for (size_t count = 2, total = degree * degree; total <= max_iterated_degree_ && total + 2 <= samples.size();
              ++count, total *= degree) {
             const std::optional<poly_interpolant> interpolant = interpolate_.interpolate(samples, total, 0);
             if (!interpolant.has_value())
@@ -138,7 +140,7 @@ POLY_ITERATION_HYPOTHESES_TEMPLATE void POLY_ITERATION_HYPOTHESES::propose_hypot
         }
 }
 
-// g of the given degree with g iterated `count` times equal to the target, or nothing.
+// The function g (`function`) of the given degree with g iterated `count` times equal to the target, or nothing.
 POLY_ITERATION_HYPOTHESES_TEMPLATE std::optional<typename POLY_ITERATION_HYPOTHESES::dense_t>
 POLY_ITERATION_HYPOTHESES::find_root(const dense_t& target, size_t degree, size_t count) const {
     const size_t total = target.size() - 1;
@@ -151,34 +153,34 @@ POLY_ITERATION_HYPOTHESES::find_root(const dense_t& target, size_t degree, size_
     if (!magnitude.has_value())
         return std::nullopt;
     for (const integer& lead : {magnitude.value(), integer(-magnitude.value())}) {
-        dense_t g(degree + 1, integer(0));
-        g[degree] = lead;
+        dense_t function(degree + 1, integer(0));
+        function[degree] = lead;
         bool solved = true;
         for (size_t below = 1; below <= degree && solved; ++below) {
-            g[degree - below] = 0;
-            const integer at_zero = iterate(g, count)[total - below];
-            g[degree - below] = 1;
-            const integer slope = iterate(g, count)[total - below] - at_zero;
+            function[degree - below] = 0;
+            const integer at_zero = iterate(function, count)[total - below];
+            function[degree - below] = 1;
+            const integer slope = iterate(function, count)[total - below] - at_zero;
             const integer gap = target[total - below] - at_zero;
             solved = slope != 0 && gap % slope == 0;
-            g[degree - below] = solved ? integer(gap / slope) : integer(0);
+            function[degree - below] = solved ? integer(gap / slope) : integer(0);
         }
-        if (solved && iterate(g, count) == target)
-            return g;
+        if (solved && iterate(function, count) == target)
+            return function;
     }
     return std::nullopt;
 }
 
 // g composed with itself `count` times.
 POLY_ITERATION_HYPOTHESES_TEMPLATE typename POLY_ITERATION_HYPOTHESES::dense_t POLY_ITERATION_HYPOTHESES::iterate(
-    const dense_t& g, size_t count) {
-    dense_t result = g;
+    const dense_t& function, size_t count) {
+    dense_t result = function;
     for (size_t layer = 1; layer < count; ++layer) {
         // g(result), by Horner
-        dense_t composed{g.back()};
-        for (size_t power = g.size() - 1; power-- > 0;) {
+        dense_t composed{function.back()};
+        for (size_t power = function.size() - 1; power-- > 0;) {
             composed = multiply(composed, result);
-            composed[0] += g[power];
+            composed[0] += function[power];
         }
         result = composed;
     }

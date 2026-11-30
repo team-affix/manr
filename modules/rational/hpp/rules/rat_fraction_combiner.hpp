@@ -108,21 +108,24 @@ RAT_FRACTION_COMBINER_TEMPLATE RAT_FRACTION_COMBINER::rat_fraction_combiner(
     , holding_() {}
 
 RAT_FRACTION_COMBINER_TEMPLATE void RAT_FRACTION_COMBINER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty())
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.empty())
         return;
-    const bool combining = f->id == polynomial_symbols_.add || f->id == polynomial_symbols_.sub
-                           || f->id == polynomial_symbols_.mul || f->id == polynomial_symbols_.pow
-                           || f->id == symbols_.quotient;
+    const bool combining = functor->id == polynomial_symbols_.add || functor->id == polynomial_symbols_.sub
+                           || functor->id == polynomial_symbols_.mul || functor->id == polynomial_symbols_.pow
+                           || functor->id == symbols_.quotient;
     if (!combining || !holds_quotient(e))
         return;
     size_t quotients = 0;
     const std::optional<rat_fraction> fraction = find_fraction(e, quotients);
-    const bool lone = f->id == symbols_.quotient && quotients == 1;
+    const bool lone = functor->id == symbols_.quotient && quotients == 1;
     if (!fraction.has_value() || quotients == 0 || lone)
         return;
     const expr* combined = render_cancelled(fraction.value());
-    if (combined == nullptr || measure_cost_.measure_cost(combined) >= measure_cost_.measure_cost(e))
+    if (combined == nullptr)
+        return;
+    const bool smaller = measure_cost_.measure_cost(combined) < measure_cost_.measure_cost(e);
+    if (!smaller)
         return;
     out.push_back([combined]() { return combined; });
 }
@@ -132,10 +135,11 @@ RAT_FRACTION_COMBINER_TEMPLATE bool RAT_FRACTION_COMBINER::holds_quotient(const 
     const auto known = holding_.find(e);
     if (known != holding_.end())
         return known->second;
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    bool holds = f != nullptr && f->id == symbols_.quotient;
-    for (size_t i = 0; f != nullptr && i < f->args.size() && !holds; ++i)
-        holds = holds_quotient(f->args[i]);
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    bool holds = functor != nullptr && functor->id == symbols_.quotient;
+    const size_t arity = functor == nullptr ? 0 : functor->args.size();
+    for (size_t position = 0; position < arity && !holds; ++position)
+        holds = holds_quotient(functor->args[position]);
     holding_.emplace(e, holds);
     return holds;
 }
@@ -148,16 +152,16 @@ RAT_FRACTION_COMBINER_TEMPLATE std::optional<rat_fraction> RAT_FRACTION_COMBINER
     if (polynomial.has_value())
         return rat_fraction{.numerator = polynomial.value(),
                             .denominator = poly_polynomial{.terms = {{poly_monomial{}, integer(1)}}}};
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty())
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.empty())
         return std::nullopt;
-    const bool power = f->id == polynomial_symbols_.pow && f->args.size() == 2;
+    const bool power = functor->id == polynomial_symbols_.pow && functor->args.size() == 2;
     if (power) {
-        const std::optional<integer> exponent = find_literal_value_.find_value(f->args[1]);
+        const std::optional<integer> exponent = find_literal_value_.find_value(functor->args[1]);
         const bool small = exponent.has_value() && exponent.value() >= 0 && exponent.value() <= max_exponent_;
         if (!small)
             return std::nullopt;
-        const std::optional<rat_fraction> base = find_fraction(f->args[0], quotients);
+        const std::optional<rat_fraction> base = find_fraction(functor->args[0], quotients);
         if (!base.has_value())
             return std::nullopt;
         const uint32_t count = static_cast<uint32_t>(exponent.value());
@@ -167,18 +171,19 @@ RAT_FRACTION_COMBINER_TEMPLATE std::optional<rat_fraction> RAT_FRACTION_COMBINER
             return std::nullopt;
         return rat_fraction{.numerator = top.value(), .denominator = bottom.value()};
     }
-    const bool quotient = f->id == symbols_.quotient && f->args.size() == 2;
-    const bool sum = f->id == polynomial_symbols_.add || (f->id == polynomial_symbols_.sub && f->args.size() == 2);
-    const bool product = f->id == polynomial_symbols_.mul;
+    const bool quotient = functor->id == symbols_.quotient && functor->args.size() == 2;
+    const bool sum = functor->id == polynomial_symbols_.add
+                  || (functor->id == polynomial_symbols_.sub && functor->args.size() == 2);
+    const bool product = functor->id == polynomial_symbols_.mul;
     if (!quotient && !sum && !product)
         return std::nullopt;
-    std::optional<rat_fraction> result = find_fraction(f->args[0], quotients);
-    for (size_t i = 1; i < f->args.size() && result.has_value(); ++i) {
-        const std::optional<rat_fraction> next = find_fraction(f->args[i], quotients);
+    std::optional<rat_fraction> result = find_fraction(functor->args[0], quotients);
+    for (size_t position = 1; position < functor->args.size() && result.has_value(); ++position) {
+        const std::optional<rat_fraction> next = find_fraction(functor->args[position], quotients);
         if (!next.has_value())
             return std::nullopt;
         if (sum)
-            result = combine_sum(result.value(), next.value(), f->id == polynomial_symbols_.sub);
+            result = combine_sum(result.value(), next.value(), functor->id == polynomial_symbols_.sub);
         if (product)
             result = combine_product(result.value(), next.value());
         if (!quotient)
@@ -204,8 +209,9 @@ RAT_FRACTION_COMBINER_TEMPLATE std::optional<rat_fraction> RAT_FRACTION_COMBINER
         shared ? lhs.denominator : multiply_polynomials_.multiply(lhs.denominator, rhs.denominator);
     if (!left.has_value() || !right.has_value() || !below.has_value())
         return std::nullopt;
-    const std::optional<poly_polynomial> above = subtracted ? subtract_polynomials_.subtract(left.value(), right.value())
-                                                            : add_polynomials_.add(left.value(), right.value());
+    const std::optional<poly_polynomial> above = subtracted
+        ? subtract_polynomials_.subtract(left.value(), right.value())
+        : add_polynomials_.add(left.value(), right.value());
     if (!above.has_value())
         return std::nullopt;
     return rat_fraction{.numerator = above.value(), .denominator = below.value()};
@@ -237,15 +243,16 @@ RAT_FRACTION_COMBINER_TEMPLATE const expr* RAT_FRACTION_COMBINER::render_cancell
     for (const poly_polynomial* side : {&top.value(), &bottom.value()})
         for (const auto& [monomial, coefficient] : side->terms)
             content = boost::multiprecision::gcd(content, coefficient);
-    if (bottom.value().terms.rbegin()->second < 0)
+    const bool negative = bottom.value().terms.rbegin()->second < 0;
+    if (negative)
         content = -content;
-    rat_fraction cancelled;
+    poly_polynomial numerator;
     for (const auto& [monomial, coefficient] : top.value().terms)
-        cancelled.numerator.terms.emplace(monomial, integer(coefficient / content));
+        numerator.terms.emplace(monomial, integer(coefficient / content));
+    poly_polynomial denominator;
     for (const auto& [monomial, coefficient] : bottom.value().terms)
-        cancelled.denominator.terms.emplace(monomial, integer(coefficient / content));
-    return make_functor_.make_functor(symbols_.quotient,
-                                      {render_.render(cancelled.numerator), render_.render(cancelled.denominator)});
+        denominator.terms.emplace(monomial, integer(coefficient / content));
+    return make_functor_.make_functor(symbols_.quotient, {render_.render(numerator), render_.render(denominator)});
 }
 
 #undef RAT_FRACTION_COMBINER

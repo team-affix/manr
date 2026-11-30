@@ -13,7 +13,7 @@
 #include "value_objects/poly_sample.hpp"
 #include "value_objects/rational.hpp"
 
-constexpr size_t k_poly_fit_default_max_unknowns = 84;
+constexpr size_t k_poly_default_max_unknowns = 84;
 
 // Exact polynomial interpolation over the integers, in any number of variables. For total degree d the unknowns are
 // the coefficients of every monomial of degree <= d. Samples are taken in order from a starting index (wrapping),
@@ -24,7 +24,7 @@ template<typename IEvaluateMonomial>
 struct poly_interpolator {
     poly_interpolator(IEvaluateMonomial& evaluate_monomial,
                       std::vector<uint32_t> variables,
-                      size_t max_unknowns = k_poly_fit_default_max_unknowns);
+                      size_t max_unknowns = k_poly_default_max_unknowns);
     // Nothing when there are more unknowns than the limit, too few samples to also check one beyond them, the
     // samples run out first, or a coefficient is a proper fraction.
     std::optional<poly_interpolant> interpolate(const std::vector<poly_sample>& samples, size_t degree,

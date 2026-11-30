@@ -48,7 +48,8 @@ POLY_RENDERER_TEMPLATE const expr* POLY_RENDERER::render(const poly_polynomial& 
 }
 
 // A left-nested product, coefficient first: `3 * x * y^2` is `mul(mul(3, x), pow(y, 2))`.
-POLY_RENDERER_TEMPLATE const expr* POLY_RENDERER::render_term(const poly_monomial& monomial, const integer& coefficient) {
+POLY_RENDERER_TEMPLATE const expr* POLY_RENDERER::render_term(const poly_monomial& monomial,
+                                                              const integer& coefficient) {
     const bool bare = coefficient == 1 && !monomial.powers.empty();
     const expr* product = bare ? nullptr : make_literal_.make_literal(coefficient);
     for (const poly_power& power : monomial.powers) {

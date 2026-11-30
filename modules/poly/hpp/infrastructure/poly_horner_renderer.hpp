@@ -1,8 +1,8 @@
 #ifndef POLY_HORNER_RENDERER_HPP
 #define POLY_HORNER_RENDERER_HPP
 
-#include <cstdint>
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <vector>
 #include "value_objects/expr.hpp"

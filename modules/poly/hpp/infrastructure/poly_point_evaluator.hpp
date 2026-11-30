@@ -1,6 +1,7 @@
 #ifndef POLY_POINT_EVALUATOR_HPP
 #define POLY_POINT_EVALUATOR_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -14,7 +15,8 @@
 
 // Evaluates a polynomial expression at an input `point(v1, ..., vk)`, binding the i-th variable to the i-th
 // coordinate. Goes through the normal form (memoized by the polynomial finder), so any shape the rules produce
-// evaluates the same. No value for anything outside polynomial algebra (extension terms, piecewises) or using other variables.
+// evaluates the same. No value for anything outside polynomial algebra (extension terms, piecewises) or using other
+// variables.
 //
 // A coordinate holding a hole (an input `point(?1)` of data whose key is unknown) gives the residual: the polynomial
 // with the literal coordinates evaluated and the others substituted, `?1^2 + 1` for `#0^2 + 1` at `point(?1)`, which a

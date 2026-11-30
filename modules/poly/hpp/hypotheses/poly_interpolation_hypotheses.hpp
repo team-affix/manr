@@ -12,8 +12,8 @@
 #include "value_objects/poly_sample.hpp"
 #include "value_objects/pw_data_point.hpp"
 
-constexpr size_t k_poly_fit_default_max_degree = 6;
-constexpr size_t k_poly_fit_default_max_starts = 8;
+constexpr size_t k_poly_default_max_degree = 6;
+constexpr size_t k_poly_default_max_starts = 8;
 
 // A detector that reads the data and proposes one polynomial through all of it, for any number of inputs.
 // For each total degree (lowest first) it interpolates from several starting indices, spread evenly over the data so
@@ -28,8 +28,8 @@ struct poly_interpolation_hypotheses {
                                   IInterpolate& interpolate,
                                   IEvaluatePolynomial& evaluate_polynomial,
                                   IRender& render,
-                                  size_t max_degree = k_poly_fit_default_max_degree,
-                                  size_t max_starts = k_poly_fit_default_max_starts);
+                                  size_t max_degree = k_poly_default_max_degree,
+                                  size_t max_starts = k_poly_default_max_starts);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     IFindSamples& find_samples_;

@@ -10,10 +10,10 @@
 #include "value_objects/poly_polynomial.hpp"
 #include "value_objects/poly_symbols.hpp"
 
-// The normal form of an expression, memoized per interned address. No normal form for an extension term, a functor
-// outside the vocabulary, a non-literal exponent or one above `max_exponent`, or a result with too many terms.
 constexpr uint32_t k_poly_default_max_exponent = 64;
 
+// The normal form of an expression, memoized per interned address. No normal form for an extension term, a functor
+// outside the vocabulary, a non-literal exponent or one above `max_exponent`, or a result with too many terms.
 template<typename IFindLiteralValue,
          typename IAddPolynomials,
          typename ISubtractPolynomials,
@@ -21,12 +21,12 @@ template<typename IFindLiteralValue,
          typename IPowerPolynomial>
 struct poly_polynomial_finder {
     poly_polynomial_finder(IFindLiteralValue& find_literal_value,
-                  IAddPolynomials& add_polynomials,
-                  ISubtractPolynomials& subtract_polynomials,
-                  IMultiplyPolynomials& multiply_polynomials,
-                  IPowerPolynomial& power_polynomial,
-                  poly_symbols symbols,
-                  uint32_t max_exponent = k_poly_default_max_exponent);
+                           IAddPolynomials& add_polynomials,
+                           ISubtractPolynomials& subtract_polynomials,
+                           IMultiplyPolynomials& multiply_polynomials,
+                           IPowerPolynomial& power_polynomial,
+                           poly_symbols symbols,
+                           uint32_t max_exponent = k_poly_default_max_exponent);
     std::optional<poly_polynomial> find_polynomial(const expr* e);
 private:
     std::optional<poly_polynomial> expand(const expr* e);
@@ -41,10 +41,10 @@ private:
     std::unordered_map<const expr*, std::optional<poly_polynomial>> polynomials_;
 };
 
-#define POLY_POLYNOMIAL_FINDER_TEMPLATE                                                                  \
+#define POLY_POLYNOMIAL_FINDER_TEMPLATE                                                    \
     template<typename IFindLiteralValue, typename IAddPolynomials, typename ISubtractPolynomials, \
              typename IMultiplyPolynomials, typename IPowerPolynomial>
-#define POLY_POLYNOMIAL_FINDER                                                                          \
+#define POLY_POLYNOMIAL_FINDER                                                                             \
     poly_polynomial_finder<IFindLiteralValue, IAddPolynomials, ISubtractPolynomials, IMultiplyPolynomials, \
                            IPowerPolynomial>
 
@@ -75,38 +75,38 @@ POLY_POLYNOMIAL_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_POLYNOMIAL_F
 }
 
 POLY_POLYNOMIAL_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_POLYNOMIAL_FINDER::expand(const expr* e) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr)
         return std::nullopt;
-    if (f->args.empty()) {
+    if (functor->args.empty()) {
         const std::optional<integer> value = find_literal_value_.find_value(e);
         poly_polynomial leaf;
         if (!value.has_value())
-            leaf.terms.emplace(poly_monomial{.powers = {poly_power{.variable = f->id, .exponent = 1}}}, 1);
+            leaf.terms.emplace(poly_monomial{.powers = {poly_power{.variable = functor->id, .exponent = 1}}}, 1);
         else if (value.value() != 0)
             leaf.terms.emplace(poly_monomial{}, value.value());
         return leaf;
     }
-    if (f->args.size() != 2)
+    if (functor->args.size() != 2)
         return std::nullopt;
-    const std::optional<poly_polynomial> lhs = find_polynomial(f->args[0]);
+    const std::optional<poly_polynomial> lhs = find_polynomial(functor->args[0]);
     if (!lhs.has_value())
         return std::nullopt;
-    if (f->id == symbols_.pow) {
-        const std::optional<integer> exponent = find_literal_value_.find_value(f->args[1]);
+    if (functor->id == symbols_.pow) {
+        const std::optional<integer> exponent = find_literal_value_.find_value(functor->args[1]);
         const bool usable = exponent.has_value() && exponent.value() >= 0 && exponent.value() <= max_exponent_;
         if (!usable)
             return std::nullopt;
         return power_polynomial_.power(lhs.value(), exponent.value().convert_to<uint32_t>());
     }
-    const std::optional<poly_polynomial> rhs = find_polynomial(f->args[1]);
+    const std::optional<poly_polynomial> rhs = find_polynomial(functor->args[1]);
     if (!rhs.has_value())
         return std::nullopt;
-    if (f->id == symbols_.add)
+    if (functor->id == symbols_.add)
         return add_polynomials_.add(lhs.value(), rhs.value());
-    if (f->id == symbols_.sub)
+    if (functor->id == symbols_.sub)
         return subtract_polynomials_.subtract(lhs.value(), rhs.value());
-    if (f->id == symbols_.mul)
+    if (functor->id == symbols_.mul)
         return multiply_polynomials_.multiply(lhs.value(), rhs.value());
     return std::nullopt;
 }

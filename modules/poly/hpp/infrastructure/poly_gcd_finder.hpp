@@ -31,7 +31,7 @@ private:
     std::optional<poly_polynomial> find_pseudo_remainder(const poly_polynomial& dividend,
                                                          const poly_polynomial& divisor,
                                                          uint32_t variable) const;
-    static uint32_t find_degree(const poly_polynomial& polynomial, uint32_t variable);
+    static uint32_t measure_degree(const poly_polynomial& polynomial, uint32_t variable);
     static poly_polynomial make_primitive(const poly_polynomial& polynomial);
 
     IFindQuotient& find_quotient_;
@@ -70,9 +70,9 @@ POLY_GCD_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_GCD_FINDER::find_gc
     if (variables.size() <= 1)
         return find_univariate_gcd(lhs, rhs);
     // gcd = gcd(contents) * gcd(primitive parts), both over the main variable
-    const uint32_t main = *variables.rbegin();
-    const std::optional<poly_polynomial> lhs_content = find_content(lhs, main);
-    const std::optional<poly_polynomial> rhs_content = find_content(rhs, main);
+    const uint32_t main_variable = *variables.rbegin();
+    const std::optional<poly_polynomial> lhs_content = find_content(lhs, main_variable);
+    const std::optional<poly_polynomial> rhs_content = find_content(rhs, main_variable);
     if (!lhs_content.has_value() || !rhs_content.has_value())
         return std::nullopt;
     const std::optional<poly_polynomial> common_content = find_gcd(lhs_content.value(), rhs_content.value());
@@ -80,26 +80,26 @@ POLY_GCD_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_GCD_FINDER::find_gc
     std::optional<poly_polynomial> smaller = find_quotient_.find_quotient(rhs, rhs_content.value());
     if (!common_content.has_value() || !larger.has_value() || !smaller.has_value())
         return std::nullopt;
-    if (find_degree(larger.value(), main) < find_degree(smaller.value(), main))
+    if (measure_degree(larger.value(), main_variable) < measure_degree(smaller.value(), main_variable))
         std::swap(larger, smaller);
     // Euclid on primitive parts: larger, smaller <- smaller, pp(prem(larger, smaller)) until smaller is free of the
     // main variable
-    while (find_degree(smaller.value(), main) > 0) {
+    while (measure_degree(smaller.value(), main_variable) > 0) {
         const std::optional<poly_polynomial> remainder =
-            find_pseudo_remainder(larger.value(), smaller.value(), main);
+            find_pseudo_remainder(larger.value(), smaller.value(), main_variable);
         if (!remainder.has_value())
             return std::nullopt;
         larger = smaller;
         if (remainder.value().terms.empty())
             break;
-        const std::optional<poly_polynomial> content = find_content(remainder.value(), main);
+        const std::optional<poly_polynomial> content = find_content(remainder.value(), main_variable);
         if (!content.has_value())
             return std::nullopt;
         smaller = find_quotient_.find_quotient(remainder.value(), content.value());
         if (!smaller.has_value())
             return std::nullopt;
     }
-    const bool coprime = find_degree(smaller.value(), main) == 0 && !(larger == smaller);
+    const bool coprime = measure_degree(smaller.value(), main_variable) == 0 && larger.value() != smaller.value();
     const poly_polynomial unit = poly_polynomial{.terms = {{poly_monomial{}, integer(1)}}};
     const std::optional<poly_polynomial> product =
         multiply_polynomials_.multiply(common_content.value(), coprime ? unit : larger.value());
@@ -126,11 +126,11 @@ POLY_GCD_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_GCD_FINDER::find_co
 // lc(divisor)^k * dividend reduced by divisor over `variable` until its degree there is below the divisor's
 POLY_GCD_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_GCD_FINDER::find_pseudo_remainder(
     const poly_polynomial& dividend, const poly_polynomial& divisor, uint32_t variable) const {
-    const uint32_t divisor_degree = find_degree(divisor, variable);
+    const uint32_t divisor_degree = measure_degree(divisor, variable);
     const poly_polynomial leading = split_by_degree_.split_by_degree(divisor, variable)[divisor_degree];
     poly_polynomial remainder = dividend;
-    while (!remainder.terms.empty() && find_degree(remainder, variable) >= divisor_degree) {
-        const uint32_t degree = find_degree(remainder, variable);
+    while (!remainder.terms.empty() && measure_degree(remainder, variable) >= divisor_degree) {
+        const uint32_t degree = measure_degree(remainder, variable);
         const std::vector<poly_polynomial> coefficients = split_by_degree_.split_by_degree(remainder, variable);
         poly_polynomial shifted;
         for (const auto& [monomial, coefficient] : coefficients[degree].terms) {
@@ -215,7 +215,8 @@ POLY_GCD_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_GCD_FINDER::find_un
 }
 
 // the exponent of `variable` in a polynomial: its largest power there
-POLY_GCD_FINDER_TEMPLATE uint32_t POLY_GCD_FINDER::find_degree(const poly_polynomial& polynomial, uint32_t variable) {
+POLY_GCD_FINDER_TEMPLATE uint32_t POLY_GCD_FINDER::measure_degree(const poly_polynomial& polynomial,
+                                                                  uint32_t variable) {
     uint32_t degree = 0;
     for (const auto& [monomial, coefficient] : polynomial.terms)
         for (const poly_power& power : monomial.powers)
@@ -226,16 +227,16 @@ POLY_GCD_FINDER_TEMPLATE uint32_t POLY_GCD_FINDER::find_degree(const poly_polyno
 
 // divided by the gcd of its coefficients, with a positive leading coefficient
 POLY_GCD_FINDER_TEMPLATE poly_polynomial POLY_GCD_FINDER::make_primitive(const poly_polynomial& polynomial) {
-    integer common = 0;
+    integer common_factor = 0;
     for (const auto& [monomial, coefficient] : polynomial.terms)
-        common = boost::multiprecision::gcd(common, coefficient);
-    if (common == 0)
+        common_factor = boost::multiprecision::gcd(common_factor, coefficient);
+    if (common_factor == 0)
         return polynomial;
     if (polynomial.terms.rbegin()->second < 0)
-        common = -common;
+        common_factor = -common_factor;
     poly_polynomial primitive;
     for (const auto& [monomial, coefficient] : polynomial.terms)
-        primitive.terms.emplace(monomial, integer(coefficient / common));
+        primitive.terms.emplace(monomial, integer(coefficient / common_factor));
     return primitive;
 }
 

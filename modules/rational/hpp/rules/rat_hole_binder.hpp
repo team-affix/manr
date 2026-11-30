@@ -90,13 +90,14 @@ RAT_HOLE_BINDER_TEMPLATE RAT_HOLE_BINDER::rat_hole_binder(IFindPolynomial& find_
     , max_root_trials_(max_root_trials) {}
 
 RAT_HOLE_BINDER_TEMPLATE void RAT_HOLE_BINDER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->id != symbols_.quotient || f->args.size() != 2)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->id != symbols_.quotient || functor->args.size() != 2)
         return;
     bool known = true;
-    const expr* numerator_text = fill_holes(f->args[0], known);
-    const expr* denominator_text = fill_holes(f->args[1], known);
-    if (!known || (numerator_text == f->args[0] && denominator_text == f->args[1]))
+    const expr* numerator_text = fill_holes(functor->args[0], known);
+    const expr* denominator_text = fill_holes(functor->args[1], known);
+    const bool unchanged = numerator_text == functor->args[0] && denominator_text == functor->args[1];
+    if (!known || unchanged)
         return;
     const std::optional<poly_polynomial> numerator = find_polynomial_.find_polynomial(numerator_text);
     const std::optional<poly_polynomial> denominator = find_polynomial_.find_polynomial(denominator_text);
@@ -117,15 +118,17 @@ RAT_HOLE_BINDER_TEMPLATE void RAT_HOLE_BINDER::detect(const expr* e, std::vector
     std::vector<values_t> candidates;
     const bool holed_top = !top_holes.empty() && bottom_holes.empty();
     const bool holed_bottom = top_holes.empty() && bottom_holes.size() == 1;
-    if (holed_top) {
-        std::vector<poly_polynomial> equations;
-        for (const integer& root : find_roots(denominator.value(), variable))
-            equations.push_back(evaluate_at(numerator.value(), values_t{{variable, root}}));
-        const std::optional<values_t> solved = equations.empty() ? std::nullopt : solve_holes(equations, top_holes);
-        if (solved.has_value())
-            candidates.push_back(solved.value());
-    }
-    for (const integer& root : holed_bottom ? find_roots(numerator.value(), variable) : std::vector<integer>{}) {
+    const std::vector<integer> denominator_roots =
+        holed_top ? find_roots(denominator.value(), variable) : std::vector<integer>{};
+    std::vector<poly_polynomial> equations;
+    for (const integer& root : denominator_roots)
+        equations.push_back(evaluate_at(numerator.value(), values_t{{variable, root}}));
+    const std::optional<values_t> top_solved = equations.empty() ? std::nullopt : solve_holes(equations, top_holes);
+    if (top_solved.has_value())
+        candidates.push_back(top_solved.value());
+    const std::vector<integer> numerator_roots =
+        holed_bottom ? find_roots(numerator.value(), variable) : std::vector<integer>{};
+    for (const integer& root : numerator_roots) {
         const std::optional<values_t> solved =
             solve_holes({evaluate_at(denominator.value(), values_t{{variable, root}})}, bottom_holes);
         if (solved.has_value())
@@ -134,8 +137,9 @@ RAT_HOLE_BINDER_TEMPLATE void RAT_HOLE_BINDER::detect(const expr* e, std::vector
     const size_t cost = measure_cost_.measure_cost(e);
     std::set<poly_polynomial> proposed;
     for (const values_t& values : candidates) {
+        const poly_polynomial dividend = evaluate_at(numerator.value(), values);
         const std::optional<poly_polynomial> exact =
-            find_quotient_.find_quotient(evaluate_at(numerator.value(), values), evaluate_at(denominator.value(), values));
+            find_quotient_.find_quotient(dividend, evaluate_at(denominator.value(), values));
         if (!exact.has_value() || !proposed.insert(exact.value()).second)
             continue;
         const expr* result = render_.render(exact.value());
@@ -152,14 +156,14 @@ RAT_HOLE_BINDER_TEMPLATE const expr* RAT_HOLE_BINDER::fill_holes(const expr* e, 
         known = known && hole->index < hole_symbols_.size();
         return known ? make_functor_.make_functor(hole_symbols_[hole->index], {}) : e;
     }
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty())
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty())
         return e;
     std::vector<const expr*> args;
-    args.reserve(f.args.size());
-    for (const expr* arg : f.args)
+    args.reserve(functor.args.size());
+    for (const expr* arg : functor.args)
         args.push_back(fill_holes(arg, known));
-    return make_functor_.make_functor(f.id, args);
+    return make_functor_.make_functor(functor.id, args);
 }
 
 // The integer roots of a polynomial in `variable` alone: 0 when it has no constant term, and the divisors (both signs)
@@ -172,12 +176,14 @@ RAT_HOLE_BINDER_TEMPLATE std::vector<integer> RAT_HOLE_BINDER::find_roots(const 
     std::map<uint32_t, integer> by_degree;
     for (const auto& [monomial, coefficient] : polynomial.terms)
         by_degree.emplace(monomial.powers.empty() ? 0 : monomial.powers[0].exponent, coefficient);
-    if (by_degree.begin()->first > 0)
+    const bool no_constant = by_degree.begin()->first > 0;
+    if (no_constant)
         roots.push_back(integer(0));
     const integer lowest = boost::multiprecision::abs(by_degree.begin()->second);
     size_t trials = 0;
     for (integer divisor = 1; divisor <= lowest && trials < max_root_trials_; ++divisor, ++trials) {
-        if (lowest % divisor != 0)
+        const bool divides = lowest % divisor == 0;
+        if (!divides)
             continue;
         for (const integer& candidate : {divisor, integer(-divisor)}) {
             const poly_polynomial value = evaluate_at(polynomial, values_t{{variable, candidate}});

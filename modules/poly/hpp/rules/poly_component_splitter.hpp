@@ -25,7 +25,6 @@ struct poly_component_splitter {
                             poly_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
-    const expr* regroup(const expr* e, const std::map<uint32_t, poly_polynomial>& parts, const integer& constant);
     static uint32_t find_representative(std::map<uint32_t, uint32_t>& parents, uint32_t variable);
 
     IFindPolynomial& find_polynomial_;
@@ -49,8 +48,8 @@ POLY_COMPONENT_SPLITTER_TEMPLATE POLY_COMPONENT_SPLITTER::poly_component_splitte
     , symbols_(symbols) {}
 
 POLY_COMPONENT_SPLITTER_TEMPLATE void POLY_COMPONENT_SPLITTER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || (f->id != symbols_.add && f->id != symbols_.sub))
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || (functor->id != symbols_.add && functor->id != symbols_.sub))
         return;
     const std::optional<poly_polynomial> polynomial = find_polynomial_.find_polynomial(e);
     if (!polynomial.has_value())
@@ -70,14 +69,6 @@ POLY_COMPONENT_SPLITTER_TEMPLATE void POLY_COMPONENT_SPLITTER::detect(const expr
     }
     if (parts.size() < 2)
         return;
-    const expr* regrouped = regroup(e, parts, constant);
-    if (regrouped == nullptr)
-        return;
-    out.push_back([regrouped]() { return regrouped; });
-}
-
-POLY_COMPONENT_SPLITTER_TEMPLATE const expr* POLY_COMPONENT_SPLITTER::regroup(
-    const expr* e, const std::map<uint32_t, poly_polynomial>& parts, const integer& constant) {
     const expr* sum = nullptr;
     for (const auto& [representative, part] : parts) {
         const bool negative = sum != nullptr && part.terms.rbegin()->second < 0;
@@ -88,12 +79,14 @@ POLY_COMPONENT_SPLITTER_TEMPLATE const expr* POLY_COMPONENT_SPLITTER::regroup(
         sum = sum == nullptr ? rendered
                              : make_functor_.make_functor(negative ? symbols_.sub : symbols_.add, {sum, rendered});
     }
-    if (constant != 0)
-        sum = make_functor_.make_functor(
-            constant < 0 ? symbols_.sub : symbols_.add, {sum, make_literal_.make_literal(constant < 0 ? integer(-constant) : constant)});
+    if (constant != 0) {
+        const bool negative = constant < 0;
+        const expr* magnitude = make_literal_.make_literal(negative ? integer(-constant) : constant);
+        sum = make_functor_.make_functor(negative ? symbols_.sub : symbols_.add, {sum, magnitude});
+    }
     if (sum == e)
-        return nullptr;
-    return sum;
+        return;
+    out.push_back([sum]() { return sum; });
 }
 
 POLY_COMPONENT_SPLITTER_TEMPLATE uint32_t POLY_COMPONENT_SPLITTER::find_representative(

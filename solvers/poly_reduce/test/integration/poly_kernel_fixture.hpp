@@ -7,7 +7,7 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 #include "composition/poly_kernel_manifest.hpp"
-#include "value_objects/poly_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
 #include "value_objects/rewrite.hpp"
 
 // A real kernel plus text helpers, shared by the polynomial integration tests. The default limits, but with a small

@@ -7,8 +7,8 @@
 #include "infrastructure/num_primality_finder.hpp"
 #include "infrastructure/num_prime_store.hpp"
 #include "infrastructure/num_sieve_extender.hpp"
-#include "value_objects/poly_default_limits.hpp"
-#include "value_objects/poly_fit_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
+#include "composition/poly_fit_default_limits.hpp"
 
 using ::testing::Contains;
 

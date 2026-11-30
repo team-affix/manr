@@ -8,13 +8,14 @@
 #include <set>
 #include <utility>
 #include <vector>
-#include "value_objects/poly_default_max_terms.hpp"
 #include "value_objects/integer.hpp"
+#include "value_objects/poly_default_max_terms.hpp"
 #include "value_objects/poly_polynomial.hpp"
 
 constexpr size_t k_poly_default_max_linear_candidates = 64;
 constexpr uint64_t k_poly_default_max_root_divisor = 100000;
 constexpr size_t k_poly_default_linear_shift_points = 3;
+constexpr size_t k_poly_default_max_shifted_terms = k_poly_default_max_terms;
 
 // Candidate linear factors `a1*v1 + ... + ak*vk + d` (d != 0) of a multivariate polynomial, found by restriction.
 // If L divides P, setting every variable but v to zero turns L into `a_v * v + d`, which divides the univariate
@@ -34,48 +35,54 @@ constexpr size_t k_poly_default_linear_shift_points = 3;
 template<typename IFindQuotient>
 struct poly_linear_factor_finder {
     poly_linear_factor_finder(IFindQuotient& find_quotient,
-                              size_t max_candidates = k_poly_default_max_linear_candidates,
-                              uint64_t max_divisor = k_poly_default_max_root_divisor,
-                              size_t shift_points = k_poly_default_linear_shift_points,
-                              size_t max_shifted_terms = k_poly_default_max_terms);
+                              size_t max_linear_candidates = k_poly_default_max_linear_candidates,
+                              uint64_t max_root_divisor = k_poly_default_max_root_divisor,
+                              size_t linear_shift_points = k_poly_default_linear_shift_points,
+                              size_t max_shifted_terms = k_poly_default_max_shifted_terms);
     std::vector<poly_polynomial> find_linear_factors(const poly_polynomial& polynomial);
 private:
-    struct rational {
+    // A rational root p / q of a restriction.
+    struct fraction {
         integer numerator;
         integer denominator;
+        auto operator<=>(const fraction&) const = default;
     };
     struct member {
         uint32_t variable;
-        rational root;
+        fraction root;
+        auto operator<=>(const member&) const = default;
     };
-    struct search {
-        const poly_polynomial& polynomial;
-        std::vector<uint32_t> variables;
-        std::vector<std::vector<rational>> roots;
-        std::map<std::pair<uint32_t, uint32_t>, poly_polynomial> pair_restrictions;
-        std::vector<member> members;
-        std::set<poly_polynomial> seen;
-        std::vector<poly_polynomial> candidates;
-    };
+    using point_t = std::map<uint32_t, integer>;
+    using restrictions_t = std::map<std::pair<uint32_t, uint32_t>, poly_polynomial>;
 
     std::vector<poly_polynomial> find_around_origin(const poly_polynomial& polynomial);
-    std::optional<poly_polynomial> shift(const poly_polynomial& polynomial, const std::map<uint32_t, integer>& point) const;
-    static std::map<uint32_t, integer> make_shift_point(const poly_polynomial& polynomial, size_t index);
-    static integer evaluate(const poly_polynomial& polynomial, const std::map<uint32_t, integer>& point);
-    static poly_polynomial unshift(const poly_polynomial& linear, const std::map<uint32_t, integer>& point);
-    void extend(search& state, size_t next);
-    bool fits_pair(search& state, const member& lhs, const member& rhs);
-    bool fits_without(search& state, const member& existing, uint32_t absent);
-    const poly_polynomial& find_pair_restriction(search& state, uint32_t lhs, uint32_t rhs);
+    std::optional<poly_polynomial> shift(const poly_polynomial& polynomial, const point_t& point) const;
+    poly_polynomial unshift(const poly_polynomial& linear, const point_t& point) const;
+    static point_t make_shift_point(const poly_polynomial& polynomial, size_t index);
+    static integer evaluate(const poly_polynomial& polynomial, const point_t& point);
+    void extend(const poly_polynomial& polynomial,
+                const std::vector<uint32_t>& variables,
+                const std::vector<std::vector<fraction>>& roots,
+                size_t next,
+                restrictions_t& restrictions,
+                std::vector<member>& members,
+                std::set<poly_polynomial>& seen,
+                std::vector<poly_polynomial>& candidates);
+    bool fits_pair(const poly_polynomial& polynomial, restrictions_t& restrictions, const member& lhs,
+                   const member& rhs);
+    bool fits_without(const poly_polynomial& polynomial, restrictions_t& restrictions, const member& existing,
+                      uint32_t absent);
+    static const poly_polynomial& intern_pair_restriction(const poly_polynomial& polynomial,
+                                                          restrictions_t& restrictions, uint32_t lhs, uint32_t rhs);
     static poly_polynomial make_linear(const std::vector<member>& members);
     static poly_polynomial restrict_to(const poly_polynomial& polynomial, uint32_t lhs, uint32_t rhs);
-    std::vector<rational> find_rational_roots(const std::map<uint32_t, integer>& coefficients) const;
+    std::vector<fraction> find_rational_roots(const std::map<uint32_t, integer>& coefficients) const;
     std::vector<integer> find_divisors(const integer& value) const;
 
     IFindQuotient& find_quotient_;
-    size_t max_candidates_;
-    uint64_t max_divisor_;
-    size_t shift_points_;
+    size_t max_linear_candidates_;
+    uint64_t max_root_divisor_;
+    size_t linear_shift_points_;
     size_t max_shifted_terms_;
 };
 
@@ -83,20 +90,20 @@ private:
 #define POLY_LINEAR_FACTOR_FINDER          poly_linear_factor_finder<IFindQuotient>
 
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE POLY_LINEAR_FACTOR_FINDER::poly_linear_factor_finder(
-    IFindQuotient& find_quotient, size_t max_candidates, uint64_t max_divisor, size_t shift_points,
+    IFindQuotient& find_quotient, size_t max_linear_candidates, uint64_t max_root_divisor, size_t linear_shift_points,
     size_t max_shifted_terms)
     : find_quotient_(find_quotient)
-    , max_candidates_(max_candidates)
-    , max_divisor_(max_divisor)
-    , shift_points_(shift_points)
+    , max_linear_candidates_(max_linear_candidates)
+    , max_root_divisor_(max_root_divisor)
+    , linear_shift_points_(linear_shift_points)
     , max_shifted_terms_(max_shifted_terms) {}
 
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::vector<poly_polynomial> POLY_LINEAR_FACTOR_FINDER::find_linear_factors(
     const poly_polynomial& polynomial) {
     if (polynomial.terms.contains(poly_monomial{}))
         return find_around_origin(polynomial);
-    for (size_t index = 0; index < shift_points_; ++index) {
-        const std::map<uint32_t, integer> point = make_shift_point(polynomial, index);
+    for (size_t index = 0; index < linear_shift_points_; ++index) {
+        const point_t point = make_shift_point(polynomial, index);
         if (evaluate(polynomial, point) == 0)
             continue;
         const std::optional<poly_polynomial> shifted = shift(polynomial, point);
@@ -120,21 +127,25 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::vector<poly_polynomial> POLY_LINEAR_FACT
             continue;
         restrictions[monomial.powers.front().variable][monomial.powers.front().exponent] = coefficient;
     }
-    search state{.polynomial = polynomial, .variables = {}, .roots = {}, .pair_restrictions = {}, .members = {},
-                 .seen = {}, .candidates = {}};
+    std::vector<uint32_t> variables;
+    std::vector<std::vector<fraction>> roots;
     for (auto& [variable, restriction] : restrictions) {
         restriction[0] = constant->second;
-        state.variables.push_back(variable);
-        state.roots.push_back(find_rational_roots(restriction));
+        variables.push_back(variable);
+        roots.push_back(find_rational_roots(restriction));
     }
-    extend(state, 0);
-    return state.candidates;
+    restrictions_t pair_restrictions;
+    std::vector<member> members;
+    std::set<poly_polynomial> seen;
+    std::vector<poly_polynomial> candidates;
+    extend(polynomial, variables, roots, 0, pair_restrictions, members, seen, candidates);
+    return candidates;
 }
 
 // P(v + s): each term c * prod v^e becomes c * prod sum_k C(e, k) v^k s^(e - k). Nothing if it grows past
 // `max_shifted_terms`.
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_LINEAR_FACTOR_FINDER::shift(
-    const poly_polynomial& polynomial, const std::map<uint32_t, integer>& point) const {
+    const poly_polynomial& polynomial, const point_t& point) const {
     poly_polynomial shifted;
     for (const auto& [monomial, coefficient] : polynomial.terms) {
         // the term's expansion so far, as monomial -> coefficient
@@ -143,15 +154,15 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_LINEAR_FA
             std::map<poly_monomial, integer, poly_monomial_comparer> next;
             const integer& offset = point.at(power.variable);
             integer binomial = 1;
-            for (uint32_t k = 0; k <= power.exponent; ++k) {
-                const integer factor = binomial * boost::multiprecision::pow(offset, power.exponent - k);
+            for (uint32_t kept = 0; kept <= power.exponent; ++kept) {
+                const integer factor = binomial * boost::multiprecision::pow(offset, power.exponent - kept);
                 for (const auto& [existing, value] : partial) {
                     poly_monomial grown = existing;
-                    if (k > 0)
-                        grown.powers.push_back(poly_power{.variable = power.variable, .exponent = k});
+                    if (kept > 0)
+                        grown.powers.push_back(poly_power{.variable = power.variable, .exponent = kept});
                     next[grown] += value * factor;
                 }
-                binomial = binomial * (power.exponent - k) / (k + 1);
+                binomial = binomial * (power.exponent - kept) / (kept + 1);
             }
             partial = std::move(next);
         }
@@ -169,16 +180,17 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_LINEAR_FA
 
 // The index-th point to move the origin to: small nonzero values, varied per variable so a factor is unlikely to
 // vanish at every one.
-POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::map<uint32_t, integer> POLY_LINEAR_FACTOR_FINDER::make_shift_point(
-    const poly_polynomial& polynomial, size_t index) {
-    std::map<uint32_t, integer> point;
+POLY_LINEAR_FACTOR_FINDER_TEMPLATE typename POLY_LINEAR_FACTOR_FINDER::point_t
+POLY_LINEAR_FACTOR_FINDER::make_shift_point(const poly_polynomial& polynomial, size_t index) {
+    point_t point;
     for (const auto& [monomial, coefficient] : polynomial.terms)
         for (const poly_power& power : monomial.powers)
             point.emplace(power.variable, 0);
     size_t position = 0;
     for (auto& [variable, value] : point) {
         value = 1 + (position * index) % (index + 2);
-        if (index % 2 == 1 && position % 2 == 1)
+        const bool negated = index % 2 == 1 && position % 2 == 1;
+        if (negated)
             value = -value;
         ++position;
     }
@@ -186,7 +198,7 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::map<uint32_t, integer> POLY_LINEAR_FACTO
 }
 
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE integer POLY_LINEAR_FACTOR_FINDER::evaluate(
-    const poly_polynomial& polynomial, const std::map<uint32_t, integer>& point) {
+    const poly_polynomial& polynomial, const point_t& point) {
     integer sum = 0;
     for (const auto& [monomial, coefficient] : polynomial.terms) {
         integer term = coefficient;
@@ -200,7 +212,7 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE integer POLY_LINEAR_FACTOR_FINDER::evaluate(
 // L(v - s) for a linear L found around s: the same coefficients, with constant d - sum a_v s_v. Content and sign
 // are unchanged (a common divisor of the a_v and either constant divides the other).
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE poly_polynomial POLY_LINEAR_FACTOR_FINDER::unshift(
-    const poly_polynomial& linear, const std::map<uint32_t, integer>& point) {
+    const poly_polynomial& linear, const point_t& point) const {
     poly_polynomial moved;
     integer constant = 0;
     for (const auto& [monomial, coefficient] : linear.terms) {
@@ -217,61 +229,71 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE poly_polynomial POLY_LINEAR_FACTOR_FINDER::un
 }
 
 // Decides variables[next..]: each joins with one of its roots (if it fits every member so far) or stays out.
-POLY_LINEAR_FACTOR_FINDER_TEMPLATE void POLY_LINEAR_FACTOR_FINDER::extend(search& state, size_t next) {
-    if (state.candidates.size() == max_candidates_)
+// `restrictions` caches the polynomial restricted to each pair of variables; `members` is the factor grown so far.
+POLY_LINEAR_FACTOR_FINDER_TEMPLATE void POLY_LINEAR_FACTOR_FINDER::extend(
+    const poly_polynomial& polynomial,
+    const std::vector<uint32_t>& variables,
+    const std::vector<std::vector<fraction>>& roots,
+    size_t next,
+    restrictions_t& restrictions,
+    std::vector<member>& members,
+    std::set<poly_polynomial>& seen,
+    std::vector<poly_polynomial>& candidates) {
+    if (candidates.size() == max_linear_candidates_)
         return;
-    if (next == state.variables.size()) {
-        if (state.members.empty())
+    if (next == variables.size()) {
+        if (members.empty())
             return;
-        poly_polynomial linear = make_linear(state.members);
-        if (!state.seen.insert(linear).second)
+        poly_polynomial linear = make_linear(members);
+        if (!seen.insert(linear).second)
             return;
-        state.candidates.push_back(std::move(linear));
+        candidates.push_back(std::move(linear));
         return;
     }
-    for (const rational& root : state.roots[next]) {
-        const member joining{.variable = state.variables[next], .root = root};
+    // The first member also checks every variable skipped before it, which had no member to check against.
+    const size_t unchecked = members.empty() ? next : 0;
+    for (const fraction& root : roots[next]) {
+        const member joining{.variable = variables[next], .root = root};
         bool fits = true;
-        for (const member& existing : state.members) {
-            fits = fits_pair(state, existing, joining);
+        for (const member& existing : members) {
+            fits = fits_pair(polynomial, restrictions, existing, joining);
             if (!fits)
                 break;
         }
-        // The first member also checks every variable skipped before it, which had no member to check against.
-        for (size_t skipped = 0; fits && state.members.empty() && skipped < next; ++skipped)
-            fits = fits_without(state, joining, state.variables[skipped]);
+        for (size_t skipped = 0; fits && skipped < unchecked; ++skipped)
+            fits = fits_without(polynomial, restrictions, joining, variables[skipped]);
         if (!fits)
             continue;
-        state.members.push_back(joining);
-        extend(state, next + 1);
-        state.members.pop_back();
+        members.push_back(joining);
+        extend(polynomial, variables, roots, next + 1, restrictions, members, seen, candidates);
+        members.pop_back();
     }
-    for (const member& existing : state.members)
-        if (!fits_without(state, existing, state.variables[next]))
+    for (const member& existing : members)
+        if (!fits_without(polynomial, restrictions, existing, variables[next]))
             return;
-    extend(state, next + 1);
+    extend(polynomial, variables, roots, next + 1, restrictions, members, seen, candidates);
 }
 
 // Whether `a_l * l + a_r * r + d` exactly divides the polynomial restricted to {l, r}.
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE bool POLY_LINEAR_FACTOR_FINDER::fits_pair(
-    search& state, const member& lhs, const member& rhs) {
-    const poly_polynomial& restricted = find_pair_restriction(state, lhs.variable, rhs.variable);
+    const poly_polynomial& polynomial, restrictions_t& restrictions, const member& lhs, const member& rhs) {
+    const poly_polynomial& restricted = intern_pair_restriction(polynomial, restrictions, lhs.variable, rhs.variable);
     return find_quotient_.find_quotient(restricted, make_linear({lhs, rhs})).has_value();
 }
 
 // Whether `a_e * e + d` exactly divides the polynomial restricted to {e, absent}, as it must if `absent` is not in L.
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE bool POLY_LINEAR_FACTOR_FINDER::fits_without(
-    search& state, const member& existing, uint32_t absent) {
-    const poly_polynomial& restricted = find_pair_restriction(state, existing.variable, absent);
+    const poly_polynomial& polynomial, restrictions_t& restrictions, const member& existing, uint32_t absent) {
+    const poly_polynomial& restricted = intern_pair_restriction(polynomial, restrictions, existing.variable, absent);
     return find_quotient_.find_quotient(restricted, make_linear({existing})).has_value();
 }
 
-POLY_LINEAR_FACTOR_FINDER_TEMPLATE const poly_polynomial& POLY_LINEAR_FACTOR_FINDER::find_pair_restriction(
-    search& state, uint32_t lhs, uint32_t rhs) {
+POLY_LINEAR_FACTOR_FINDER_TEMPLATE const poly_polynomial& POLY_LINEAR_FACTOR_FINDER::intern_pair_restriction(
+    const poly_polynomial& polynomial, restrictions_t& restrictions, uint32_t lhs, uint32_t rhs) {
     const std::pair<uint32_t, uint32_t> key{lhs, rhs};
-    auto restricted = state.pair_restrictions.find(key);
-    if (restricted == state.pair_restrictions.end())
-        restricted = state.pair_restrictions.emplace(key, restrict_to(state.polynomial, lhs, rhs)).first;
+    auto restricted = restrictions.find(key);
+    if (restricted == restrictions.end())
+        restricted = restrictions.emplace(key, restrict_to(polynomial, lhs, rhs)).first;
     return restricted->second;
 }
 
@@ -279,20 +301,20 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE const poly_polynomial& POLY_LINEAR_FACTOR_FIN
 // then divided by its content and signed so the leading coefficient is positive.
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE poly_polynomial POLY_LINEAR_FACTOR_FINDER::make_linear(
     const std::vector<member>& members) {
-    integer d = 1;
-    for (const member& m : members)
-        d = boost::multiprecision::lcm(d, integer(boost::multiprecision::abs(m.root.numerator)));
+    integer constant = 1;
+    for (const member& joined : members)
+        constant = boost::multiprecision::lcm(constant, integer(boost::multiprecision::abs(joined.root.numerator)));
     poly_polynomial linear;
-    integer gcd = d;
-    for (const member& m : members) {
-        const integer a = -d / m.root.numerator * m.root.denominator;
-        gcd = boost::multiprecision::gcd(gcd, a);
-        linear.terms.emplace(poly_monomial{.powers = {poly_power{.variable = m.variable, .exponent = 1}}}, a);
+    integer content = constant;
+    for (const member& joined : members) {
+        const integer slope = -constant / joined.root.numerator * joined.root.denominator;
+        content = boost::multiprecision::gcd(content, slope);
+        linear.terms.emplace(poly_monomial{.powers = {poly_power{.variable = joined.variable, .exponent = 1}}}, slope);
     }
-    linear.terms.emplace(poly_monomial{}, d);
-    const int sign = linear.terms.rbegin()->second < 0 ? -1 : 1;
+    linear.terms.emplace(poly_monomial{}, constant);
+    const integer sign = linear.terms.rbegin()->second < 0 ? integer(-1) : integer(1);
     for (auto& [monomial, coefficient] : linear.terms)
-        coefficient = coefficient / gcd * sign;
+        coefficient = coefficient / content * sign;
     return linear;
 }
 
@@ -313,39 +335,42 @@ POLY_LINEAR_FACTOR_FINDER_TEMPLATE poly_polynomial POLY_LINEAR_FACTOR_FINDER::re
 
 // Roots p/q in lowest terms of the univariate integer polynomial sum c_k t^k (c_0 != 0): p divides c_0 and q
 // divides the leading coefficient. Checked exactly as sum c_k p^k q^(n-k) == 0.
-POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::vector<typename POLY_LINEAR_FACTOR_FINDER::rational>
+POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::vector<typename POLY_LINEAR_FACTOR_FINDER::fraction>
 POLY_LINEAR_FACTOR_FINDER::find_rational_roots(const std::map<uint32_t, integer>& coefficients) const {
-    std::vector<rational> roots;
+    std::vector<fraction> roots;
     const uint32_t degree = coefficients.rbegin()->first;
     if (degree == 0)
         return roots;
-    for (const integer& p_magnitude : find_divisors(coefficients.at(0))) {
-        for (const integer& q : find_divisors(coefficients.rbegin()->second)) {
-            if (boost::multiprecision::gcd(p_magnitude, q) != 1)
+    for (const integer& numerator_magnitude : find_divisors(coefficients.at(0))) {
+        for (const integer& denominator : find_divisors(coefficients.rbegin()->second)) {
+            const bool lowest_terms = boost::multiprecision::gcd(numerator_magnitude, denominator) == 1;
+            if (!lowest_terms)
                 continue;
-            for (const integer& p : {p_magnitude, integer(-p_magnitude)}) {
+            for (const integer& numerator : {numerator_magnitude, integer(-numerator_magnitude)}) {
                 integer sum = 0;
                 for (const auto& [exponent, coefficient] : coefficients)
-                    sum += coefficient * boost::multiprecision::pow(p, exponent)
-                         * boost::multiprecision::pow(q, degree - exponent);
+                    sum += coefficient * boost::multiprecision::pow(numerator, exponent)
+                         * boost::multiprecision::pow(denominator, degree - exponent);
                 if (sum != 0)
                     continue;
-                roots.push_back(rational{.numerator = p, .denominator = q});
+                roots.push_back(fraction{.numerator = numerator, .denominator = denominator});
             }
         }
     }
     return roots;
 }
 
-// Positive divisors of |value| up to `max_divisor`, so a huge coefficient cannot stall the search. A root whose
+// Positive divisors of |value| up to `max_root_divisor`, so a huge coefficient cannot stall the search. A root whose
 // numerator or denominator is larger is missed.
 POLY_LINEAR_FACTOR_FINDER_TEMPLATE std::vector<integer> POLY_LINEAR_FACTOR_FINDER::find_divisors(
     const integer& value) const {
     std::vector<integer> divisors;
     const integer magnitude = boost::multiprecision::abs(value);
-    for (integer candidate = 1; candidate <= magnitude && candidate <= max_divisor_; ++candidate)
-        if (magnitude % candidate == 0)
+    for (integer candidate = 1; candidate <= magnitude && candidate <= max_root_divisor_; ++candidate) {
+        const bool divides = magnitude % candidate == 0;
+        if (divides)
             divisors.push_back(candidate);
+    }
     return divisors;
 }
 

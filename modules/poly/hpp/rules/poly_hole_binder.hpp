@@ -1,6 +1,7 @@
 #ifndef POLY_HOLE_BINDER_HPP
 #define POLY_HOLE_BINDER_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -61,16 +62,18 @@ struct poly_hole_binder {
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     void collect_candidates(const std::vector<poly_polynomial>& by_degree, std::vector<poly_polynomial>& candidates);
+    void collect_linear_candidates(const std::vector<poly_polynomial>& by_degree, const poly_polynomial& target,
+                                   const std::optional<integer>& leading, std::vector<poly_polynomial>& candidates);
     std::optional<poly_polynomial> substitute(const std::vector<poly_polynomial>& by_degree,
                                               const poly_polynomial& binding);
     std::optional<poly_polynomial> bind_jointly(const poly_polynomial& polynomial, const std::set<uint32_t>& holes,
                                                 bool cancel_constant);
     static std::optional<poly_polynomial> divide_exactly(const poly_polynomial& dividend, const integer& divisor);
-    static poly_polynomial find_nearest_quotient(const poly_polynomial& dividend, const integer& divisor);
+    static poly_polynomial make_nearest_quotient(const poly_polynomial& dividend, const integer& divisor);
     static poly_polynomial negate(const poly_polynomial& polynomial);
     static std::optional<integer> find_constant(const poly_polynomial& polynomial);
     const expr* fill_holes(const expr* e, std::set<uint32_t>& holes, bool& known);
-    const expr* free_holes(const expr* e);
+    const expr* unfill_holes(const expr* e);
 
     IFindPolynomial& find_polynomial_;
     IRender& render_;
@@ -156,7 +159,7 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::detect(const expr* e, std::vect
                 continue;
             if (measure_render_cost_.measure_cost(bound.value()) >= cost)
                 continue;
-            out.push_back([this, result = bound.value()]() { return free_holes(render_.render(result)); });
+            out.push_back([this, result = bound.value()]() { return unfill_holes(render_.render(result)); });
         }
     }
     if (holes.size() < 2)
@@ -167,7 +170,7 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::detect(const expr* e, std::vect
             continue;
         if (measure_render_cost_.measure_cost(bound.value()) >= cost)
             continue;
-        out.push_back([this, result = bound.value()]() { return free_holes(render_.render(result)); });
+        out.push_back([this, result = bound.value()]() { return unfill_holes(render_.render(result)); });
         return;
     }
 }
@@ -204,9 +207,11 @@ POLY_HOLE_BINDER_TEMPLATE std::optional<poly_polynomial> POLY_HOLE_BINDER::bind_
             row[order.size()] -= coefficient;
     }
     std::vector<std::vector<integer>> rows;
-    for (const auto& [monomial, row] : equations)
-        if (cancel_constant || !monomial.powers.empty())
+    for (const auto& [monomial, row] : equations) {
+        const bool kept = cancel_constant || !monomial.powers.empty();
+        if (kept)
             rows.push_back(row);
+    }
     const std::optional<std::vector<integer>> values = solve_linear_system_.solve(rows, order.size());
     if (!values.has_value())
         return std::nullopt;
@@ -236,28 +241,7 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::collect_candidates(const std::v
     const poly_polynomial target = negate(by_degree[0]);
     const std::optional<integer> leading = find_constant(by_degree[degree]);
     if (degree == 1) {
-        const std::optional<poly_polynomial> exact = find_quotient_.find_quotient(target, by_degree[1]);
-        if (exact.has_value())
-            candidates.push_back(exact.value());
-        if (!exact.has_value() && leading.has_value())
-            candidates.push_back(find_nearest_quotient(target, leading.value()));
-        // the bindings that leave one variable alone, `(v - c0) / c1` (a body that is its own input)
-        std::set<uint32_t> variables;
-        for (const poly_polynomial& coefficient : by_degree)
-            for (const auto& [monomial, value] : coefficient.terms)
-                for (const poly_power& power : monomial.powers)
-                    variables.insert(power.variable);
-        for (const uint32_t hole_symbol : hole_symbols_)
-            variables.erase(hole_symbol);
-        for (const uint32_t variable : variables) {
-            poly_polynomial alone;
-            alone.terms.emplace(poly_monomial{.powers = {poly_power{.variable = variable, .exponent = 1}}}, integer(1));
-            const std::optional<poly_polynomial> rest = add_polynomials_.add(alone, target);
-            const std::optional<poly_polynomial> leaving =
-                rest.has_value() ? find_quotient_.find_quotient(rest.value(), by_degree[1]) : std::nullopt;
-            if (leaving.has_value())
-                candidates.push_back(leaving.value());
-        }
+        collect_linear_candidates(by_degree, target, leading, candidates);
         return;
     }
     if (!by_degree[degree - 1].terms.empty()) {
@@ -273,9 +257,37 @@ POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::collect_candidates(const std::v
         pure = by_degree[middle].terms.empty();
     if (!pure)
         return;
-    const poly_polynomial scaled = find_nearest_quotient(target, leading.value());
+    const poly_polynomial scaled = make_nearest_quotient(target, leading.value());
     for (const poly_root& root : find_roots_.find_roots(scaled, static_cast<uint32_t>(degree)))
         candidates.push_back(root.root);
+}
+
+// The candidates for a hole of degree 1, `c1 * ?k + c0` with `target` = -c0: the exact quotient, else the nearest one
+// by a constant c1, then the bindings that leave one variable alone, `(v - c0) / c1` (a body that is its own input).
+POLY_HOLE_BINDER_TEMPLATE void POLY_HOLE_BINDER::collect_linear_candidates(
+    const std::vector<poly_polynomial>& by_degree, const poly_polynomial& target, const std::optional<integer>& leading,
+    std::vector<poly_polynomial>& candidates) {
+    const std::optional<poly_polynomial> exact = find_quotient_.find_quotient(target, by_degree[1]);
+    if (exact.has_value())
+        candidates.push_back(exact.value());
+    if (!exact.has_value() && leading.has_value())
+        candidates.push_back(make_nearest_quotient(target, leading.value()));
+    std::set<uint32_t> variables;
+    for (const poly_polynomial& coefficient : by_degree)
+        for (const auto& [monomial, value] : coefficient.terms)
+            for (const poly_power& power : monomial.powers)
+                variables.insert(power.variable);
+    for (const uint32_t hole_symbol : hole_symbols_)
+        variables.erase(hole_symbol);
+    for (const uint32_t variable : variables) {
+        poly_polynomial alone;
+        alone.terms.emplace(poly_monomial{.powers = {poly_power{.variable = variable, .exponent = 1}}}, integer(1));
+        const std::optional<poly_polynomial> rest = add_polynomials_.add(alone, target);
+        const std::optional<poly_polynomial> leaving =
+            rest.has_value() ? find_quotient_.find_quotient(rest.value(), by_degree[1]) : std::nullopt;
+        if (leaving.has_value())
+            candidates.push_back(leaving.value());
+    }
 }
 
 // sum of coefficient_i * binding^i
@@ -304,7 +316,8 @@ POLY_HOLE_BINDER_TEMPLATE std::optional<poly_polynomial> POLY_HOLE_BINDER::divid
     const poly_polynomial& dividend, const integer& divisor) {
     poly_polynomial quotient;
     for (const auto& [monomial, coefficient] : dividend.terms) {
-        if (coefficient % divisor != 0)
+        const bool divides = coefficient % divisor == 0;
+        if (!divides)
             return std::nullopt;
         quotient.terms.emplace(monomial, coefficient / divisor);
     }
@@ -312,15 +325,16 @@ POLY_HOLE_BINDER_TEMPLATE std::optional<poly_polynomial> POLY_HOLE_BINDER::divid
 }
 
 // q with every coefficient of `dividend - divisor * q` of magnitude at most |divisor| / 2
-POLY_HOLE_BINDER_TEMPLATE poly_polynomial POLY_HOLE_BINDER::find_nearest_quotient(const poly_polynomial& dividend,
+POLY_HOLE_BINDER_TEMPLATE poly_polynomial POLY_HOLE_BINDER::make_nearest_quotient(const poly_polynomial& dividend,
                                                                                   const integer& divisor) {
     poly_polynomial quotient;
     for (const auto& [monomial, coefficient] : dividend.terms) {
         integer nearest = coefficient / divisor;
         const integer remainder = coefficient - divisor * nearest;
         const bool far = 2 * boost::multiprecision::abs(remainder) > boost::multiprecision::abs(divisor);
+        const bool same_sign = (remainder > 0) == (divisor > 0);
         if (far)
-            nearest += (remainder > 0) == (divisor > 0) ? 1 : -1;
+            nearest += same_sign ? 1 : -1;
         if (nearest != 0)
             quotient.terms.emplace(monomial, nearest);
     }
@@ -352,30 +366,30 @@ POLY_HOLE_BINDER_TEMPLATE const expr* POLY_HOLE_BINDER::fill_holes(const expr* e
         holes.insert(hole->index);
         return make_functor_.make_functor(hole_symbols_[hole->index], {});
     }
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty())
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty())
         return e;
     std::vector<const expr*> args;
-    args.reserve(f.args.size());
-    for (const expr* arg : f.args)
+    args.reserve(functor.args.size());
+    for (const expr* arg : functor.args)
         args.push_back(fill_holes(arg, holes, known));
-    return make_functor_.make_functor(f.id, args);
+    return make_functor_.make_functor(functor.id, args);
 }
 
 // the mirror of fill_holes: each variable `hole_symbols[k]` back to `?k`
-POLY_HOLE_BINDER_TEMPLATE const expr* POLY_HOLE_BINDER::free_holes(const expr* e) {
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty()) {
-        for (uint32_t index = 0; index < hole_symbols_.size(); ++index)
-            if (f.id == hole_symbols_[index])
-                return make_var_.make_var(index);
-        return e;
+POLY_HOLE_BINDER_TEMPLATE const expr* POLY_HOLE_BINDER::unfill_holes(const expr* e) {
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty()) {
+        const auto symbol = std::find(hole_symbols_.begin(), hole_symbols_.end(), functor.id);
+        if (symbol == hole_symbols_.end())
+            return e;
+        return make_var_.make_var(static_cast<uint32_t>(symbol - hole_symbols_.begin()));
     }
     std::vector<const expr*> args;
-    args.reserve(f.args.size());
-    for (const expr* arg : f.args)
-        args.push_back(free_holes(arg));
-    return make_functor_.make_functor(f.id, args);
+    args.reserve(functor.args.size());
+    for (const expr* arg : functor.args)
+        args.push_back(unfill_holes(arg));
+    return make_functor_.make_functor(functor.id, args);
 }
 
 #undef POLY_HOLE_BINDER

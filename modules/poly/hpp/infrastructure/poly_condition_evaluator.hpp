@@ -46,28 +46,29 @@ POLY_CONDITION_EVALUATOR_TEMPLATE POLY_CONDITION_EVALUATOR::poly_condition_evalu
 
 POLY_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> POLY_CONDITION_EVALUATOR::evaluate_condition_at(
     const expr* condition, const expr* input) {
-    const expr::functor* f = std::get_if<expr::functor>(&condition->content);
-    const bool comparison = f != nullptr && f->args.size() == 2 && (f->id == less_symbol_ || f->id == equal_symbol_);
+    const expr::functor* functor = std::get_if<expr::functor>(&condition->content);
+    const bool comparison = functor != nullptr && functor->args.size() == 2
+                         && (functor->id == less_symbol_ || functor->id == equal_symbol_);
     if (!comparison)
         return std::nullopt;
-    const std::optional<integer> left = find_value(f->args[0], input);
+    const std::optional<integer> left = find_value(functor->args[0], input);
     if (!left.has_value())
         return std::nullopt;
-    const std::optional<integer> right = find_value(f->args[1], input);
+    const std::optional<integer> right = find_value(functor->args[1], input);
     if (!right.has_value())
         return std::nullopt;
-    if (f->id == equal_symbol_)
+    if (functor->id == equal_symbol_)
         return left.value() == right.value();
     return left.value() < right.value();
 }
 
 POLY_CONDITION_EVALUATOR_TEMPLATE std::optional<integer> POLY_CONDITION_EVALUATOR::find_value(
     const expr* e, const expr* input) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    const bool modulo = f != nullptr && f->id == modulo_symbol_ && f->args.size() == 2;
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool modulo = functor != nullptr && functor->id == modulo_symbol_ && functor->args.size() == 2;
     if (modulo) {
-        const std::optional<integer> dividend = find_value(f->args[0], input);
-        const std::optional<integer> divisor = find_literal_value_.find_value(f->args[1]);
+        const std::optional<integer> dividend = find_value(functor->args[0], input);
+        const std::optional<integer> divisor = find_literal_value_.find_value(functor->args[1]);
         if (!dividend.has_value() || !divisor.has_value() || divisor.value() <= 0)
             return std::nullopt;
         const integer remainder = dividend.value() % divisor.value();

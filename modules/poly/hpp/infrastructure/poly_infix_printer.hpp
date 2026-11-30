@@ -14,9 +14,15 @@
 template<typename IGetSymbolName>
 struct poly_infix_printer {
     poly_infix_printer(IGetSymbolName& get_symbol_name, poly_symbols symbols);
-    void print(std::ostream& os, const expr* e) const;
+    void print(std::ostream& stream, const expr* e) const;
 private:
-    void print_at(std::ostream& os, const expr* e, int context, bool leading) const;
+    void print_at(std::ostream& stream, const expr* e, int context, bool leading) const;
+    void print_prefix(std::ostream& stream, const expr::functor& functor) const;
+
+    static constexpr int k_sum_precedence = 1;
+    static constexpr int k_product_precedence = 2;
+    static constexpr int k_power_precedence = 3;
+    static constexpr int k_atom_precedence = 4;
 
     IGetSymbolName& get_symbol_name_;
     poly_symbols symbols_;
@@ -25,60 +31,68 @@ private:
 #define POLY_INFIX_PRINTER_TEMPLATE template<typename IGetSymbolName>
 #define POLY_INFIX_PRINTER          poly_infix_printer<IGetSymbolName>
 
-POLY_INFIX_PRINTER_TEMPLATE POLY_INFIX_PRINTER::poly_infix_printer(IGetSymbolName& get_symbol_name, poly_symbols symbols)
+POLY_INFIX_PRINTER_TEMPLATE POLY_INFIX_PRINTER::poly_infix_printer(IGetSymbolName& get_symbol_name,
+                                                                  poly_symbols symbols)
     : get_symbol_name_(get_symbol_name)
     , symbols_(symbols) {}
 
-POLY_INFIX_PRINTER_TEMPLATE void POLY_INFIX_PRINTER::print(std::ostream& os, const expr* e) const {
-    print_at(os, e, 0, true);
+POLY_INFIX_PRINTER_TEMPLATE void POLY_INFIX_PRINTER::print(std::ostream& stream, const expr* e) const {
+    print_at(stream, e, 0, true);
 }
 
 // `context` is the least precedence that prints without parentheses: 1 sum, 2 product, 3 power base, 4 atom.
 POLY_INFIX_PRINTER_TEMPLATE void POLY_INFIX_PRINTER::print_at(
-    std::ostream& os, const expr* e, int context, bool leading) const {
-    if (const expr::var* v = std::get_if<expr::var>(&e->content)) {
-        os << '?' << v->index;
+    std::ostream& stream, const expr* e, int context, bool leading) const {
+    if (const expr::var* variable = std::get_if<expr::var>(&e->content)) {
+        stream << '?' << variable->index;
         return;
     }
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty()) {
-        const std::string& name = get_symbol_name_.name(f.id);
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty()) {
+        const std::string& name = get_symbol_name_.name(functor.id);
         const bool negative = name.size() > 1 && name[0] == '-';
-        const bool wrap = negative && !(leading && context <= 2);
-        os << (wrap ? "(" : "") << name << (wrap ? ")" : "");
+        const bool wrap = negative && !(leading && context <= k_product_precedence);
+        stream << (wrap ? "(" : "") << name << (wrap ? ")" : "");
         return;
     }
     // the quotient `div` prints as `/`, at the precedence of `*`, as the parser reads it
-    const bool quotient = f.args.size() == 2 && get_symbol_name_.name(f.id) == "div";
-    const bool algebra = quotient
-                      || (f.args.size() == 2
-                          && (f.id == symbols_.add || f.id == symbols_.sub || f.id == symbols_.mul || f.id == symbols_.pow));
+    const bool quotient = functor.args.size() == 2 && get_symbol_name_.name(functor.id) == "div";
+    const bool operation = functor.id == symbols_.add || functor.id == symbols_.sub || functor.id == symbols_.mul
+                        || functor.id == symbols_.pow;
+    const bool algebra = quotient || (functor.args.size() == 2 && operation);
     if (!algebra) {
-        // any other functor (a piecewise, a data point) prints in prefix form
-        os << get_symbol_name_.name(f.id) << '(';
-        for (size_t index = 0; index < f.args.size(); ++index) {
-            os << (index == 0 ? "" : ", ");
-            print_at(os, f.args[index], 0, true);
-        }
-        os << ')';
+        print_prefix(stream, functor);
         return;
     }
-    const bool sum = f.id == symbols_.add || f.id == symbols_.sub;
-    const int precedence = sum ? 1 : f.id == symbols_.mul || quotient ? 2 : 3;
+    const bool sum = functor.id == symbols_.add || functor.id == symbols_.sub;
+    const bool product = functor.id == symbols_.mul || quotient;
+    const int precedence = sum ? k_sum_precedence : product ? k_product_precedence : k_power_precedence;
+    const bool power = precedence == k_power_precedence;
     const bool wrap = precedence < context;
     const bool inner_leading = wrap || leading;
     if (wrap)
-        os << '(';
-    const char* op = quotient              ? " / "
-                     : f.id == symbols_.add ? " + "
-                     : f.id == symbols_.sub ? " - "
-                     : f.id == symbols_.mul ? " * "
-                                            : "^";
-    print_at(os, f.args[0], precedence == 3 ? 4 : precedence, inner_leading);
-    os << op;
-    print_at(os, f.args[1], precedence == 3 ? 4 : precedence + 1, false);
+        stream << '(';
+    const char* operator_text = quotient                     ? " / "
+                                : functor.id == symbols_.add ? " + "
+                                : functor.id == symbols_.sub ? " - "
+                                : functor.id == symbols_.mul ? " * "
+                                                             : "^";
+    print_at(stream, functor.args[0], power ? k_atom_precedence : precedence, inner_leading);
+    stream << operator_text;
+    print_at(stream, functor.args[1], power ? k_atom_precedence : precedence + 1, false);
     if (wrap)
-        os << ')';
+        stream << ')';
+}
+
+// Any other functor (a piecewise, a data point) prints in prefix form.
+POLY_INFIX_PRINTER_TEMPLATE void POLY_INFIX_PRINTER::print_prefix(std::ostream& stream,
+                                                                  const expr::functor& functor) const {
+    stream << get_symbol_name_.name(functor.id) << '(';
+    for (size_t index = 0; index < functor.args.size(); ++index) {
+        stream << (index == 0 ? "" : ", ");
+        print_at(stream, functor.args[index], 0, true);
+    }
+    stream << ')';
 }
 
 #undef POLY_INFIX_PRINTER

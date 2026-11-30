@@ -18,7 +18,7 @@
 #include "bench_gate.hpp"
 #include "composition/logic_fit_manifest.hpp"
 #include "composition/logic_fit_mcts_manifest.hpp"
-#include "value_objects/poly_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
 
 namespace {
 

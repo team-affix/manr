@@ -28,11 +28,11 @@ struct poly_like_terms {
                     poly_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
-    const expr* collect(const expr* e);
     struct group {
         integer coefficient;
         const expr* representative;
         std::optional<poly_polynomial> key;
+        auto operator<=>(const group&) const = default;
     };
 
     void flatten(const expr* e, int sign, std::vector<std::pair<int, const expr*>>& summands) const;
@@ -65,17 +65,10 @@ POLY_LIKE_TERMS_TEMPLATE POLY_LIKE_TERMS::poly_like_terms(
     , symbols_(symbols) {}
 
 POLY_LIKE_TERMS_TEMPLATE void POLY_LIKE_TERMS::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || (f->id != symbols_.add && f->id != symbols_.sub))
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || (functor->id != symbols_.add && functor->id != symbols_.sub))
         return;
-    const expr* collected = collect(e);
-    if (collected == nullptr)
-        return;
-    out.push_back([collected]() { return collected; });
-}
-
-// The sum with like terms merged, or nullptr if nothing merges or the result is not smaller.
-POLY_LIKE_TERMS_TEMPLATE const expr* POLY_LIKE_TERMS::collect(const expr* e) {
+    // the sum with like terms merged, proposed if something merges and the result is smaller
     std::vector<std::pair<int, const expr*>> summands;
     flatten(e, 1, summands);
     std::vector<group> groups;
@@ -100,7 +93,9 @@ POLY_LIKE_TERMS_TEMPLATE const expr* POLY_LIKE_TERMS::collect(const expr* e) {
         const std::optional<poly_polynomial> key = find_polynomial_.find_polynomial(term);
         group* match = nullptr;
         for (group& candidate : groups) {
-            const bool same = key.has_value() ? candidate.key == key : candidate.representative == term;
+            const bool same = key.has_value()
+                ? candidate.key.has_value() && candidate.key.value() == key.value()
+                : candidate.representative == term;
             if (same) { match = &candidate; break; }
         }
         if (match == nullptr) {
@@ -113,38 +108,39 @@ POLY_LIKE_TERMS_TEMPLATE const expr* POLY_LIKE_TERMS::collect(const expr* e) {
     }
     const bool merged = groups.size() + literals < summands.size() || literals > 1 || (literals == 1 && constant == 0);
     if (!merged)
-        return nullptr;
+        return;
     const expr* sum = nullptr;
-    for (const group& g : groups) {
-        if (g.coefficient == 0)
+    for (const group& like : groups) {
+        if (like.coefficient == 0)
             continue;
-        const bool subtract = sum != nullptr && g.coefficient < 0;
-        const integer magnitude = subtract ? integer(-g.coefficient) : g.coefficient;
+        const bool subtract = sum != nullptr && like.coefficient < 0;
+        const integer magnitude = subtract ? integer(-like.coefficient) : like.coefficient;
         const expr* term = magnitude == 1
-            ? g.representative
-            : make_functor_.make_functor(symbols_.mul, {make_literal_.make_literal(magnitude), g.representative});
+            ? like.representative
+            : make_functor_.make_functor(symbols_.mul, {make_literal_.make_literal(magnitude), like.representative});
         sum = sum == nullptr ? term : make_functor_.make_functor(subtract ? symbols_.sub : symbols_.add, {sum, term});
     }
+    const bool negative = constant < 0;
     if (sum == nullptr)
         sum = make_literal_.make_literal(constant);
     else if (constant != 0)
-        sum = make_functor_.make_functor(
-            constant < 0 ? symbols_.sub : symbols_.add, {sum, make_literal_.make_literal(constant < 0 ? integer(-constant) : constant)});
+        sum = make_functor_.make_functor(negative ? symbols_.sub : symbols_.add,
+                                         {sum, make_literal_.make_literal(negative ? integer(-constant) : constant)});
     if (measure_cost_.measure_cost(sum) >= measure_cost_.measure_cost(e))
-        return nullptr;
-    return sum;
+        return;
+    out.push_back([sum]() { return sum; });
 }
 
 POLY_LIKE_TERMS_TEMPLATE void POLY_LIKE_TERMS::flatten(
     const expr* e, int sign, std::vector<std::pair<int, const expr*>>& summands) const {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    const bool sum = f != nullptr && (f->id == symbols_.add || f->id == symbols_.sub);
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool sum = functor != nullptr && (functor->id == symbols_.add || functor->id == symbols_.sub);
     if (!sum) {
         summands.emplace_back(sign, e);
         return;
     }
-    flatten(f->args[0], sign, summands);
-    flatten(f->args[1], f->id == symbols_.sub ? -sign : sign, summands);
+    flatten(functor->args[0], sign, summands);
+    flatten(functor->args[1], functor->id == symbols_.sub ? -sign : sign, summands);
 }
 
 #undef POLY_LIKE_TERMS

@@ -13,7 +13,7 @@
 #include "value_objects/pw_data_point.hpp"
 #include "value_objects/pw_symbols.hpp"
 
-constexpr size_t k_poly_fit_default_max_modulus = 6;
+constexpr size_t k_poly_default_max_modulus = 6;
 
 // A detector that reads data over one variable as periodic: a polynomial per residue class of the variable modulo m,
 // `pw(when(eq(mod(x, m), r1), P1), ..., Q)`, for the smallest m from 2 to `max_modulus` that fits. Each class is
@@ -39,10 +39,13 @@ struct poly_residue_hypotheses {
                             uint32_t equal_symbol,
                             uint32_t modulo_symbol,
                             size_t max_degree,
-                            size_t max_modulus = k_poly_fit_default_max_modulus);
+                            size_t max_modulus = k_poly_default_max_modulus);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     std::optional<poly_polynomial> find_class_polynomial(const std::vector<poly_sample>& members) const;
+
+    static constexpr size_t k_min_samples = 4;
+    static constexpr size_t k_min_modulus = 2;
 
     IFindSamples& find_samples_;
     IInterpolate& interpolate_;
@@ -93,14 +96,14 @@ POLY_RESIDUE_HYPOTHESES_TEMPLATE POLY_RESIDUE_HYPOTHESES::poly_residue_hypothese
 POLY_RESIDUE_HYPOTHESES_TEMPLATE void POLY_RESIDUE_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
     const std::vector<poly_sample> samples = find_samples_.find_samples(points);
-    if (samples.size() < 4 || samples.front().inputs.size() != 1)
+    if (samples.size() < k_min_samples || samples.front().inputs.size() != 1)
         return;
-    for (size_t modulus = 2; modulus <= max_modulus_; ++modulus) {
+    for (size_t modulus = k_min_modulus; modulus <= max_modulus_; ++modulus) {
         std::vector<std::vector<poly_sample>> classes(modulus);
         for (const poly_sample& sample : samples) {
             const integer remainder = sample.inputs[0] % integer(modulus);
-            classes[(remainder < 0 ? integer(remainder + modulus) : remainder).template convert_to<size_t>()]
-                .push_back(sample);
+            const integer residue = remainder < 0 ? integer(remainder + modulus) : remainder;
+            classes[residue.template convert_to<size_t>()].push_back(sample);
         }
         std::vector<std::optional<poly_polynomial>> polynomials(modulus);
         bool fits = true;
@@ -113,25 +116,28 @@ POLY_RESIDUE_HYPOTHESES_TEMPLATE void POLY_RESIDUE_HYPOTHESES::propose_hypothese
         if (!fits)
             continue;
         // the otherwise: the polynomial most classes share
-        size_t common = modulus;
+        size_t common_residue = modulus;
         size_t common_count = 0;
         for (size_t residue = 0; residue < modulus; ++residue) {
             if (!polynomials[residue].has_value())
                 continue;
             size_t count = 0;
-            for (const std::optional<poly_polynomial>& other : polynomials)
-                count += other == polynomials[residue] ? 1 : 0;
+            for (const std::optional<poly_polynomial>& other : polynomials) {
+                const bool shared = other.has_value() && other.value() == polynomials[residue].value();
+                count += shared ? 1 : 0;
+            }
             if (count <= common_count)
                 continue;
-            common = residue;
+            common_residue = residue;
             common_count = count;
         }
+        const poly_polynomial& common = polynomials[common_residue].value();
         std::vector<const expr*> branches;
         const expr* variable = make_functor_.make_functor(variable_, {});
         const expr* remainder =
             make_functor_.make_functor(modulo_symbol_, {variable, make_literal_.make_literal(integer(modulus))});
         for (size_t residue = 0; residue < modulus; ++residue) {
-            if (!polynomials[residue].has_value() || polynomials[residue] == polynomials[common])
+            if (!polynomials[residue].has_value() || polynomials[residue].value() == common)
                 continue;
             const expr* condition =
                 make_functor_.make_functor(equal_symbol_, {remainder, make_literal_.make_literal(integer(residue))});
@@ -141,7 +147,7 @@ POLY_RESIDUE_HYPOTHESES_TEMPLATE void POLY_RESIDUE_HYPOTHESES::propose_hypothese
         // one polynomial in every class: not periodic, and no larger modulus will be
         if (branches.empty())
             return;
-        branches.push_back(render_.render(polynomials[common].value()));
+        branches.push_back(render_.render(common));
         out.push_back(make_functor_.make_functor(symbols_.piecewise, branches));
         return;
     }
@@ -156,8 +162,8 @@ POLY_RESIDUE_HYPOTHESES_TEMPLATE std::optional<poly_polynomial> POLY_RESIDUE_HYP
             return std::nullopt;
         bool reproduces = true;
         for (const poly_sample& member : members)
-            reproduces = reproduces &&
-                             evaluate_polynomial_.evaluate(interpolant.value().polynomial, member.inputs) == member.output;
+            reproduces = reproduces
+                      && evaluate_polynomial_.evaluate(interpolant.value().polynomial, member.inputs) == member.output;
         if (reproduces)
             return interpolant.value().polynomial;
     }

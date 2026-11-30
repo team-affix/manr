@@ -2,7 +2,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "runtime/poly_reduce_runtime.hpp"
-#include "value_objects/poly_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
 
 namespace {
 

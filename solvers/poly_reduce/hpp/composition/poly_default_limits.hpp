@@ -10,8 +10,8 @@
 #include "value_objects/poly_default_max_terms.hpp"
 #include "value_objects/poly_limits.hpp"
 
-// Every rule's own default limits, gathered for callers that configure a whole solver at once. The values live with
-// the rules (their constructors' default arguments); this only collects them.
+// Every polynomial rule's own default limits, gathered for callers that configure a whole solver at once. The values
+// live with their owners (each constructor's default argument, in its own header); this only collects them.
 constexpr poly_limits k_poly_default_limits{
     .max_terms = k_poly_default_max_terms,
     .max_exponent = k_poly_default_max_exponent,
@@ -24,7 +24,7 @@ constexpr poly_limits k_poly_default_limits{
     .max_linear_candidates = k_poly_default_max_linear_candidates,
     .max_root_divisor = k_poly_default_max_root_divisor,
     .linear_shift_points = k_poly_default_linear_shift_points,
-    .max_shifted_terms = k_poly_default_max_terms,
+    .max_shifted_terms = k_poly_default_max_shifted_terms,
 };
 
 #endif

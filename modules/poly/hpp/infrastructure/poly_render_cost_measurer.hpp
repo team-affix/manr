@@ -10,6 +10,8 @@ struct poly_render_cost_measurer {
     size_t measure_cost(const poly_polynomial& polynomial) const;
 private:
     static size_t measure_term_cost(const poly_monomial& monomial, bool unit_coefficient);
+
+    static constexpr size_t k_power_cost = 3;    // `pow(x, n)`: the functor, the variable and the exponent
 };
 
 #endif

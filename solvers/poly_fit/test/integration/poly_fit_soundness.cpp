@@ -7,8 +7,8 @@
 #include <gtest/gtest.h>
 #include "composition/poly_fit_manifest.hpp"
 #include "poly_fit_fixture.hpp"
-#include "value_objects/poly_default_limits.hpp"
-#include "value_objects/poly_fit_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
+#include "composition/poly_fit_default_limits.hpp"
 
 // Every rewrite every rule detects, at every position, on every expression a fit can reach, must succeed when
 // performed and still give every sample's output at its input. Checked along random walks from the data's

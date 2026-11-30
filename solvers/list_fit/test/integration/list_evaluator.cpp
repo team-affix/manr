@@ -3,8 +3,8 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "composition/list_fit_manifest.hpp"
-#include "value_objects/poly_default_limits.hpp"
-#include "value_objects/poly_fit_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
+#include "composition/poly_fit_default_limits.hpp"
 
 namespace {
 

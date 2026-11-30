@@ -31,8 +31,8 @@ POLY_HORNER_DETECTOR_TEMPLATE POLY_HORNER_DETECTOR::poly_horner_detector(
     , measure_cost_(measure_cost) {}
 
 POLY_HORNER_DETECTOR_TEMPLATE void POLY_HORNER_DETECTOR::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty())
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.empty())
         return;
     const std::optional<poly_polynomial> polynomial = find_polynomial_.find_polynomial(e);
     if (!polynomial.has_value() || polynomial.value().terms.size() < 2)

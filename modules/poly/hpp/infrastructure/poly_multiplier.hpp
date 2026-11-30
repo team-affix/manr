@@ -13,6 +13,9 @@ struct poly_multiplier {
     poly_multiplier(IMultiplyMonomials& multiply_monomials, size_t max_terms = k_poly_default_max_terms);
     std::optional<poly_polynomial> multiply(const poly_polynomial& lhs, const poly_polynomial& rhs) const;
 private:
+    // how many times `max_terms` the product may pass before cancelling
+    static constexpr size_t k_max_growth = 4;
+
     IMultiplyMonomials& multiply_monomials_;
     size_t max_terms_;
 };
@@ -31,7 +34,7 @@ POLY_MULTIPLIER_TEMPLATE std::optional<poly_polynomial> POLY_MULTIPLIER::multipl
         for (const auto& [rhs_monomial, rhs_coefficient] : rhs.terms)
             product.terms[multiply_monomials_.multiply_monomials(lhs_monomial, rhs_monomial)]
                 += lhs_coefficient * rhs_coefficient;
-        if (product.terms.size() > max_terms_ * 4)
+        if (product.terms.size() > max_terms_ * k_max_growth)
             return std::nullopt;
     }
     for (auto term = product.terms.begin(); term != product.terms.end();) {

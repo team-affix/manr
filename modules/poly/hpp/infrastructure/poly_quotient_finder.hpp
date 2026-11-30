@@ -49,7 +49,8 @@ POLY_QUOTIENT_FINDER_TEMPLATE std::optional<poly_polynomial> POLY_QUOTIENT_FINDE
             return std::nullopt;
         const poly_monomial monomial = remainder.terms.rbegin()->first;
         const integer coefficient = remainder.terms.rbegin()->second;
-        if (coefficient % lead_coefficient != 0)
+        const bool divides = coefficient % lead_coefficient == 0;
+        if (!divides)
             return std::nullopt;
         const std::optional<poly_monomial> factor = divide_monomials(monomial, lead_monomial);
         if (!factor.has_value())

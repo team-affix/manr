@@ -25,8 +25,8 @@
 #include "composition/poly_kernel_manifest.hpp"
 #include "infrastructure/poly_monomial_evaluator.hpp"
 #include "infrastructure/poly_polynomial_evaluator.hpp"
-#include "value_objects/poly_default_limits.hpp"
-#include "value_objects/poly_fit_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
+#include "composition/poly_fit_default_limits.hpp"
 
 namespace {
 

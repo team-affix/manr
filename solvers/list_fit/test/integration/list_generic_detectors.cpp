@@ -7,8 +7,8 @@
 #include "hypotheses/list_fold_hypotheses.hpp"
 #include "hypotheses/list_map_hypotheses.hpp"
 #include "list_fit_fixture.hpp"
-#include "value_objects/poly_default_limits.hpp"
-#include "value_objects/poly_fit_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
+#include "composition/poly_fit_default_limits.hpp"
 
 using ::testing::_;
 using ::testing::Contains;

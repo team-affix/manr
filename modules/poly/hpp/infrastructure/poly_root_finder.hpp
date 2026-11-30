@@ -1,6 +1,7 @@
 #ifndef POLY_ROOT_FINDER_HPP
 #define POLY_ROOT_FINDER_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -8,13 +9,13 @@
 #include "value_objects/poly_polynomial.hpp"
 #include "value_objects/poly_root.hpp"
 
+constexpr size_t k_poly_default_max_root_starts = 4;
+
 // Finds `p = q^n + r` with r as small as it can make it ("completing the power"), one attempt per term of p that is
-// a perfect n-th power, tried from the largest (at most `max_starts`). From a start q = s, it repeatedly takes the
+// a perfect n-th power, tried from the largest (at most `max_root_starts`). From a start q = s, it repeatedly takes the
 // largest term t of the remainder that n * s^(n-1) divides into a monomial smaller than q's last term, appends that
 // quotient to q, and recomputes r = p - q^n. Terms that don't fit the pattern are skipped, not fatal, so
 // `x^2 + 2x + y^2 + 2y + 2` gives `(x + 1)^2 + (y^2 + 2y + 1)`. When r = 0, p is an exact power.
-constexpr size_t k_poly_default_max_root_starts = 4;
-
 template<typename IAddPolynomials,
          typename ISubtractPolynomials,
          typename IMultiplyPolynomials,
@@ -23,15 +24,16 @@ template<typename IAddPolynomials,
          typename IFindIntegerRoot>
 struct poly_root_finder {
     poly_root_finder(IAddPolynomials& add_polynomials,
-                        ISubtractPolynomials& subtract_polynomials,
-                        IMultiplyPolynomials& multiply_polynomials,
-                        IPowerPolynomial& power_polynomial,
-                        IFindQuotient& find_quotient,
-                        IFindIntegerRoot& find_integer_root,
-                        size_t max_starts = k_poly_default_max_root_starts);
+                     ISubtractPolynomials& subtract_polynomials,
+                     IMultiplyPolynomials& multiply_polynomials,
+                     IPowerPolynomial& power_polynomial,
+                     IFindQuotient& find_quotient,
+                     IFindIntegerRoot& find_integer_root,
+                     size_t max_root_starts = k_poly_default_max_root_starts);
     std::vector<poly_root> find_roots(const poly_polynomial& polynomial, uint32_t degree);
 private:
-    std::optional<poly_root> find_root_from(const poly_polynomial& polynomial, uint32_t degree, const poly_polynomial& start);
+    std::optional<poly_root> find_root_from(const poly_polynomial& polynomial, uint32_t degree,
+                                            const poly_polynomial& start);
 
     IAddPolynomials& add_polynomials_;
     ISubtractPolynomials& subtract_polynomials_;
@@ -39,15 +41,15 @@ private:
     IPowerPolynomial& power_polynomial_;
     IFindQuotient& find_quotient_;
     IFindIntegerRoot& find_integer_root_;
-    size_t max_starts_;
+    size_t max_root_starts_;
 };
 
-#define POLY_ROOT_FINDER_TEMPLATE                                                                       \
+#define POLY_ROOT_FINDER_TEMPLATE                                                    \
     template<typename IAddPolynomials, typename ISubtractPolynomials, typename IMultiplyPolynomials, \
              typename IPowerPolynomial, typename IFindQuotient, typename IFindIntegerRoot>
-#define POLY_ROOT_FINDER                                                                       \
+#define POLY_ROOT_FINDER                                                                            \
     poly_root_finder<IAddPolynomials, ISubtractPolynomials, IMultiplyPolynomials, IPowerPolynomial, \
-                        IFindQuotient, IFindIntegerRoot>
+                     IFindQuotient, IFindIntegerRoot>
 
 POLY_ROOT_FINDER_TEMPLATE POLY_ROOT_FINDER::poly_root_finder(
     IAddPolynomials& add_polynomials,
@@ -56,20 +58,20 @@ POLY_ROOT_FINDER_TEMPLATE POLY_ROOT_FINDER::poly_root_finder(
     IPowerPolynomial& power_polynomial,
     IFindQuotient& find_quotient,
     IFindIntegerRoot& find_integer_root,
-    size_t max_starts)
+    size_t max_root_starts)
     : add_polynomials_(add_polynomials)
     , subtract_polynomials_(subtract_polynomials)
     , multiply_polynomials_(multiply_polynomials)
     , power_polynomial_(power_polynomial)
     , find_quotient_(find_quotient)
     , find_integer_root_(find_integer_root)
-    , max_starts_(max_starts) {}
+    , max_root_starts_(max_root_starts) {}
 
 POLY_ROOT_FINDER_TEMPLATE std::vector<poly_root> POLY_ROOT_FINDER::find_roots(
     const poly_polynomial& polynomial, uint32_t degree) {
     std::vector<poly_root> roots;
     size_t starts = 0;
-    for (auto term = polynomial.terms.rbegin(); term != polynomial.terms.rend() && starts < max_starts_; ++term) {
+    for (auto term = polynomial.terms.rbegin(); term != polynomial.terms.rend() && starts < max_root_starts_; ++term) {
         const std::optional<integer> coefficient = find_integer_root_.find_integer_root(term->second, degree);
         if (!coefficient.has_value())
             continue;
@@ -104,7 +106,7 @@ POLY_ROOT_FINDER_TEMPLATE std::optional<poly_root> POLY_ROOT_FINDER::find_root_f
         return std::nullopt;
     poly_polynomial root = start;
     poly_monomial last = start.terms.begin()->first;
-    const poly_monomial_comparer order;
+    const poly_monomial_comparer comparer;
     std::optional<poly_polynomial> remainder = std::nullopt;
     for (size_t step = 0; step <= polynomial.terms.size(); ++step) {
         const std::optional<poly_polynomial> raised = power_polynomial_.power(root, degree);
@@ -118,7 +120,7 @@ POLY_ROOT_FINDER_TEMPLATE std::optional<poly_root> POLY_ROOT_FINDER::find_root_f
             poly_polynomial single;
             single.terms.emplace(term->first, term->second);
             const std::optional<poly_polynomial> quotient = find_quotient_.find_quotient(single, divisor.value());
-            if (!quotient.has_value() || !order(quotient.value().terms.begin()->first, last))
+            if (!quotient.has_value() || !comparer(quotient.value().terms.begin()->first, last))
                 continue;
             next_term = quotient;
             break;

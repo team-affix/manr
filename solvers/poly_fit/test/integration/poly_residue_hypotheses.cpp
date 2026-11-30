@@ -5,8 +5,8 @@
 #include <gtest/gtest.h>
 #include "composition/poly_fit_manifest.hpp"
 #include "poly_fit_fixture.hpp"
-#include "value_objects/poly_default_limits.hpp"
-#include "value_objects/poly_fit_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
+#include "composition/poly_fit_default_limits.hpp"
 
 namespace {
 

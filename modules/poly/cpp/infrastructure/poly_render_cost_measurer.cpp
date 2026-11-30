@@ -19,7 +19,7 @@ size_t poly_render_cost_measurer::measure_term_cost(const poly_monomial& monomia
     const bool bare = unit_coefficient && !monomial.powers.empty();
     size_t cost = bare ? 0 : 1;
     for (const poly_power& power : monomial.powers)
-        cost += power.exponent == 1 ? 1 : 3;
+        cost += power.exponent == 1 ? 1 : k_power_cost;
     const size_t factors = monomial.powers.size() + (bare ? 0 : 1);
     return cost + (factors > 0 ? factors - 1 : 0);
 }

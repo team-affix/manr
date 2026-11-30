@@ -6,8 +6,8 @@
 #include <gmock/gmock.h>
 #include "composition/seq_fit_manifest.hpp"
 #include "seq_fit_fixture.hpp"
-#include "value_objects/poly_default_limits.hpp"
-#include "value_objects/poly_fit_default_limits.hpp"
+#include "composition/poly_default_limits.hpp"
+#include "composition/poly_fit_default_limits.hpp"
 
 using ::testing::Contains;
 
