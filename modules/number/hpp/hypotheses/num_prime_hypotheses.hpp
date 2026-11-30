@@ -61,7 +61,8 @@ NUM_PRIME_HYPOTHESES_TEMPLATE void NUM_PRIME_HYPOTHESES::propose_hypotheses(
     bool any_true = false;
     for (const pw_data_point& point : points) {
         const expr::functor* key = std::get_if<expr::functor>(&point.input->content);
-        if (key == nullptr || key->args.size() != 1)
+        const bool single = key != nullptr && key->args.size() == 1;
+        if (!single)
             return;
         const std::optional<integer> input = find_literal_value_.find_value(key->args[0]);
         const std::optional<integer> output = find_literal_value_.find_value(point.output);
@@ -81,14 +82,16 @@ NUM_PRIME_HYPOTHESES_TEMPLATE void NUM_PRIME_HYPOTHESES::propose_hypotheses(
             const std::optional<bool> prime = find_primality_.find_primality(inputs[index]);
             if (!prime.has_value())
                 return;
-            explained += (prime.value() ? 1 : 0) == outputs[index] ? 1 : 0;
+            const bool reproduced = (prime.value() ? 1 : 0) == outputs[index];
+            explained += reproduced ? 1 : 0;
             continue;
         }
         const std::optional<integer> prime = find_nth_prime_.find_nth_prime(inputs[index]);
-        explained += prime.has_value() && prime.value() == outputs[index] ? 1 : 0;
+        const bool reproduced = prime.has_value() && prime.value() == outputs[index];
+        explained += reproduced ? 1 : 0;
     }
-    const bool most = 2 * explained > inputs.size();
-    if (!most)
+    const bool explains_most = 2 * explained > inputs.size();
+    if (!explains_most)
         return;
     const expr* variable = make_functor_.make_functor(variable_, {});
     out.push_back(make_functor_.make_functor(primality ? symbols_.is_prime : symbols_.prime, {variable}));

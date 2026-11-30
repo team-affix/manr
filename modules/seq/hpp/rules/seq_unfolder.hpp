@@ -30,14 +30,17 @@ SEQ_UNFOLDER_TEMPLATE SEQ_UNFOLDER::seq_unfolder(IFindBody& find_body, IMakeFunc
     , symbols_(symbols) {}
 
 SEQ_UNFOLDER_TEMPLATE void SEQ_UNFOLDER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->id != symbols_.tabulation || f->args.size() != 1)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool tabulation = functor != nullptr && functor->id == symbols_.tabulation && functor->args.size() == 1;
+    if (!tabulation)
         return;
-    const std::optional<const expr*> body = find_body_.find_body(f->args[0], 1);
+    const std::optional<const expr*> body = find_body_.find_body(functor->args[0], 1);
     if (!body.has_value())
         return;
     const expr::functor* recurrence = std::get_if<expr::functor>(&body.value()->content);
-    if (recurrence == nullptr || recurrence->id != symbols_.recurrence || recurrence->args.size() < 3)
+    const bool recurring =
+        recurrence != nullptr && recurrence->id == symbols_.recurrence && recurrence->args.size() >= 3;
+    if (!recurring)
         return;
     const expr::functor* index = std::get_if<expr::functor>(&recurrence->args.back()->content);
     const bool at_index = index != nullptr && index->id == symbols_.index && index->args.empty();

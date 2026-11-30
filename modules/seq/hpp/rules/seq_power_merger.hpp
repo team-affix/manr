@@ -34,7 +34,6 @@ struct seq_power_merger {
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     const expr::functor* find_power(const expr* e) const;
-    const expr* multiply_bases(const expr* lhs, const expr* rhs);
 
     IFindLiteralValue& find_literal_value_;
     IMakeLiteral& make_literal_;
@@ -65,24 +64,34 @@ SEQ_POWER_MERGER_TEMPLATE SEQ_POWER_MERGER::seq_power_merger(IFindLiteralValue& 
     , max_raised_exponent_(max_raised_exponent) {}
 
 SEQ_POWER_MERGER_TEMPLATE void SEQ_POWER_MERGER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.size() != 2)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool binary = functor != nullptr && functor->args.size() == 2;
+    if (!binary)
         return;
-    const expr::functor* left = find_power(f->args[0]);
+    const expr::functor* left = find_power(functor->args[0]);
     if (left == nullptr)
         return;
     const expr* merged = nullptr;
-    const expr::functor* right = f->id == arithmetic_symbols_.mul ? find_power(f->args[1]) : nullptr;
-    if (right != nullptr && left->args[1] == right->args[1])
-        merged = make_functor_.make_functor(symbols_.power,
-                                            {multiply_bases(left->args[0], right->args[0]), left->args[1]});
-    if (right != nullptr && merged == nullptr && left->args[0] == right->args[0])
+    const expr::functor* right = functor->id == arithmetic_symbols_.mul ? find_power(functor->args[1]) : nullptr;
+    const bool same_exponent = right != nullptr && left->args[1] == right->args[1];
+    if (same_exponent) {
+        // a * b, a literal when both are
+        const std::optional<integer> left_base = find_literal_value_.find_value(left->args[0]);
+        const std::optional<integer> right_base = find_literal_value_.find_value(right->args[0]);
+        const bool literal_bases = left_base.has_value() && right_base.has_value();
+        const expr* product =
+            literal_bases ? make_literal_.make_literal(left_base.value() * right_base.value())
+                          : make_functor_.make_functor(arithmetic_symbols_.mul, {left->args[0], right->args[0]});
+        merged = make_functor_.make_functor(symbols_.power, {product, left->args[1]});
+    }
+    const bool same_base = right != nullptr && merged == nullptr && left->args[0] == right->args[0];
+    if (same_base)
         merged = make_functor_.make_functor(
             symbols_.power,
             {left->args[0], make_functor_.make_functor(arithmetic_symbols_.add, {left->args[1], right->args[1]})});
-    const bool raised = f->id == arithmetic_symbols_.pow;
+    const bool raised = functor->id == arithmetic_symbols_.pow;
     const std::optional<integer> base = raised ? find_literal_value_.find_value(left->args[0]) : std::nullopt;
-    const std::optional<integer> exponent = raised ? find_literal_value_.find_value(f->args[1]) : std::nullopt;
+    const std::optional<integer> exponent = raised ? find_literal_value_.find_value(functor->args[1]) : std::nullopt;
     const bool literal_power = base.has_value() && exponent.has_value() && exponent.value() >= 0
                                && exponent.value() <= max_raised_exponent_;
     if (literal_power)
@@ -91,25 +100,17 @@ SEQ_POWER_MERGER_TEMPLATE void SEQ_POWER_MERGER::detect(const expr* e, std::vect
             {make_literal_.make_literal(boost::multiprecision::pow(base.value(),
                                                                    static_cast<unsigned>(exponent.value()))),
              left->args[1]});
-    if (merged == nullptr || measure_cost_.measure_cost(merged) >= measure_cost_.measure_cost(e))
+    const bool smaller = merged != nullptr && measure_cost_.measure_cost(merged) < measure_cost_.measure_cost(e);
+    if (!smaller)
         return;
     out.push_back([merged]() { return merged; });
 }
 
 // e as `exp(a, n)`, or nullptr
 SEQ_POWER_MERGER_TEMPLATE const expr::functor* SEQ_POWER_MERGER::find_power(const expr* e) const {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    const bool power = f != nullptr && f->id == symbols_.power && f->args.size() == 2;
-    return power ? f : nullptr;
-}
-
-// a * b, a literal when both are
-SEQ_POWER_MERGER_TEMPLATE const expr* SEQ_POWER_MERGER::multiply_bases(const expr* lhs, const expr* rhs) {
-    const std::optional<integer> left = find_literal_value_.find_value(lhs);
-    const std::optional<integer> right = find_literal_value_.find_value(rhs);
-    if (left.has_value() && right.has_value())
-        return make_literal_.make_literal(left.value() * right.value());
-    return make_functor_.make_functor(arithmetic_symbols_.mul, {lhs, rhs});
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool power = functor != nullptr && functor->id == symbols_.power && functor->args.size() == 2;
+    return power ? functor : nullptr;
 }
 
 #undef SEQ_POWER_MERGER

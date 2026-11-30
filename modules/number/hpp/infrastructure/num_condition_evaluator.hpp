@@ -47,8 +47,8 @@ NUM_CONDITION_EVALUATOR_TEMPLATE NUM_CONDITION_EVALUATOR::num_condition_evaluato
     , find_primality_(find_primality)
     , symbols_(symbols) {}
 
-NUM_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> NUM_CONDITION_EVALUATOR::evaluate_condition_at(const expr* condition,
-                                                                                                    const expr* input) {
+NUM_CONDITION_EVALUATOR_TEMPLATE std::optional<bool> NUM_CONDITION_EVALUATOR::evaluate_condition_at(
+    const expr* condition, const expr* input) {
     const expr::functor* functor = std::get_if<expr::functor>(&condition->content);
     const bool primitive = functor != nullptr && functor->args.size() == 1 && functor->id == symbols_.is_prime;
     if (!primitive)

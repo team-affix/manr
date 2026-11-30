@@ -24,7 +24,6 @@ struct pw_hole_matcher {
 private:
     bool match_within(const expr* pattern, const expr* value, std::map<uint32_t, const expr*>& bindings);
     bool bind(uint32_t hole, const expr* value, std::map<uint32_t, const expr*>& bindings);
-    void close(std::map<uint32_t, const expr*>& bindings);
 
     ISolveHoles& solve_holes_;
     ISubstituteHoles& substitute_holes_;
@@ -51,14 +50,23 @@ PW_HOLE_MATCHER_TEMPLATE bool PW_HOLE_MATCHER::match(
         return true;
     const bool holed =
         find_hole_.find_hole(settled_pattern) != nullptr || find_hole_.find_hole(settled_value) != nullptr;
-    if (!holed) {
-        const bool settled = settled_pattern != pattern || settled_value != value;
+    const bool settled = settled_pattern != pattern || settled_value != value;
+    if (!holed)
         return settled && solve_holes_.solve_holes(settled_pattern, settled_value, bindings).has_value();
-    }
     std::map<uint32_t, const expr*> trial = bindings;
     if (!match_within(settled_pattern, settled_value, trial))
         return false;
-    close(trial);
+    // substitutes the bindings into one another until none holds a bound hole (each pass settles one more level)
+    for (size_t pass = 0; pass < trial.size(); ++pass) {
+        bool changed = false;
+        for (auto& [hole, bound] : trial) {
+            const expr* closed = substitute_holes_.substitute_holes(bound, trial);
+            changed = changed || closed != bound;
+            bound = closed;
+        }
+        if (!changed)
+            break;
+    }
     bindings = trial;
     return true;
 }
@@ -75,18 +83,18 @@ PW_HOLE_MATCHER_TEMPLATE bool PW_HOLE_MATCHER::match_within(
         return false;
     if (!holed_pattern)
         return match_within(value, pattern, bindings);
-    const expr::functor& p = std::get<expr::functor>(pattern->content);
-    const expr::functor* v = std::get_if<expr::functor>(&value->content);
-    const bool alike = v != nullptr && v->id == p.id && v->args.size() == p.args.size();
-    if (alike) {
-        std::map<uint32_t, const expr*> trial = bindings;
-        bool matched = true;
-        for (size_t position = 0; matched && position < p.args.size(); ++position)
-            matched = match_within(p.args[position], v->args[position], trial);
-        if (matched) {
-            bindings = trial;
-            return true;
-        }
+    const expr::functor& pattern_functor = std::get<expr::functor>(pattern->content);
+    const expr::functor* value_functor = std::get_if<expr::functor>(&value->content);
+    const bool alike = value_functor != nullptr && value_functor->id == pattern_functor.id
+                       && value_functor->args.size() == pattern_functor.args.size();
+    // argument by argument when the functors are alike
+    std::map<uint32_t, const expr*> trial = bindings;
+    bool matched = alike;
+    for (size_t position = 0; matched && position < pattern_functor.args.size(); ++position)
+        matched = match_within(pattern_functor.args[position], value_functor->args[position], trial);
+    if (matched) {
+        bindings = trial;
+        return true;
     }
     const std::optional<std::map<uint32_t, const expr*>> solved = solve_holes_.solve_holes(pattern, value, bindings);
     if (!solved.has_value())
@@ -104,20 +112,6 @@ PW_HOLE_MATCHER_TEMPLATE bool PW_HOLE_MATCHER::bind(
         return bound->second == value;
     bindings.emplace(hole, value);
     return true;
-}
-
-// substitutes the bindings into one another until none holds a bound hole (each pass settles one more level)
-PW_HOLE_MATCHER_TEMPLATE void PW_HOLE_MATCHER::close(std::map<uint32_t, const expr*>& bindings) {
-    for (size_t pass = 0; pass < bindings.size(); ++pass) {
-        bool changed = false;
-        for (auto& [hole, bound] : bindings) {
-            const expr* settled = substitute_holes_.substitute_holes(bound, bindings);
-            changed = changed || settled != bound;
-            bound = settled;
-        }
-        if (!changed)
-            return;
-    }
 }
 
 #undef PW_HOLE_MATCHER

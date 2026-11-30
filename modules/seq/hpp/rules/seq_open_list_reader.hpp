@@ -10,7 +10,7 @@
 #include "value_objects/pw_symbols.hpp"
 #include "value_objects/rewrite.hpp"
 
-constexpr size_t k_seq_default_min_open_terms = 3;
+constexpr size_t k_seq_default_min_terms = 3;
 
 // Detector: an open-ended list of integers, `cons(a0, cons(a1, ..., cons(a(k-1), ?n)))`, whose tail is a free
 // variable, is the infinite list of a sequence's terms that begins with them: `tabulate(pw(case(point(0), a0), ...,
@@ -28,7 +28,7 @@ struct seq_open_list_reader {
                          uint32_t point_symbol,
                          uint32_t tabulation_symbol,
                          pw_symbols symbols,
-                         size_t min_terms = k_seq_default_min_open_terms);
+                         size_t min_terms = k_seq_default_min_terms);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
     IFindLiteralValue& find_literal_value_;
@@ -70,18 +70,21 @@ SEQ_OPEN_LIST_READER_TEMPLATE void SEQ_OPEN_LIST_READER::detect(const expr* e, s
     size_t known = 0;
     const expr* rest = e;
     while (true) {
-        const expr::functor* f = std::get_if<expr::functor>(&rest->content);
-        if (f == nullptr || f->id != cons_symbol_ || f->args.size() != 2)
+        const expr::functor* functor = std::get_if<expr::functor>(&rest->content);
+        const bool cons = functor != nullptr && functor->id == cons_symbol_ && functor->args.size() == 2;
+        if (!cons)
             break;
-        const bool literal = find_literal_value_.find_value(f->args[0]).has_value();
-        if (!literal && find_hole_.find_hole(f->args[0]) == nullptr)
+        const bool literal = find_literal_value_.find_value(functor->args[0]).has_value();
+        const bool term = literal || find_hole_.find_hole(functor->args[0]) != nullptr;
+        if (!term)
             return;
         known += literal ? 1 : 0;
-        terms.push_back(f->args[0]);
-        rest = f->args[1];
+        terms.push_back(functor->args[0]);
+        rest = functor->args[1];
     }
     const bool open = std::holds_alternative<expr::var>(rest->content);
-    if (!open || known < min_terms_)
+    const bool enough_known = known >= min_terms_;
+    if (!open || !enough_known)
         return;
     out.push_back([this, terms, rest]() {
         std::vector<const expr*> branches;

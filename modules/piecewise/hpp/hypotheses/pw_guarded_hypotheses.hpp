@@ -17,8 +17,8 @@
 constexpr size_t k_pw_default_max_guards = 2;
 constexpr size_t k_pw_default_max_models = 8;
 constexpr size_t k_pw_default_min_guarded = 3;
-constexpr size_t k_pw_default_max_guarded_proposals = 4;
-constexpr size_t k_pw_default_max_peeled_atoms = 24;
+constexpr size_t k_pw_default_max_proposals = 4;
+constexpr size_t k_pw_default_max_atoms = 24;
 constexpr size_t k_pw_default_max_atom_depth = 2;
 
 // A detector that reads data as a guarded value, `pw(when(c, v), d)`: a default output d, and where the output is
@@ -33,14 +33,14 @@ constexpr size_t k_pw_default_max_atom_depth = 2;
 // points is evaluated at every point, and when it reproduces at least half of them but not all, it is d and the points
 // it misses are the guarded ones. So data that follows `#0^2` except where a condition holds reads as
 // `pw(when(c, v), #0^2)`: a piecewise whose branches are guarded by any condition the condition domain reads. Each
-// condition with each value is checked against every point, and only exact readings are kept. A condition is read only from at least
-// `min_guarded` guarded points and as many others: fewer exceptions are left as cases, since a condition read from one
-// or two points does not generalize. Nothing when every output is the same, an input has two outputs, or one of the
-// models already reproduces every point and is not itself a piecewise. Only the `max_proposals` smallest
-// readings are proposed, since each is checked against all the data. The value domain's own proposals for all the
-// points (the models tried as defaults) are passed through as well, so this stands in for the value domain where both
-// are wanted, and fits the points once. Proposals are memoized per data set, since readings that try several starts
-// ask again for the same data.
+// condition with each value is checked against every point, and only exact readings are kept. A condition is read
+// only from at least `min_guarded` guarded points and as many others: fewer exceptions are left as cases, since a
+// condition read from one or two points does not generalize. Nothing when every output is the same, an input has two
+// outputs, or one of the models already reproduces every point and is not itself a piecewise. Only the
+// `max_proposals` smallest readings are proposed, since each is checked against all the data. The value domain's own
+// proposals for all the points (the models tried as defaults) are passed through as well, so this stands in for the
+// value domain where both are wanted, and fits the points once. Proposals are memoized per data set, since readings
+// that try several starts ask again for the same data.
 //
 // The mirror reading takes a common output k as the value, where a condition holds, and reads the other points again
 // as the default, by this same detector, so a default may itself be guarded and the branches nest:
@@ -74,13 +74,13 @@ struct pw_guarded_hypotheses {
                           size_t max_guards = k_pw_default_max_guards,
                           size_t max_models = k_pw_default_max_models,
                           size_t min_guarded = k_pw_default_min_guarded,
-                          size_t max_proposals = k_pw_default_max_guarded_proposals,
-                          size_t max_atoms = k_pw_default_max_peeled_atoms,
+                          size_t max_proposals = k_pw_default_max_proposals,
+                          size_t max_atoms = k_pw_default_max_atoms,
                           size_t max_atom_depth = k_pw_default_max_atom_depth);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
-    void propose_fresh(const std::vector<pw_data_point>& all, const std::vector<const expr*>& models,
-                       std::vector<const expr*>& out);
+    void propose_readings(const std::vector<pw_data_point>& all, const std::vector<const expr*>& models,
+                          std::vector<const expr*>& out);
     void propose_guarded(const std::vector<pw_data_point>& points, const expr* fallback,
                          const std::vector<bool>& guarded, std::vector<const expr*>& out);
     void propose_peeled(const std::vector<pw_data_point>& points, const expr* value, std::vector<const expr*>& out);
@@ -153,38 +153,41 @@ PW_GUARDED_HYPOTHESES_TEMPLATE PW_GUARDED_HYPOTHESES::pw_guarded_hypotheses(
 
 PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_hypotheses(const std::vector<pw_data_point>& points,
                                                                              std::vector<const expr*>& out) {
-    auto known = proposed_.find(points);
-    if (known == proposed_.end()) {
-        std::vector<const expr*> models;
-        propose_values_.propose_hypotheses(points, models);
-        std::vector<const expr*> fresh;
-        propose_fresh(points, models, fresh);
-        std::vector<std::pair<size_t, const expr*>> ranked;
-        for (const expr* reading : fresh)
-            ranked.emplace_back(measure_cost_.measure_cost(reading), reading);
-        std::sort(ranked.begin(), ranked.end());
-        std::vector<const expr*> smallest = models;
-        const size_t limit = models.size() + max_proposals_;
-        for (const auto& [cost, reading] : ranked) {
-            const bool fresh_reading = std::find(smallest.begin(), smallest.end(), reading) == smallest.end();
-            if (smallest.size() < limit && fresh_reading)
-                smallest.push_back(reading);
-        }
-        known = proposed_.emplace(points, smallest).first;
+    const auto known = proposed_.find(points);
+    const bool memoized = known != proposed_.end();
+    if (memoized) {
+        out.insert(out.end(), known->second.begin(), known->second.end());
+        return;
     }
-    out.insert(out.end(), known->second.begin(), known->second.end());
+    std::vector<const expr*> models;
+    propose_values_.propose_hypotheses(points, models);
+    std::vector<const expr*> readings;
+    propose_readings(points, models, readings);
+    std::vector<std::pair<size_t, const expr*>> ranked;
+    for (const expr* reading : readings)
+        ranked.emplace_back(measure_cost_.measure_cost(reading), reading);
+    std::sort(ranked.begin(), ranked.end());
+    std::vector<const expr*> smallest = models;
+    const size_t limit = models.size() + max_proposals_;
+    for (const auto& [cost, reading] : ranked) {
+        const bool fresh_reading = std::find(smallest.begin(), smallest.end(), reading) == smallest.end();
+        if (smallest.size() < limit && fresh_reading)
+            smallest.push_back(reading);
+    }
+    const auto stored = proposed_.emplace(points, smallest).first;
+    out.insert(out.end(), stored->second.begin(), stored->second.end());
 }
 
-PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_fresh(const std::vector<pw_data_point>& all,
-                                                                        const std::vector<const expr*>& models,
-                                                                        std::vector<const expr*>& out) {
+PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_readings(
+    const std::vector<pw_data_point>& all, const std::vector<const expr*>& models, std::vector<const expr*>& out) {
     // data that gives one input two outputs is no function: nothing guards it; an input seen again is no more
     // evidence, so the readings work on the distinct inputs
     std::map<const expr*, const expr*> outputs;
     std::vector<pw_data_point> points;
     for (const pw_data_point& point : all) {
         const auto [known, inserted] = outputs.emplace(point.input, point.output);
-        if (!inserted && known->second != point.output)
+        const bool conflicting = !inserted && known->second != point.output;
+        if (conflicting)
             return;
         if (inserted)
             points.push_back(point);
@@ -192,7 +195,8 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_fresh(const s
     std::map<const expr*, size_t> counts;
     for (const pw_data_point& point : points)
         ++counts[point.output];
-    if (counts.size() < 2)
+    const bool uniform = counts.size() < 2;
+    if (uniform)
         return;
     // which points each model reproduces; a model that reproduces them all leaves nothing to guard, unless it is a
     // piecewise
@@ -221,7 +225,8 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_fresh(const s
     // the most common outputs as defaults, when they are not singular (a value at most a few points share is no
     // default)
     for (size_t guard = 0; guard < common.size() && guard < max_guards_; ++guard) {
-        if (common[guard].first < min_guarded_)
+        const bool rare = common[guard].first < min_guarded_;
+        if (rare)
             break;
         std::vector<bool> guarded;
         for (const pw_data_point& point : points)
@@ -235,17 +240,20 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_fresh(const s
     for (const auto& [count, output] : common)
         covered += count >= min_guarded_ ? count : 0;
     const bool several = common.size() >= 3 && common[1].first >= min_guarded_ && 2 * covered >= points.size();
-    for (size_t guard = 0; several && guard < common.size() && guard < max_guards_; ++guard) {
-        if (common[guard].first < min_guarded_)
+    for (size_t guard = 0; guard < common.size() && guard < max_guards_; ++guard) {
+        const bool rare = common[guard].first < min_guarded_;
+        if (!several || rare)
             break;
-        if (points.size() - common[guard].first < min_guarded_)
+        const bool few_others = points.size() - common[guard].first < min_guarded_;
+        if (few_others)
             continue;
         propose_peeled(points, common[guard].second, out);
     }
     // models as defaults: those that reproduce at least half of the points
     for (size_t index = 0; index < kept_models; ++index) {
         const size_t missed = static_cast<size_t>(std::count(misses[index].begin(), misses[index].end(), true));
-        if (2 * missed > points.size())
+        const bool mostly_missed = 2 * missed > points.size();
+        if (mostly_missed)
             continue;
         propose_guarded(points, models[index], misses[index], out);
     }
@@ -347,7 +355,8 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_atom_peeled(c
         propose_atom_values_.propose_hypotheses(held, values);
         const expr* model = nullptr;
         for (const expr* value : values) {
-            const bool smaller = model == nullptr || measure_cost_.measure_cost(value) < measure_cost_.measure_cost(model);
+            const bool smaller =
+                model == nullptr || measure_cost_.measure_cost(value) < measure_cost_.measure_cost(model);
             if (smaller && reproduces(value, held))
                 model = value;
         }
@@ -357,9 +366,11 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_atom_peeled(c
         size_t explained = 0;
         for (const pw_data_point& point : rest) {
             const std::optional<const expr*> value = evaluate_at_.evaluate_at(model, point.input);
-            explained += value.has_value() && value.value() == point.output ? 1 : 0;
+            const bool reproduced = value.has_value() && value.value() == point.output;
+            explained += reproduced ? 1 : 0;
         }
-        if (2 * explained > rest.size())
+        const bool mostly_explained = 2 * explained > rest.size();
+        if (mostly_explained)
             continue;
         std::vector<const expr*> defaults;
         ++depth_;
@@ -373,7 +384,8 @@ PW_GUARDED_HYPOTHESES_TEMPLATE void PW_GUARDED_HYPOTHESES::propose_atom_peeled(c
                 out.push_back(reading);
         }
         // the first atom that peels is enough: another order of the same branches reads the same
-        if (out.size() > before)
+        const bool peeled = out.size() > before;
+        if (peeled)
             return;
     }
 }
@@ -382,7 +394,8 @@ PW_GUARDED_HYPOTHESES_TEMPLATE bool PW_GUARDED_HYPOTHESES::reproduces(const expr
                                                                      const std::vector<pw_data_point>& points) {
     for (const pw_data_point& point : points) {
         const std::optional<const expr*> produced = evaluate_at_.evaluate_at(reading, point.input);
-        if (!produced.has_value() || produced.value() != point.output)
+        const bool missed = !produced.has_value() || produced.value() != point.output;
+        if (missed)
             return false;
     }
     return true;

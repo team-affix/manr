@@ -11,7 +11,7 @@
 #include "value_objects/integer.hpp"
 #include "value_objects/pw_data_point.hpp"
 
-constexpr size_t k_num_default_max_threshold_atoms = 64;
+constexpr size_t k_num_default_max_thresholds = 64;
 constexpr int k_num_default_max_modulus = 6;
 
 // The atomic predicates over one integer input `#0` that condition detectors combine (a list element, a polynomial
@@ -29,7 +29,7 @@ struct num_condition_atom_proposer {
                                 uint32_t equal_symbol,
                                 uint32_t modulo_symbol,
                                 uint32_t primality_symbol,
-                                size_t max_thresholds = k_num_default_max_threshold_atoms,
+                                size_t max_thresholds = k_num_default_max_thresholds,
                                 int max_modulus = k_num_default_max_modulus);
     void propose_atoms(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
@@ -76,7 +76,8 @@ NUM_CONDITION_ATOM_PROPOSER_TEMPLATE void NUM_CONDITION_ATOM_PROPOSER::propose_a
     std::set<integer> values;
     for (const pw_data_point& point : points) {
         const expr::functor* key = std::get_if<expr::functor>(&point.input->content);
-        if (key == nullptr || key->args.size() != 1)
+        const bool single = key != nullptr && key->args.size() == 1;
+        if (!single)
             return;
         const std::optional<integer> value = find_literal_value_.find_value(key->args[0]);
         if (!value.has_value())
@@ -86,11 +87,13 @@ NUM_CONDITION_ATOM_PROPOSER_TEMPLATE void NUM_CONDITION_ATOM_PROPOSER::propose_a
     const expr* element = make_functor_.make_functor(element_symbol_, {});
     out.push_back(make_functor_.make_functor(primality_symbol_, {element}));
     for (int modulus = 2; modulus <= max_modulus_; ++modulus) {
-        const expr* residue = make_functor_.make_functor(modulo_symbol_, {element, make_literal_.make_literal(modulus)});
+        const expr* residue =
+            make_functor_.make_functor(modulo_symbol_, {element, make_literal_.make_literal(modulus)});
         for (int remainder = 0; remainder < modulus; ++remainder)
             out.push_back(make_functor_.make_functor(equal_symbol_, {residue, make_literal_.make_literal(remainder)}));
     }
-    if (values.size() > max_thresholds_)
+    const bool too_many_values = values.size() > max_thresholds_;
+    if (too_many_values)
         return;
     for (const integer& value : values) {
         const expr* bound = make_literal_.make_literal(value);

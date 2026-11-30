@@ -1,6 +1,7 @@
 #ifndef SEQ_LINEAR_CLOSER_HPP
 #define SEQ_LINEAR_CLOSER_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -43,9 +44,9 @@ struct seq_linear_closer {
 private:
     std::optional<std::vector<integer>> find_roots(const std::vector<integer>& coefficients,
                                                    size_t& multiplicity_of_one);
-    const expr* build(const std::vector<integer>& roots, const std::vector<uint32_t>& repeats,
-                      const std::vector<integer>& amplitudes, const std::vector<integer>& polynomial,
-                      const expr* index);
+    const expr* make_closed_form(const std::vector<integer>& roots, const std::vector<uint32_t>& repeats,
+                                 const std::vector<integer>& amplitudes, const std::vector<integer>& polynomial,
+                                 const expr* index);
     const expr* add_term(const expr* sum, const integer& coefficient, const expr* term);
 
     IFindBody& find_body_;
@@ -89,20 +90,22 @@ SEQ_LINEAR_CLOSER_TEMPLATE SEQ_LINEAR_CLOSER::seq_linear_closer(IFindBody& find_
     , max_root_trials_(max_root_trials) {}
 
 SEQ_LINEAR_CLOSER_TEMPLATE void SEQ_LINEAR_CLOSER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->id != symbols_.recurrence || f->args.size() < 3)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool recurrence = functor != nullptr && functor->id == symbols_.recurrence && functor->args.size() >= 3;
+    if (!recurrence)
         return;
-    const size_t order = f->args.size() - 2;
-    if (order > symbols_.previous.size())
+    const size_t order = functor->args.size() - 2;
+    const bool known_order = order <= symbols_.previous.size();
+    if (!known_order)
         return;
     std::vector<integer> terms;
     for (size_t base = 1; base <= order; ++base) {
-        const std::optional<integer> value = find_literal_value_.find_value(f->args[base]);
+        const std::optional<integer> value = find_literal_value_.find_value(functor->args[base]);
         if (!value.has_value())
             return;
         terms.push_back(value.value());
     }
-    const std::optional<const expr*> body = find_body_.find_body(f->args[0], order + 1);
+    const std::optional<const expr*> body = find_body_.find_body(functor->args[0], order + 1);
     if (!body.has_value())
         return;
     const auto step = find_polynomial_.find_polynomial(body.value());
@@ -128,7 +131,8 @@ SEQ_LINEAR_CLOSER_TEMPLATE void SEQ_LINEAR_CLOSER::detect(const expr* e, std::ve
         }
         bool linear = false;
         for (size_t back = 0; back < order && !linear; ++back) {
-            if (variable != symbols_.previous[back] || exponent != 1)
+            const bool linear_in_back = variable == symbols_.previous[back] && exponent == 1;
+            if (!linear_in_back)
                 continue;
             coefficients[back] = coefficient;
             linear = true;
@@ -137,7 +141,8 @@ SEQ_LINEAR_CLOSER_TEMPLATE void SEQ_LINEAR_CLOSER::detect(const expr* e, std::ve
             return;
     }
     const bool affine_order_one = order == 1 && inhomogeneous.size() <= 1;
-    if (affine_order_one || coefficients.back() == 0)
+    const bool closable = !affine_order_one && coefficients.back() != 0;
+    if (!closable)
         return;
     size_t multiplicity_of_one = 0;
     const std::optional<std::vector<integer>> roots = find_roots(coefficients, multiplicity_of_one);
@@ -146,14 +151,15 @@ SEQ_LINEAR_CLOSER_TEMPLATE void SEQ_LINEAR_CLOSER::detect(const expr* e, std::ve
     // the basis: n^j * exp(r, n) per root r other than 1, j counting its earlier repeats, then the index's powers up to
     // the degree of q
     std::vector<uint32_t> repeats;
-    for (size_t position = 0; position < roots.value().size(); ++position)
-        repeats.push_back(position > 0 && roots.value()[position - 1] == roots.value()[position]
-                              ? repeats.back() + 1 : 0);
+    for (size_t position = 0; position < roots.value().size(); ++position) {
+        const bool repeated = position > 0 && roots.value()[position - 1] == roots.value()[position];
+        repeats.push_back(repeated ? repeats.back() + 1 : 0);
+    }
     const size_t degree_count = inhomogeneous.size() + multiplicity_of_one;
     const size_t unknowns = roots.value().size() + degree_count;
     const size_t equations = unknowns + order + degree_count + 1;
     while (terms.size() < equations) {
-        const integer index = static_cast<long>(terms.size());
+        const integer index = integer(terms.size());
         integer next = 0;
         for (size_t back = 0; back < order; ++back)
             next += coefficients[back] * terms[terms.size() - 1 - back];
@@ -168,12 +174,12 @@ SEQ_LINEAR_CLOSER_TEMPLATE void SEQ_LINEAR_CLOSER::detect(const expr* e, std::ve
     for (size_t index = 0; index < equations; ++index) {
         std::vector<integer> row;
         for (size_t position = 0; position < roots.value().size(); ++position)
-            row.push_back(boost::multiprecision::pow(integer(static_cast<long>(index)), repeats[position])
+            row.push_back(boost::multiprecision::pow(integer(index), repeats[position])
                           * boost::multiprecision::pow(roots.value()[position], static_cast<unsigned>(index)));
         integer power = 1;
         for (size_t degree = 0; degree < degree_count; ++degree) {
             row.push_back(power);
-            power *= static_cast<long>(index);
+            power *= integer(index);
         }
         row.push_back(terms[index]);
         rows.push_back(row);
@@ -188,8 +194,9 @@ SEQ_LINEAR_CLOSER_TEMPLATE void SEQ_LINEAR_CLOSER::detect(const expr* e, std::ve
         powered = powered || amplitude != 0;
     if (!powered)
         return;
-    const expr* closed = build(roots.value(), repeats, amplitudes, polynomial, f->args.back());
-    if (measure_cost_.measure_cost(closed) >= measure_cost_.measure_cost(e))
+    const expr* closed = make_closed_form(roots.value(), repeats, amplitudes, polynomial, functor->args.back());
+    const bool smaller = measure_cost_.measure_cost(closed) < measure_cost_.measure_cost(e);
+    if (!smaller)
         return;
     out.push_back([closed]() { return closed; });
 }
@@ -208,7 +215,8 @@ SEQ_LINEAR_CLOSER_TEMPLATE std::optional<std::vector<integer>> SEQ_LINEAR_CLOSER
     for (integer divisor = 1; divisor <= constant && remaining.size() > 1; ++divisor) {
         if (++trials > max_root_trials_)
             return std::nullopt;
-        if (constant % divisor != 0)
+        const bool divides_constant = constant % divisor == 0;
+        if (!divides_constant)
             continue;
         for (const integer& root : {divisor, integer(-divisor)}) {
             // divide by (t - root) as often as it goes
@@ -233,28 +241,30 @@ SEQ_LINEAR_CLOSER_TEMPLATE std::optional<std::vector<integer>> SEQ_LINEAR_CLOSER
     return roots;
 }
 
-SEQ_LINEAR_CLOSER_TEMPLATE const expr* SEQ_LINEAR_CLOSER::build(const std::vector<integer>& roots,
-                                                                const std::vector<uint32_t>& repeats,
-                                                                const std::vector<integer>& amplitudes,
-                                                                const std::vector<integer>& polynomial,
-                                                                const expr* index) {
+SEQ_LINEAR_CLOSER_TEMPLATE const expr* SEQ_LINEAR_CLOSER::make_closed_form(const std::vector<integer>& roots,
+                                                                           const std::vector<uint32_t>& repeats,
+                                                                           const std::vector<integer>& amplitudes,
+                                                                           const std::vector<integer>& polynomial,
+                                                                           const expr* index) {
     // the powers with positive amplitudes first, so a negative one is subtracted
     const expr* sum = nullptr;
     for (const bool positive : {true, false}) {
         for (size_t position = 0; position < roots.size(); ++position) {
-            if ((amplitudes[position] > 0) != positive)
+            const bool in_pass = (amplitudes[position] > 0) == positive;
+            if (!in_pass)
                 continue;
             const expr* base = make_literal_.make_literal(roots[position]);
             const expr* power = make_functor_.make_functor(symbols_.power, {base, index});
             const uint32_t repeat = repeats[position];
-            const expr* raised = repeat == 0   ? power
-                                 : repeat == 1 ? make_functor_.make_functor(arithmetic_symbols_.mul, {index, power})
-                                               : make_functor_.make_functor(
-                                                     arithmetic_symbols_.mul,
-                                                     {make_functor_.make_functor(
-                                                          arithmetic_symbols_.pow,
-                                                          {index, make_literal_.make_literal(integer(repeat))}),
-                                                      power});
+            // n^repeat * exp(r, n)
+            const expr* raised = power;
+            if (repeat == 1)
+                raised = make_functor_.make_functor(arithmetic_symbols_.mul, {index, power});
+            if (repeat > 1) {
+                const expr* exponent = make_literal_.make_literal(integer(repeat));
+                const expr* index_power = make_functor_.make_functor(arithmetic_symbols_.pow, {index, exponent});
+                raised = make_functor_.make_functor(arithmetic_symbols_.mul, {index_power, power});
+            }
             sum = add_term(sum, amplitudes[position], raised);
         }
     }
@@ -262,7 +272,7 @@ SEQ_LINEAR_CLOSER_TEMPLATE const expr* SEQ_LINEAR_CLOSER::build(const std::vecto
         const expr* power = degree == 1 ? index
                                         : make_functor_.make_functor(
                                               arithmetic_symbols_.pow,
-                                              {index, make_literal_.make_literal(integer(static_cast<long>(degree)))});
+                                              {index, make_literal_.make_literal(integer(degree))});
         sum = add_term(sum, polynomial[degree], power);
     }
     if (!polynomial.empty())
@@ -277,11 +287,13 @@ SEQ_LINEAR_CLOSER_TEMPLATE const expr* SEQ_LINEAR_CLOSER::add_term(const expr* s
         return sum;
     const bool negative = coefficient < 0 && sum != nullptr;
     const integer magnitude = negative ? integer(-coefficient) : coefficient;
-    const expr* scaled = term == nullptr ? make_literal_.make_literal(magnitude)
-                         : magnitude == 1
-                             ? term
-                             : make_functor_.make_functor(arithmetic_symbols_.mul,
-                                                          {make_literal_.make_literal(magnitude), term});
+    const bool bare = term == nullptr;
+    const bool unit = !bare && magnitude == 1;
+    const expr* scaled = term;
+    if (bare)
+        scaled = make_literal_.make_literal(magnitude);
+    if (!bare && !unit)
+        scaled = make_functor_.make_functor(arithmetic_symbols_.mul, {make_literal_.make_literal(magnitude), term});
     if (sum == nullptr)
         return scaled;
     return make_functor_.make_functor(negative ? arithmetic_symbols_.sub : arithmetic_symbols_.add, {sum, scaled});

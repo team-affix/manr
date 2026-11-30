@@ -43,7 +43,8 @@ PW_CONSTANT_HYPOTHESES_TEMPLATE void PW_CONSTANT_HYPOTHESES::propose_hypotheses(
     for (const expr* output : outputs) {
         const int64_t saving =
             static_cast<int64_t>(dropped.at(output)) - static_cast<int64_t>(measure_cost_.measure_cost(output));
-        if (best != nullptr && saving <= best_saving)
+        const bool better = best == nullptr || saving > best_saving;
+        if (!better)
             continue;
         best = output;
         best_saving = saving;

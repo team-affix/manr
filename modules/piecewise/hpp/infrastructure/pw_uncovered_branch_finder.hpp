@@ -14,7 +14,7 @@
 #include "value_objects/pw_coverage.hpp"
 #include "value_objects/pw_symbols.hpp"
 
-constexpr size_t k_pw_default_max_label_fillers = 24;
+constexpr size_t k_pw_max_label_fillers = 24;
 
 // Finds the branches an otherwise does not already reproduce. A branch `case(key, value)` is covered when the
 // otherwise's value at `key` matches `value`: equal, or equal under a binding of the holes either holds (an unknown
@@ -23,7 +23,7 @@ constexpr size_t k_pw_default_max_label_fillers = 24;
 // rest, then once more those that failed and hold a hole (a later binding may settle them). An otherwise the domain
 // cannot evaluate (e.g. one holding an extension term) covers nothing. A branch whose key holds holes and that is still
 // not covered (a filter stops at `lt(0, ?1)`) is tried last with the key's unbound holes at each of `fillers` in turn
-// (the domain's 0 and 1), then at each part of its own label (at most `max_label_fillers`: an element of a sorted
+// (the domain's 0 and 1), then at each part of its own label (at most `k_pw_max_label_fillers`: an element of a sorted
 // list), and is covered under the first binding where the model reproduces it. A `when` branch is
 // never covered: it is not a data point. Dropping a covered branch drops its holes, so this assumes they occur nowhere
 // outside the piecewise.
@@ -39,8 +39,8 @@ struct pw_uncovered_branch_finder {
                                std::vector<const expr*> fillers);
     pw_coverage find_uncovered(const std::vector<const expr*>& branches, const expr* otherwise);
 private:
-    bool cover_by_filling(const expr* otherwise, const expr* key, const expr* label,
-                          std::map<uint32_t, const expr*>& bindings);
+    bool try_cover_by_filling(const expr* otherwise, const expr* key, const expr* label,
+                              std::map<uint32_t, const expr*>& bindings);
 
     IEvaluateAt& evaluate_at_;
     IMatch& match_;
@@ -82,35 +82,36 @@ PW_UNCOVERED_BRANCH_FINDER_TEMPLATE pw_coverage PW_UNCOVERED_BRANCH_FINDER::find
     std::vector<bool> open(branches.size(), false);
     std::vector<bool> fillable(branches.size(), false);
     for (size_t index = 0; index < branches.size(); ++index) {
-        const expr::functor& f = std::get<expr::functor>(branches[index]->content);
-        if (f.id != symbols_.branch)
+        const expr::functor& branch = std::get<expr::functor>(branches[index]->content);
+        if (branch.id != symbols_.branch)
             continue;
-        fillable[index] = find_hole_.find_hole(f.args[0]) != nullptr;
-        produced[index] = evaluate_at_.evaluate_at(otherwise, f.args[0]);
+        fillable[index] = find_hole_.find_hole(branch.args[0]) != nullptr;
+        produced[index] = evaluate_at_.evaluate_at(otherwise, branch.args[0]);
         if (!produced[index].has_value())
             continue;
-        collect_holes_.collect_holes(f.args[1], holes[index]);
+        collect_holes_.collect_holes(branch.args[1], holes[index]);
         open[index] = true;
         const bool deferred = holes[index].size() > 1;
         if (deferred)
             continue;
         open[index] = !holes[index].empty() || find_hole_.find_hole(produced[index].value()) != nullptr;
-        covered[index] = match_.match(f.args[1], produced[index].value(), bindings);
+        covered[index] = match_.match(branch.args[1], produced[index].value(), bindings);
     }
     for (const bool retry : {false, true}) {
         for (size_t index = 0; index < branches.size(); ++index) {
             const bool waiting = open[index] && !covered[index] && (retry || holes[index].size() > 1);
             if (!waiting)
                 continue;
-            const expr::functor& f = std::get<expr::functor>(branches[index]->content);
-            covered[index] = match_.match(f.args[1], produced[index].value(), bindings);
+            const expr::functor& branch = std::get<expr::functor>(branches[index]->content);
+            covered[index] = match_.match(branch.args[1], produced[index].value(), bindings);
         }
     }
     for (size_t index = 0; index < branches.size(); ++index) {
-        if (covered[index] || !fillable[index])
+        const bool left_to_fill = !covered[index] && fillable[index];
+        if (!left_to_fill)
             continue;
-        const expr::functor& f = std::get<expr::functor>(branches[index]->content);
-        covered[index] = cover_by_filling(otherwise, f.args[0], f.args[1], bindings);
+        const expr::functor& branch = std::get<expr::functor>(branches[index]->content);
+        covered[index] = try_cover_by_filling(otherwise, branch.args[0], branch.args[1], bindings);
     }
     pw_coverage coverage{.uncovered = {}, .bindings = bindings};
     for (size_t index = 0; index < branches.size(); ++index)
@@ -121,21 +122,23 @@ PW_UNCOVERED_BRANCH_FINDER_TEMPLATE pw_coverage PW_UNCOVERED_BRANCH_FINDER::find
 
 // tries the key's unbound holes at each filler in turn: covered at the first where the model's value there matches
 // the label, under the bindings and the filled holes, which then join the bindings
-PW_UNCOVERED_BRANCH_FINDER_TEMPLATE bool PW_UNCOVERED_BRANCH_FINDER::cover_by_filling(
+PW_UNCOVERED_BRANCH_FINDER_TEMPLATE bool PW_UNCOVERED_BRANCH_FINDER::try_cover_by_filling(
     const expr* otherwise, const expr* key, const expr* label, std::map<uint32_t, const expr*>& bindings) {
     std::set<uint32_t> holes;
     collect_holes_.collect_holes(substitute_holes_.substitute_holes(key, bindings), holes);
     // the fixed fillers, then the parts of the label without holes (a sorted list's elements, a sum's value)
     std::vector<const expr*> candidates = fillers_;
     std::vector<const expr*> parts{label};
-    while (!parts.empty() && candidates.size() < fillers_.size() + k_pw_default_max_label_fillers) {
+    while (!parts.empty() && candidates.size() < fillers_.size() + k_pw_max_label_fillers) {
         const expr* part = parts.back();
         parts.pop_back();
         const bool fresh = std::find(candidates.begin(), candidates.end(), part) == candidates.end();
-        if (find_hole_.find_hole(part) == nullptr && fresh)
+        const bool holeless = find_hole_.find_hole(part) == nullptr;
+        if (holeless && fresh)
             candidates.push_back(part);
-        if (const expr::functor* f = std::get_if<expr::functor>(&part->content))
-            parts.insert(parts.end(), f->args.begin(), f->args.end());
+        const expr::functor* functor = std::get_if<expr::functor>(&part->content);
+        if (functor != nullptr)
+            parts.insert(parts.end(), functor->args.begin(), functor->args.end());
     }
     for (const expr* filler : candidates) {
         std::map<uint32_t, const expr*> trial = bindings;

@@ -32,7 +32,7 @@ struct seq_evaluator {
                   seq_symbols symbols,
                   poly_symbols arithmetic_symbols,
                   uint32_t point_symbol,
-                  size_t max_index);
+                  size_t max_index = k_seq_default_max_index);
     std::optional<const expr*> evaluate_at(const expr* e, const expr* input);
 private:
     std::optional<integer> find_integer(const expr* e, const expr* input);
@@ -80,23 +80,25 @@ SEQ_EVALUATOR_TEMPLATE SEQ_EVALUATOR::seq_evaluator(
     , max_index_(max_index) {}
 
 SEQ_EVALUATOR_TEMPLATE std::optional<const expr*> SEQ_EVALUATOR::evaluate_at(const expr* e, const expr* input) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    const bool recurrence = f != nullptr && f->id == symbols_.recurrence && f->args.size() >= 3
-                            && f->args.size() - 2 <= symbols_.previous.size();
-    const bool power = f != nullptr && f->id == symbols_.power && f->args.size() == 2;
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool recurrence = functor != nullptr && functor->id == symbols_.recurrence && functor->args.size() >= 3
+                            && functor->args.size() - 2 <= symbols_.previous.size();
+    const bool power = functor != nullptr && functor->id == symbols_.power && functor->args.size() == 2;
     if (!recurrence && !power) {
         const std::optional<const expr*> outer = evaluate_outer_at_.evaluate_at(e, input);
-        if (outer.has_value() || f == nullptr)
+        const bool settled = outer.has_value() || functor == nullptr;
+        if (settled)
             return outer;
-        return evaluate_arithmetic(*f, input);
+        return evaluate_arithmetic(*functor, input);
     }
-    const std::optional<integer> index = find_integer(f->args.back(), input);
-    if (!index.has_value() || index.value() < 0 || index.value() > max_index_)
+    const std::optional<integer> index = find_integer(functor->args.back(), input);
+    const bool in_range = index.has_value() && index.value() >= 0 && index.value() <= max_index_;
+    if (!in_range)
         return std::nullopt;
     const size_t last = index.value().template convert_to<size_t>();
     if (recurrence)
-        return evaluate_recurrence(*f, last, input);
-    const std::optional<integer> base = find_integer(f->args[0], input);
+        return evaluate_recurrence(*functor, last, input);
+    const std::optional<integer> base = find_integer(functor->args[0], input);
     if (!base.has_value())
         return std::nullopt;
     return make_literal_.make_literal(boost::multiprecision::pow(base.value(), static_cast<unsigned>(last)));
@@ -121,7 +123,8 @@ SEQ_EVALUATOR_TEMPLATE std::optional<const expr*> SEQ_EVALUATOR::evaluate_arithm
         return std::nullopt;
     if (operation.id == arithmetic_symbols_.pow) {
         const std::optional<integer> exponent = find_literal_value_.find_value(operation.args[1]);
-        if (!exponent.has_value() || exponent.value() < 0 || exponent.value() > max_index_)
+        const bool in_range = exponent.has_value() && exponent.value() >= 0 && exponent.value() <= max_index_;
+        if (!in_range)
             return std::nullopt;
         return make_literal_.make_literal(
             boost::multiprecision::pow(left.value(), exponent.value().template convert_to<unsigned>()));

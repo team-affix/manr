@@ -32,7 +32,6 @@ private:
     IAssemble& assemble_;
     ISubstituteHoles& substitute_holes_;
     pw_symbols symbols_;
-    std::vector<const expr*> hypotheses_;
 };
 
 #define PW_EXTENSION_BINDER_TEMPLATE \
@@ -49,30 +48,31 @@ PW_EXTENSION_BINDER_TEMPLATE PW_EXTENSION_BINDER::pw_extension_binder(
     , find_uncovered_(find_uncovered)
     , assemble_(assemble)
     , substitute_holes_(substitute_holes)
-    , symbols_(symbols)
-    , hypotheses_() {}
+    , symbols_(symbols) {}
 
 PW_EXTENSION_BINDER_TEMPLATE void PW_EXTENSION_BINDER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->id != symbols_.piecewise)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool piecewise = functor != nullptr && functor->id == symbols_.piecewise;
+    if (!piecewise)
         return;
-    const bool open = std::holds_alternative<expr::var>(f->args.back()->content);
+    const bool open = std::holds_alternative<expr::var>(functor->args.back()->content);
     if (!open)
         return;
-    const std::vector<const expr*> branches(f->args.begin(), f->args.end() - 1);
+    const std::vector<const expr*> branches(functor->args.begin(), functor->args.end() - 1);
     std::vector<pw_data_point> points;
     points.reserve(branches.size());
     for (const expr* branch : branches) {
-        const expr::functor& b = std::get<expr::functor>(branch->content);
-        if (b.id != symbols_.branch)
+        const expr::functor& branch_functor = std::get<expr::functor>(branch->content);
+        if (branch_functor.id != symbols_.branch)
             return;
-        points.push_back(pw_data_point{.input = b.args[0], .output = b.args[1]});
+        points.push_back(pw_data_point{.input = branch_functor.args[0], .output = branch_functor.args[1]});
     }
-    hypotheses_.clear();
-    propose_hypotheses_.propose_hypotheses(points, hypotheses_);
-    for (const expr* hypothesis : hypotheses_) {
+    std::vector<const expr*> hypotheses;
+    propose_hypotheses_.propose_hypotheses(points, hypotheses);
+    for (const expr* hypothesis : hypotheses) {
         const pw_coverage coverage = find_uncovered_.find_uncovered(branches, hypothesis);
-        if (coverage.uncovered.size() == branches.size())
+        const bool reproduces_none = coverage.uncovered.size() == branches.size();
+        if (reproduces_none)
             continue;
         out.push_back([this, coverage, hypothesis]() {
             return substitute_holes_.substitute_holes(assemble_.assemble(coverage.uncovered, hypothesis),

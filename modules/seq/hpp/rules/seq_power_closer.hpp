@@ -1,6 +1,7 @@
 #ifndef SEQ_POWER_CLOSER_HPP
 #define SEQ_POWER_CLOSER_HPP
 
+#include <cstddef>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -62,26 +63,30 @@ SEQ_POWER_CLOSER_TEMPLATE SEQ_POWER_CLOSER::seq_power_closer(
     , arithmetic_symbols_(arithmetic_symbols) {}
 
 SEQ_POWER_CLOSER_TEMPLATE void SEQ_POWER_CLOSER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->id != symbols_.recurrence || f->args.size() != 3)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool first_order = functor != nullptr && functor->id == symbols_.recurrence && functor->args.size() == 3;
+    if (!first_order)
         return;
-    const std::optional<integer> start = find_literal_value_.find_value(f->args[1]);
+    const std::optional<integer> start = find_literal_value_.find_value(functor->args[1]);
     if (!start.has_value())
         return;
-    const std::optional<const expr*> body = find_body_.find_body(f->args[0], 2);
+    const std::optional<const expr*> body = find_body_.find_body(functor->args[0], 2);
     if (!body.has_value())
         return;
-    const expr* index = f->args[2];
+    const expr* index = functor->args[2];
     // a ratio holding holes, `h * #1` (no offset): `c * exp(h, n)`
     const expr::functor* product = std::get_if<expr::functor>(&body.value()->content);
     const bool multiplied = product != nullptr && product->id == arithmetic_symbols_.mul && product->args.size() == 2;
-    for (size_t side = 0; multiplied && side < 2; ++side) {
+    for (size_t side = 0; side < 2; ++side) {
+        if (!multiplied)
+            break;
         const expr::functor* previous = std::get_if<expr::functor>(&product->args[side]->content);
         const bool previous_term =
             previous != nullptr && previous->id == symbols_.previous[0] && previous->args.empty();
         bool holed = false;
         const bool free = previous_term && holds_holes_only(product->args[1 - side], holed);
-        if (!free || !holed)
+        const bool closable = free && holed;
+        if (!closable)
             continue;
         const integer scale = start.value();
         const expr* ratio = product->args[1 - side];
@@ -95,7 +100,9 @@ SEQ_POWER_CLOSER_TEMPLATE void SEQ_POWER_CLOSER::detect(const expr* e, std::vect
         return;
     }
     const auto step = find_polynomial_.find_polynomial(body.value());
-    if (!step.has_value() || step.value().terms.empty() || step.value().terms.size() > 2)
+    const bool affine_shaped =
+        step.has_value() && !step.value().terms.empty() && step.value().terms.size() <= 2;
+    if (!affine_shaped)
         return;
     integer ratio = 0;
     integer offset = 0;
@@ -109,7 +116,8 @@ SEQ_POWER_CLOSER_TEMPLATE void SEQ_POWER_CLOSER::detect(const expr* e, std::vect
         else
             return;
     }
-    if (ratio == 0 || ratio == 1)
+    const bool trivial_ratio = ratio == 0 || ratio == 1;
+    if (trivial_ratio)
         return;
     const bool integral = offset % (ratio - 1) == 0;
     if (!integral)
@@ -138,13 +146,13 @@ SEQ_POWER_CLOSER_TEMPLATE bool SEQ_POWER_CLOSER::holds_holes_only(const expr* e,
         holed = true;
         return true;
     }
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty())
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty())
         return find_literal_value_.find_value(e).has_value();
-    bool only = true;
-    for (const expr* arg : f.args)
-        only = only && holds_holes_only(arg, holed);
-    return only;
+    bool holes_only = true;
+    for (const expr* arg : functor.args)
+        holes_only = holes_only && holds_holes_only(arg, holed);
+    return holes_only;
 }
 
 #undef SEQ_POWER_CLOSER

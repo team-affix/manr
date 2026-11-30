@@ -25,18 +25,19 @@ private:
 #define PW_EVALUATOR_TEMPLATE template<typename IEvaluateAt, typename IEvaluateConditionAt>
 #define PW_EVALUATOR          pw_evaluator<IEvaluateAt, IEvaluateConditionAt>
 
-PW_EVALUATOR_TEMPLATE PW_EVALUATOR::pw_evaluator(IEvaluateAt& evaluate_at, IEvaluateConditionAt& evaluate_condition_at, pw_symbols symbols)
+PW_EVALUATOR_TEMPLATE PW_EVALUATOR::pw_evaluator(
+    IEvaluateAt& evaluate_at, IEvaluateConditionAt& evaluate_condition_at, pw_symbols symbols)
     : evaluate_at_(evaluate_at)
     , evaluate_condition_at_(evaluate_condition_at)
     , symbols_(symbols) {}
 
 PW_EVALUATOR_TEMPLATE std::optional<const expr*> PW_EVALUATOR::evaluate_at(const expr* e, const expr* input) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    const bool piecewise = f != nullptr && f->id == symbols_.piecewise;
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool piecewise = functor != nullptr && functor->id == symbols_.piecewise;
     if (!piecewise)
         return evaluate_at_.evaluate_at(e, input);
-    for (size_t index = 0; index + 1 < f->args.size(); ++index) {
-        const expr::functor& branch = std::get<expr::functor>(f->args[index]->content);
+    for (size_t index = 0; index + 1 < functor->args.size(); ++index) {
+        const expr::functor& branch = std::get<expr::functor>(functor->args[index]->content);
         if (branch.id == symbols_.branch) {
             if (branch.args[0] != input)
                 continue;
@@ -53,7 +54,7 @@ PW_EVALUATOR_TEMPLATE std::optional<const expr*> PW_EVALUATOR::evaluate_at(const
             continue;
         return evaluate_at(branch.args[1], input);
     }
-    return evaluate_at(f->args.back(), input);
+    return evaluate_at(functor->args.back(), input);
 }
 
 #undef PW_EVALUATOR

@@ -43,21 +43,22 @@ PW_BRANCH_ABSORBER_TEMPLATE PW_BRANCH_ABSORBER::pw_branch_absorber(
     , symbols_(symbols) {}
 
 PW_BRANCH_ABSORBER_TEMPLATE void PW_BRANCH_ABSORBER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->id != symbols_.piecewise)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool piecewise = functor != nullptr && functor->id == symbols_.piecewise;
+    if (!piecewise)
         return;
-    const std::vector<const expr*> branches(f->args.begin(), f->args.end() - 1);
-    const expr* otherwise = f->args.back();
+    const std::vector<const expr*> branches(functor->args.begin(), functor->args.end() - 1);
+    const expr* otherwise = functor->args.back();
     std::vector<const expr*> regions;
     std::vector<const expr*> candidates;
     std::set<const expr*> later_keys;
     for (auto branch = branches.rbegin(); branch != branches.rend(); ++branch) {
-        const expr::functor& b = std::get<expr::functor>((*branch)->content);
-        if (b.id != symbols_.branch) {
+        const expr::functor& branch_functor = std::get<expr::functor>((*branch)->content);
+        if (branch_functor.id != symbols_.branch) {
             regions.push_back(*branch);
             continue;
         }
-        const bool repeated = !later_keys.insert(b.args[0]).second;
+        const bool repeated = !later_keys.insert(branch_functor.args[0]).second;
         if (repeated)
             continue;
         candidates.push_back(*branch);
@@ -65,7 +66,8 @@ PW_BRANCH_ABSORBER_TEMPLATE void PW_BRANCH_ABSORBER::detect(const expr* e, std::
     std::reverse(regions.begin(), regions.end());
     std::reverse(candidates.begin(), candidates.end());
     const pw_coverage coverage = find_uncovered_.find_uncovered(candidates, assemble_.assemble(regions, otherwise));
-    if (coverage.uncovered.size() == candidates.size())
+    const bool absorbs_none = coverage.uncovered.size() == candidates.size();
+    if (absorbs_none)
         return;
     const std::set<const expr*> uncovered_set(coverage.uncovered.begin(), coverage.uncovered.end());
     const std::set<const expr*> candidate_set(candidates.begin(), candidates.end());

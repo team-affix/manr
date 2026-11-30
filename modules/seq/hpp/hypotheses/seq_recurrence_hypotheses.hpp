@@ -62,7 +62,6 @@ private:
     uint32_t point_symbol_;
     size_t order_;
     size_t max_backward_steps_;
-    std::vector<const expr*> steps_;
 };
 
 #define SEQ_RECURRENCE_HYPOTHESES_TEMPLATE                                                                   \
@@ -99,15 +98,15 @@ SEQ_RECURRENCE_HYPOTHESES_TEMPLATE SEQ_RECURRENCE_HYPOTHESES::seq_recurrence_hyp
     , variable_(variable)
     , point_symbol_(point_symbol)
     , order_(order)
-    , max_backward_steps_(max_backward_steps)
-    , steps_() {}
+    , max_backward_steps_(max_backward_steps) {}
 
 SEQ_RECURRENCE_HYPOTHESES_TEMPLATE void SEQ_RECURRENCE_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
     std::map<integer, integer> terms;
     for (const pw_data_point& point : points) {
         const expr::functor* input = std::get_if<expr::functor>(&point.input->content);
-        if (input == nullptr || input->args.size() != 1)
+        const bool single = input != nullptr && input->args.size() == 1;
+        if (!single)
             return;
         const std::optional<integer> index = find_literal_value_.find_value(input->args[0]);
         const std::optional<integer> term = find_literal_value_.find_value(point.output);
@@ -116,7 +115,8 @@ SEQ_RECURRENCE_HYPOTHESES_TEMPLATE void SEQ_RECURRENCE_HYPOTHESES::propose_hypot
         terms.emplace(index.value(), term.value());
     }
     // a step of degree one in i and k previous terms has k + 2 unknowns; one more point checks it
-    if (terms.size() < 2 * order_ + 3)
+    const bool enough_terms = terms.size() >= 2 * order_ + 3;
+    if (!enough_terms)
         return;
     bool constant = true;
     for (const auto& [index, term] : terms)
@@ -125,7 +125,8 @@ SEQ_RECURRENCE_HYPOTHESES_TEMPLATE void SEQ_RECURRENCE_HYPOTHESES::propose_hypot
         return;
     std::vector<poly_sample> samples;
     for (const auto& [index, term] : terms) {
-        if (index < order_)
+        const bool stepped = index >= order_;
+        if (!stepped)
             continue;
         poly_sample sample{.inputs = {index}, .output = term};
         for (size_t back = 1; back <= order_; ++back) {
@@ -134,24 +135,24 @@ SEQ_RECURRENCE_HYPOTHESES_TEMPLATE void SEQ_RECURRENCE_HYPOTHESES::propose_hypot
                 break;
             sample.inputs.push_back(previous->second);
         }
-        if (sample.inputs.size() != order_ + 1)
+        const bool complete = sample.inputs.size() == order_ + 1;
+        if (!complete)
             continue;
         samples.push_back(sample);
     }
-    if (samples.size() < order_ + 2)
+    const bool enough_samples = samples.size() >= order_ + 2;
+    if (!enough_samples)
         return;
-    steps_.clear();
+    std::vector<const expr*> steps;
     const bool short_by_one = samples.size() == order_ + 2;
     if (!short_by_one)
-        propose_step_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), steps_);
-    for (poly_sample& sample : samples) {
-        if (!short_by_one)
-            break;
+        propose_step_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), steps);
+    // the free step's samples: the index dropped
+    for (poly_sample& sample : samples)
         sample.inputs.erase(sample.inputs.begin());
-    }
     if (short_by_one)
-        propose_free_step_hypotheses_.propose_hypotheses(convert_free_samples_.convert(samples), steps_);
-    for (const expr* step : steps_) {
+        propose_free_step_hypotheses_.propose_hypotheses(convert_free_samples_.convert(samples), steps);
+    for (const expr* step : steps) {
         const std::optional<std::vector<integer>> bases = find_bases(step, terms);
         if (!bases.has_value())
             continue;
@@ -169,7 +170,8 @@ SEQ_RECURRENCE_HYPOTHESES_TEMPLATE void SEQ_RECURRENCE_HYPOTHESES::propose_hypot
 SEQ_RECURRENCE_HYPOTHESES_TEMPLATE std::optional<std::vector<integer>> SEQ_RECURRENCE_HYPOTHESES::find_bases(
     const expr* step, const std::map<integer, integer>& terms) {
     const integer first = terms.begin()->first;
-    if (first < 0 || first > max_backward_steps_)
+    const bool reachable = first >= 0 && first <= max_backward_steps_;
+    if (!reachable)
         return std::nullopt;
     // window: a(low), ..., a(low + k - 1)
     std::vector<integer> window;
@@ -189,7 +191,8 @@ SEQ_RECURRENCE_HYPOTHESES_TEMPLATE std::optional<std::vector<integer>> SEQ_RECUR
         const std::optional<integer> at_zero = evaluate_step(step, coordinates);
         coordinates[order_] = 1;
         const std::optional<integer> at_one = evaluate_step(step, coordinates);
-        if (!at_zero.has_value() || !at_one.has_value())
+        const bool evaluated = at_zero.has_value() && at_one.has_value();
+        if (!evaluated)
             return std::nullopt;
         const integer slope = at_one.value() - at_zero.value();
         const integer difference = window[order_ - 1] - at_zero.value();
@@ -197,8 +200,9 @@ SEQ_RECURRENCE_HYPOTHESES_TEMPLATE std::optional<std::vector<integer>> SEQ_RECUR
         if (!invertible)
             return std::nullopt;
         coordinates[order_] = difference / slope;
-        const std::optional<integer> check = evaluate_step(step, coordinates);
-        if (!check.has_value() || check.value() != window[order_ - 1])
+        const std::optional<integer> at_solution = evaluate_step(step, coordinates);
+        const bool solved = at_solution.has_value() && at_solution.value() == window[order_ - 1];
+        if (!solved)
             return std::nullopt;
         window.insert(window.begin(), coordinates[order_]);
         window.pop_back();
