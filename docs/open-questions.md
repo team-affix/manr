@@ -11,6 +11,8 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 - **Multi-output cuts.** In a tree a connected fragment has one output. With shared subterms (a DAG) a fragment can
   have several. Are those cuts, or only single-output ones?
 
+- **Finding recurring cuts.** If `node` is not interned, repeated cut shapes need structural hashing.
+
 ## Tracing
 
 - **Cost of tracing.** Seen inputs at every position, including in child contexts, after every replacement. Only the
@@ -26,6 +28,11 @@ What `docs/semantics-based-reduction.md` does not yet decide.
   input edges, matched by type.
 - **Indexing.** Extension is transitive and can be indexed over positions. The general rule is not, so each
   replacement is checked directly. Which index serves both?
+
+## Moving between contexts
+
+- **Laws that move computation between contexts**: inlining a body, lifting a capture out, floating a `let`. Which
+  belong to the core?
 
 ## Search
 

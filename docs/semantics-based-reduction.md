@@ -164,6 +164,9 @@ The model is a separate, nested tree type, `node`. `expr` is left alone and used
 ### Columns
 
 - Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
+- There are no input columns. A node's inputs on a row are its children's outputs on that row.
+- A nullary node (a variable, a constant such as `true`) has no inputs, but still gains a row each time it is
+  evaluated. A constant's rows all hold the same value; since values are interned, that costs one pointer per row.
 - Within a context, every node has the same number of rows, one per activation of that context. This includes nodes
   that read a parameter bound by an outer binder.
 - A child context has its own row count, unrelated to its parent's: more (a body run per element by `map` or `fold`),
@@ -174,6 +177,12 @@ The model is a separate, nested tree type, `node`. `expr` is left alone and used
   current context and its ancestor contexts. When a child activation reads a captured parameter, a row is added to
   that node's column with its current value. No links between contexts and no column copying.
 - Leaning towards storing columns inside `node`, with values (`expr`) never having columns.
+- A column holds as many entries as its node was evaluated, so memory grows linearly with evaluation work. If that work
+  were intractable, evaluation would fail before columns did.
+- **Row deduplication (not decided).** After an activation, a row identical across every node of the context could be
+  left out, since it adds no seen tuple to any cut; child activations from it repeat their rows too. It is weaker than
+  the per-cut deduplication done when reading seen inputs, and changes no semantics, so it can come later or not at
+  all.
 
 ### Branches
 
