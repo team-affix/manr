@@ -1,6 +1,7 @@
 #ifndef LOGIC_FORMULA_REFITTER_HPP
 #define LOGIC_FORMULA_REFITTER_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -29,8 +30,8 @@ constexpr size_t k_logic_default_max_refit_width = 8;
 // either there. So `or(and(not(#1), #0), ?0)` becomes `xor(#1, #0)`, with `?0` bound to the missing half. Rows the
 // holes cannot change are kept. This assumes the holes occur nowhere outside the subformula, as the extension binder
 // does. The table has a row per input assignment, so this is a bounded rule, one among the structural ones: nothing
-// over more than `max_width` inputs (2^width rows) or `max_holes` holes, for a subformula smaller than 3, or for
-// anything outside the vocabulary.
+// over more than `max_refit_width` inputs (2^width rows) or `max_refit_holes` holes, for a subformula smaller than 3,
+// or for anything outside the vocabulary.
 template<typename IMeasureCost,
          typename IEvaluateConditionAt,
          typename IProposeHypotheses,
@@ -50,10 +51,13 @@ struct logic_formula_refitter {
                            IMakeFunctor& make_functor,
                            logic_symbols symbols,
                            std::vector<uint32_t> variables,
-                           size_t max_width = k_logic_default_max_refit_width,
-                           size_t max_holes = k_logic_default_max_refit_holes);
+                           size_t max_refit_width = k_logic_default_max_refit_width,
+                           size_t max_refit_holes = k_logic_default_max_refit_holes);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
+    // the smallest subformula refitted
+    static constexpr size_t k_min_cost = 3;
+
     const expr* find_refit(const expr* e);
     bool is_formula(const expr* e) const;
     const expr* substitute(const expr* e, const std::vector<uint32_t>& holes, uint64_t assignment);
@@ -69,10 +73,9 @@ private:
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
     std::vector<uint32_t> variables_;
-    size_t max_width_;
-    size_t max_holes_;
+    size_t max_refit_width_;
+    size_t max_refit_holes_;
     std::unordered_map<const expr*, const expr*> refits_;
-    std::vector<const expr*> hypotheses_;
 };
 
 #define LOGIC_FORMULA_REFITTER_TEMPLATE                                                                 \
@@ -92,8 +95,8 @@ LOGIC_FORMULA_REFITTER_TEMPLATE LOGIC_FORMULA_REFITTER::logic_formula_refitter(I
                                                                                IMakeFunctor& make_functor,
                                                                                logic_symbols symbols,
                                                                                std::vector<uint32_t> variables,
-                                                                               size_t max_width,
-                                                                               size_t max_holes)
+                                                                               size_t max_refit_width,
+                                                                               size_t max_refit_holes)
     : measure_cost_(measure_cost)
     , evaluate_condition_at_(evaluate_condition_at)
     , propose_hypotheses_(propose_hypotheses)
@@ -104,16 +107,18 @@ LOGIC_FORMULA_REFITTER_TEMPLATE LOGIC_FORMULA_REFITTER::logic_formula_refitter(I
     , make_functor_(make_functor)
     , symbols_(symbols)
     , variables_(std::move(variables))
-    , max_width_(max_width)
-    , max_holes_(max_holes)
-    , refits_()
-    , hypotheses_() {}
+    , max_refit_width_(max_refit_width)
+    , max_refit_holes_(max_refit_holes)
+    , refits_() {}
 
 LOGIC_FORMULA_REFITTER_TEMPLATE void LOGIC_FORMULA_REFITTER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty() || variables_.size() > max_width_)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.empty())
         return;
-    if (measure_cost_.measure_cost(e) < 3)
+    const bool too_wide = variables_.size() > max_refit_width_;
+    if (too_wide)
+        return;
+    if (measure_cost_.measure_cost(e) < k_min_cost)
         return;
     const auto known = refits_.find(e);
     const expr* refit = known != refits_.end() ? known->second : find_refit(e);
@@ -130,7 +135,7 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(c
         return nullptr;
     std::set<uint32_t> hole_set;
     collect_holes_.collect_holes(e, hole_set);
-    if (hole_set.size() > max_holes_)
+    if (hole_set.size() > max_refit_holes_)
         return nullptr;
     const std::vector<uint32_t> holes(hole_set.begin(), hole_set.end());
     std::vector<const expr*> filled;
@@ -158,11 +163,11 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::find_refit(c
     const std::optional<bool> constant = find_constant(points);
     if (constant.has_value())
         return make_literal_.make_literal(integer(constant.value() ? 1 : 0));
-    hypotheses_.clear();
-    propose_hypotheses_.propose_hypotheses(points, hypotheses_);
+    std::vector<const expr*> candidates;
+    propose_hypotheses_.propose_hypotheses(points, candidates);
     const expr* best = nullptr;
     size_t best_cost = limit;
-    for (const expr* candidate : hypotheses_) {
+    for (const expr* candidate : candidates) {
         const size_t cost = measure_cost_.measure_cost(candidate);
         if (cost >= best_cost)
             continue;
@@ -187,17 +192,17 @@ LOGIC_FORMULA_REFITTER_TEMPLATE bool LOGIC_FORMULA_REFITTER::is_formula(const ex
     const expr::var* hole = std::get_if<expr::var>(&e->content);
     if (hole != nullptr)
         return true;
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty())
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty())
         return true;
-    const bool connective = f.id == symbols_.conjunction || f.id == symbols_.disjunction || f.id == symbols_.exclusion
-                            || f.id == symbols_.negation || f.id == symbols_.equivalence
-                            || f.id == symbols_.alternative_denial || f.id == symbols_.joint_denial
-                            || f.id == symbols_.implication || f.id == symbols_.majority
-                            || f.id == symbols_.multiplexer;
+    const uint32_t id = functor.id;
+    const bool connective = id == symbols_.conjunction || id == symbols_.disjunction || id == symbols_.exclusion
+                            || id == symbols_.negation || id == symbols_.equivalence
+                            || id == symbols_.alternative_denial || id == symbols_.joint_denial
+                            || id == symbols_.implication || id == symbols_.majority || id == symbols_.multiplexer;
     if (!connective)
         return false;
-    for (const expr* arg : f.args)
+    for (const expr* arg : functor.args)
         if (!is_formula(arg))
             return false;
     return true;
@@ -208,19 +213,17 @@ LOGIC_FORMULA_REFITTER_TEMPLATE const expr* LOGIC_FORMULA_REFITTER::substitute(
     const expr* e, const std::vector<uint32_t>& holes, uint64_t assignment) {
     const expr::var* hole = std::get_if<expr::var>(&e->content);
     if (hole != nullptr) {
-        size_t index = 0;
-        while (holes[index] != hole->index)
-            ++index;
+        const size_t index = std::find(holes.begin(), holes.end(), hole->index) - holes.begin();
         return make_literal_.make_literal(integer((assignment >> index) & 1));
     }
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty())
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty())
         return e;
     std::vector<const expr*> args;
-    args.reserve(f.args.size());
-    for (const expr* arg : f.args)
+    args.reserve(functor.args.size());
+    for (const expr* arg : functor.args)
         args.push_back(substitute(arg, holes, assignment));
-    return make_functor_.make_functor(f.id, args);
+    return make_functor_.make_functor(functor.id, args);
 }
 
 // The one output every point has, if they all agree (none counts as 0: the holes can give anything).

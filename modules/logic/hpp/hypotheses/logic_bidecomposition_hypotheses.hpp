@@ -1,6 +1,8 @@
 #ifndef LOGIC_BIDECOMPOSITION_HYPOTHESES_HPP
 #define LOGIC_BIDECOMPOSITION_HYPOTHESES_HPP
 
+#include <bit>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -30,10 +32,10 @@ constexpr size_t k_logic_default_max_shared_inputs = 2;
 // Every split of the support into two groups is tried (one table pass each) and the smallest composition, or the
 // smallest leaf, is kept; results are memoized per table. `max_decompositions` bounds the work on wide tables.
 //
-// The two parts may also share inputs: f = c(g(A, C), h(B, C)) for a set C of at most `max_shared` inputs both read
-// (`xor(maj(a, b, c), and(a, d))` shares a). The tests are the same with each part's projection taken over its own
-// inputs and C, which checks them for each assignment of C; each part still loses inputs (A and B are not empty), so
-// the depth stays bounded by the inputs.
+// The two parts may also share inputs: f = c(g(A, C), h(B, C)) for a set C of at most `max_shared_inputs` inputs
+// both read (`xor(maj(a, b, c), and(a, d))` shares a). The tests are the same with each part's projection taken over
+// its own inputs and C, which checks them for each assignment of C; each part still loses inputs (A and B are not
+// empty), so the depth stays bounded by the inputs.
 //
 // Two more outer shapes are read on an input v (or two, x and y), each on strictly less of the table:
 //   mux   mux(v, g, h): g is f where v holds and h is f where it fails, each made independent of v (Shannon's
@@ -58,7 +60,7 @@ struct logic_bidecomposition_hypotheses {
                                      logic_symbols symbols,
                                      std::vector<uint32_t> variables,
                                      size_t max_decompositions = k_logic_default_max_decompositions,
-                                     size_t max_shared = k_logic_default_max_shared_inputs);
+                                     size_t max_shared_inputs = k_logic_default_max_shared_inputs);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     using parts_t = std::pair<logic_truth_table, logic_truth_table>;
@@ -66,21 +68,32 @@ private:
         logic_truth_table select;
         logic_truth_table then;
         logic_truth_table otherwise;
+        auto operator<=>(const selected&) const = default;
     };
+    // a table whose best formula is smaller than this tries no mux or maj on it
+    static constexpr size_t k_min_selected_cost = 5;
+    // the bit that tags a right assignment as a node of the xor split's graph
+    static constexpr uint64_t k_right_tag = uint64_t(1) << 63;
+    // the classes a mux's selector tells apart
+    static constexpr size_t k_selected_classes = 2;
+
     const expr* decompose(const logic_truth_table& table, bool top);
+    const expr* find_decomposition(const logic_truth_table& table, bool top);
+    const expr* decompose_on_input(const logic_truth_table& table, size_t position);
     const expr* find_leaf(const logic_truth_table& table);
     uint64_t find_support(const logic_truth_table& table) const;
+    std::vector<uint64_t> make_subsets(uint64_t set) const;
     std::optional<parts_t> split_bounded(const logic_truth_table& table, uint64_t left_inputs, uint64_t right_inputs,
                                          bool value) const;
     std::optional<parts_t> split_exclusive(const logic_truth_table& table, uint64_t left_inputs,
                                            uint64_t right_inputs) const;
-    logic_truth_table spread(const std::map<uint64_t, bool>& values, uint64_t group) const;
-    std::optional<logic_truth_table> find_cofactor(const logic_truth_table& table, size_t position, bool value) const;
+    logic_truth_table make_table(const std::map<uint64_t, bool>& values, uint64_t group) const;
+    std::optional<logic_truth_table> make_cofactor(const logic_truth_table& table, size_t position, bool value) const;
     std::optional<selected> split_selected(const logic_truth_table& table, uint64_t selector_inputs) const;
-    std::optional<logic_truth_table> find_majority_rest(const logic_truth_table& table, size_t first, bool first_plain,
+    std::optional<logic_truth_table> make_majority_rest(const logic_truth_table& table, size_t first, bool first_plain,
                                                         size_t second, bool second_plain) const;
-    const expr* make_literal_input(size_t position, bool plain);
-    std::vector<pw_data_point> find_points(const logic_truth_table& table);
+    const expr* render_literal(size_t position, bool plain);
+    std::vector<pw_data_point> make_points(const logic_truth_table& table);
 
     IProposeLeaves& propose_leaves_;
     IFindTable& find_table_;
@@ -93,7 +106,7 @@ private:
     std::vector<uint32_t> variables_;
     size_t width_;
     size_t max_decompositions_;
-    size_t max_shared_;
+    size_t max_shared_inputs_;
     size_t decompositions_;
     std::map<logic_truth_table, const expr*> decomposed_;
 };
@@ -116,7 +129,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_BIDECOMPOSITION_HYPOTHESES::logi
     logic_symbols symbols,
     std::vector<uint32_t> variables,
     size_t max_decompositions,
-    size_t max_shared)
+    size_t max_shared_inputs)
     : propose_leaves_(propose_leaves)
     , find_table_(find_table)
     , evaluate_condition_at_(evaluate_condition_at)
@@ -128,7 +141,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_BIDECOMPOSITION_HYPOTHESES::logi
     , variables_(std::move(variables))
     , width_(variables_.size())
     , max_decompositions_(max_decompositions)
-    , max_shared_(max_shared)
+    , max_shared_inputs_(max_shared_inputs)
     , decompositions_(0)
     , decomposed_() {}
 
@@ -144,35 +157,40 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE void LOGIC_BIDECOMPOSITION_HYPOTHESES:
     out.push_back(composition);
 }
 
-// The smallest formula found for the table: a leaf, or a connective of two decomposed parts.
+// The smallest formula found for the table, memoized.
 LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPOTHESES::decompose(
     const logic_truth_table& table, bool top) {
     const auto known = decomposed_.find(table);
     if (known != decomposed_.end())
         return known->second;
+    const expr* best = find_decomposition(table, top);
+    decomposed_.emplace(table, best);
+    return best;
+}
+
+// The smallest formula found for the table: a leaf, or a connective of two decomposed parts.
+LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPOTHESES::find_decomposition(
+    const logic_truth_table& table, bool top) {
     ++decompositions_;
     const expr* best = find_leaf(table);
     size_t best_cost = best == nullptr ? SIZE_MAX : measure_cost_.measure_cost(best);
     const uint64_t support = find_support(table);
-    bool composed = false;
     const uint64_t all = (uint64_t(1) << width_) - 1;
-    const bool splittable = __builtin_popcountll(support) >= 2 && decompositions_ < max_decompositions_;
-    // every shared set C of at most `max_shared` support inputs, and every split of the rest into A (holding the
-    // rest's lowest input) and B, both not empty: g reads A and C, h everything but A
-    for (uint64_t subset = support; splittable; subset = (subset - 1) & support) {
-        const uint64_t shared = subset;
-        const bool last = subset == 0;
-        if (static_cast<size_t>(__builtin_popcountll(shared)) > max_shared_) {
-            if (last)
-                break;
+    const bool splittable = std::popcount(support) >= 2 && decompositions_ < max_decompositions_;
+    if (!splittable)
+        return best;
+    const std::vector<uint64_t> subsets = make_subsets(support);
+    bool composed = false;
+    // every shared set C of at most `max_shared_inputs` support inputs, and every split of the rest into A (holding
+    // the rest's lowest input) and B, both not empty: g reads A and C, h everything but A
+    for (const uint64_t shared : subsets) {
+        const bool few_shared = static_cast<size_t>(std::popcount(shared)) <= max_shared_inputs_;
+        if (!few_shared)
             continue;
-        }
         const uint64_t rest = support & ~shared;
-        if (__builtin_popcountll(rest) < 2) {
-            if (last)
-                break;
+        const bool splits = std::popcount(rest) >= 2;
+        if (!splits)
             continue;
-        }
         const uint64_t lowest = rest & (~rest + 1);
         for (uint64_t group = rest; group != 0; group = (group - 1) & rest) {
             const bool proper = (group & lowest) != 0 && group != rest;
@@ -200,38 +218,31 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
                 best_cost = cost;
             }
         }
-        if (last)
-            break;
     }
     // mux on one input, maj with two inputs: at the top, and below it where no split by a connective was found (a mux
     // always applies, so trying it everywhere would explore every restriction of the table), while nothing smaller
-    // than 5 is found
-    const bool selectable = splittable && (top || !composed) && best_cost > 4;
-    for (size_t position = 0; selectable && position < width_; ++position) {
-        if ((support >> position & 1) == 0)
+    // than `k_min_selected_cost` is found
+    const bool selectable = (top || !composed) && best_cost >= k_min_selected_cost;
+    if (!selectable)
+        return best;
+    for (size_t position = 0; position < width_; ++position) {
+        const bool supported = (support >> position & 1) != 0;
+        if (!supported)
             continue;
-        const std::optional<logic_truth_table> then = find_cofactor(table, position, true);
-        const std::optional<logic_truth_table> otherwise = find_cofactor(table, position, false);
-        if (then.has_value() && otherwise.has_value()) {
-            const expr* left = decompose(then.value(), false);
-            const expr* right = decompose(otherwise.value(), false);
-            if (left != nullptr && right != nullptr) {
-                const expr* select = make_functor_.make_functor(variables_[position], {});
-                const expr* composition = make_functor_.make_functor(symbols_.multiplexer, {select, left, right});
-                const size_t cost = measure_cost_.measure_cost(composition);
-                if (cost < best_cost) {
-                    best = composition;
-                    best_cost = cost;
-                }
-            }
+        const expr* multiplexed = decompose_on_input(table, position);
+        const size_t multiplexed_cost = multiplexed == nullptr ? SIZE_MAX : measure_cost_.measure_cost(multiplexed);
+        if (multiplexed_cost < best_cost) {
+            best = multiplexed;
+            best_cost = multiplexed_cost;
         }
         for (size_t other = position + 1; other < width_; ++other) {
-            if ((support >> other & 1) == 0)
+            const bool other_supported = (support >> other & 1) != 0;
+            if (!other_supported)
                 continue;
             for (const bool first_plain : {true, false})
                 for (const bool second_plain : {true, false}) {
                     const std::optional<logic_truth_table> rest =
-                        find_majority_rest(table, position, first_plain, other, second_plain);
+                        make_majority_rest(table, position, first_plain, other, second_plain);
                     if (!rest.has_value())
                         continue;
                     const expr* third = decompose(rest.value(), false);
@@ -239,7 +250,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
                         continue;
                     const expr* composition = make_functor_.make_functor(
                         symbols_.majority,
-                        {make_literal_input(position, first_plain), make_literal_input(other, second_plain), third});
+                        {render_literal(position, first_plain), render_literal(other, second_plain), third});
                     const size_t cost = measure_cost_.measure_cost(composition);
                     if (cost >= best_cost)
                         continue;
@@ -248,8 +259,8 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
                 }
         }
     }
-    for (uint64_t selector = support; selectable && selector != 0; selector = (selector - 1) & support) {
-        const bool proper = __builtin_popcountll(selector) >= 2 && selector != support;
+    for (const uint64_t selector : subsets) {
+        const bool proper = std::popcount(selector) >= 2 && selector != support;
         if (!proper)
             continue;
         const std::optional<selected> parts = split_selected(table, selector);
@@ -272,8 +283,23 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
             best_cost = cost;
         }
     }
-    decomposed_.emplace(table, best);
     return best;
+}
+
+// mux(v, g, h) for the input v at `position`, g and h decomposed; nullptr when either cofactor is unknown or has no
+// formula.
+LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPOTHESES::decompose_on_input(
+    const logic_truth_table& table, size_t position) {
+    const std::optional<logic_truth_table> then = make_cofactor(table, position, true);
+    const std::optional<logic_truth_table> otherwise = make_cofactor(table, position, false);
+    if (!then.has_value() || !otherwise.has_value())
+        return nullptr;
+    const expr* left = decompose(then.value(), false);
+    const expr* right = decompose(otherwise.value(), false);
+    if (left == nullptr || right == nullptr)
+        return nullptr;
+    const expr* select = make_functor_.make_functor(variables_[position], {});
+    return make_functor_.make_functor(symbols_.multiplexer, {select, left, right});
 }
 
 // The smallest leaf fit that reproduces every known row; a constant table is its literal.
@@ -287,7 +313,7 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPO
     }
     if (!seen_true || !seen_false)
         return make_literal_.make_literal(integer(seen_true ? 1 : 0));
-    const std::vector<pw_data_point> points = find_points(table);
+    const std::vector<pw_data_point> points = make_points(table);
     std::vector<const expr*> leaves;
     propose_leaves_.propose_hypotheses(points, leaves);
     const expr* best = nullptr;
@@ -320,10 +346,21 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE uint64_t LOGIC_BIDECOMPOSITION_HYPOTHE
     for (const auto& [row, output] : table.rows)
         for (size_t position = 0; position < width_; ++position) {
             const auto neighbour = table.rows.find(row ^ (uint64_t(1) << position));
-            if (neighbour != table.rows.end() && neighbour->second != output)
-                support |= uint64_t(1) << position;
+            const bool differs = neighbour != table.rows.end() && neighbour->second != output;
+            if (!differs)
+                continue;
+            support |= uint64_t(1) << position;
         }
     return support;
+}
+
+// Every subset of the set, from the set itself down to the empty set, in decreasing order.
+LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE std::vector<uint64_t> LOGIC_BIDECOMPOSITION_HYPOTHESES::make_subsets(
+    uint64_t set) const {
+    std::vector<uint64_t> subsets{set};
+    while (subsets.back() != 0)
+        subsets.push_back((subsets.back() - 1) & set);
+    return subsets;
 }
 
 // An `or` (value 1) or `and` (value 0) split: g and h take `value` on an assignment of their inputs where every known
@@ -335,9 +372,9 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES::split_bounded(const logic_truth_table& table, 
     std::map<uint64_t, bool> right;
     for (const auto& [row, output] : table.rows) {
         const bool agrees = output == value;
-        auto first = left.emplace(row & left_inputs, agrees).first;
+        const auto first = left.emplace(row & left_inputs, agrees).first;
         first->second = first->second && agrees;
-        auto second = right.emplace(row & right_inputs, agrees).first;
+        const auto second = right.emplace(row & right_inputs, agrees).first;
         second->second = second->second && agrees;
     }
     // every known row of the bounding value must be covered by one side
@@ -349,13 +386,13 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES::split_bounded(const logic_truth_table& table, 
             return std::nullopt;
     }
     // as functions: the side's value where it is bounded, the other value elsewhere
-    std::map<uint64_t, bool> g;
-    std::map<uint64_t, bool> h;
+    std::map<uint64_t, bool> left_values;
+    std::map<uint64_t, bool> right_values;
     for (const auto& [part, bounded] : left)
-        g.emplace(part, bounded ? value : !value);
+        left_values.emplace(part, bounded ? value : !value);
     for (const auto& [part, bounded] : right)
-        h.emplace(part, bounded ? value : !value);
-    return parts_t{spread(g, left_inputs), spread(h, right_inputs)};
+        right_values.emplace(part, bounded ? value : !value);
+    return parts_t{make_table(left_values, left_inputs), make_table(right_values, right_inputs)};
 }
 
 // An `xor` split: g xor h = f on every known row, by parity propagation over a graph whose nodes are the two sides'
@@ -364,13 +401,12 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE std::optional<typename LOGIC_BIDECOMPO
 LOGIC_BIDECOMPOSITION_HYPOTHESES::split_exclusive(const logic_truth_table& table, uint64_t left_inputs,
                                                   uint64_t right_inputs) const {
     // nodes: a left assignment as itself, a right assignment tagged by the top bit
-    const uint64_t tag = uint64_t(1) << 63;
     std::map<uint64_t, std::vector<std::pair<uint64_t, bool>>> edges;
     for (const auto& [row, output] : table.rows) {
-        const uint64_t a = row & left_inputs;
-        const uint64_t b = (row & right_inputs) | tag;
-        edges[a].emplace_back(b, output);
-        edges[b].emplace_back(a, output);
+        const uint64_t left_node = row & left_inputs;
+        const uint64_t right_node = (row & right_inputs) | k_right_tag;
+        edges[left_node].emplace_back(right_node, output);
+        edges[right_node].emplace_back(left_node, output);
     }
     std::map<uint64_t, bool> values;
     for (const auto& [start, unused] : edges) {
@@ -394,15 +430,17 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES::split_exclusive(const logic_truth_table& table
             }
         }
     }
-    std::map<uint64_t, bool> g;
-    std::map<uint64_t, bool> h;
-    for (const auto& [node, value] : values)
-        ((node & tag) != 0 ? h : g).emplace(node & ~tag, value);
-    return parts_t{spread(g, left_inputs), spread(h, right_inputs)};
+    std::map<uint64_t, bool> left_values;
+    std::map<uint64_t, bool> right_values;
+    for (const auto& [node, value] : values) {
+        const bool right_node = (node & k_right_tag) != 0;
+        (right_node ? right_values : left_values).emplace(node & ~k_right_tag, value);
+    }
+    return parts_t{make_table(left_values, left_inputs), make_table(right_values, right_inputs)};
 }
 
 // A function of one group as a full table: every row whose group bits have a value gets it.
-LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE logic_truth_table LOGIC_BIDECOMPOSITION_HYPOTHESES::spread(
+LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE logic_truth_table LOGIC_BIDECOMPOSITION_HYPOTHESES::make_table(
     const std::map<uint64_t, bool>& values, uint64_t group) const {
     logic_truth_table table{.width = width_, .rows = {}};
     for (uint64_t row = 0; row < (uint64_t(1) << width_); ++row) {
@@ -416,11 +454,12 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE logic_truth_table LOGIC_BIDECOMPOSITIO
 
 // f where the input at `position` has `value`, as a table independent of that input; nothing when no known row has it.
 LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE std::optional<logic_truth_table>
-LOGIC_BIDECOMPOSITION_HYPOTHESES::find_cofactor(const logic_truth_table& table, size_t position, bool value) const {
+LOGIC_BIDECOMPOSITION_HYPOTHESES::make_cofactor(const logic_truth_table& table, size_t position, bool value) const {
     const uint64_t bit = uint64_t(1) << position;
     logic_truth_table cofactor{.width = width_, .rows = {}};
     for (const auto& [row, output] : table.rows) {
-        if (((row & bit) != 0) != value)
+        const bool matches = ((row & bit) != 0) == value;
+        if (!matches)
             continue;
         cofactor.rows.emplace(row & ~bit, output);
         cofactor.rows.emplace(row | bit, output);
@@ -452,32 +491,32 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES::split_selected(const logic_truth_table& table,
             if (compatible)
                 chosen = index;
         }
-        if (chosen == 2)
+        if (chosen == k_selected_classes)
             return std::nullopt;
         if (chosen == classes.size())
             classes.emplace_back();
         classes[chosen].insert(restriction.begin(), restriction.end());
         select.emplace(assignment, chosen == 0);
     }
-    if (classes.size() < 2)
+    if (classes.size() < k_selected_classes)
         return std::nullopt;
-    return selected{.select = spread(select, selector_inputs),
-                    .then = spread(classes[0], others),
-                    .otherwise = spread(classes[1], others)};
+    return selected{.select = make_table(select, selector_inputs),
+                    .then = make_table(classes[0], others),
+                    .otherwise = make_table(classes[1], others)};
 }
 
 // For maj(x, y, g): where the two literals agree, f must equal them; g is f on the rows where they differ. Nothing
 // when a row where they agree contradicts that, or no row has them agree (g would be all of f).
 LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE std::optional<logic_truth_table>
-LOGIC_BIDECOMPOSITION_HYPOTHESES::find_majority_rest(const logic_truth_table& table, size_t first, bool first_plain,
+LOGIC_BIDECOMPOSITION_HYPOTHESES::make_majority_rest(const logic_truth_table& table, size_t first, bool first_plain,
                                                      size_t second, bool second_plain) const {
     logic_truth_table rest{.width = width_, .rows = {}};
     bool agreed = false;
     for (const auto& [row, output] : table.rows) {
-        const bool x = ((row >> first & 1) != 0) == first_plain;
-        const bool y = ((row >> second & 1) != 0) == second_plain;
-        if (x == y) {
-            if (output != x)
+        const bool first_literal = ((row >> first & 1) != 0) == first_plain;
+        const bool second_literal = ((row >> second & 1) != 0) == second_plain;
+        if (first_literal == second_literal) {
+            if (output != first_literal)
                 return std::nullopt;
             agreed = true;
             continue;
@@ -489,13 +528,13 @@ LOGIC_BIDECOMPOSITION_HYPOTHESES::find_majority_rest(const logic_truth_table& ta
     return rest;
 }
 
-LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPOTHESES::make_literal_input(
+LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE const expr* LOGIC_BIDECOMPOSITION_HYPOTHESES::render_literal(
     size_t position, bool plain) {
     const expr* variable = make_functor_.make_functor(variables_[position], {});
     return plain ? variable : make_functor_.make_functor(symbols_.negation, {variable});
 }
 
-LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE std::vector<pw_data_point> LOGIC_BIDECOMPOSITION_HYPOTHESES::find_points(
+LOGIC_BIDECOMPOSITION_HYPOTHESES_TEMPLATE std::vector<pw_data_point> LOGIC_BIDECOMPOSITION_HYPOTHESES::make_points(
     const logic_truth_table& table) {
     std::vector<pw_data_point> points;
     points.reserve(table.rows.size());

@@ -31,7 +31,7 @@ struct logic_decomposition_hypotheses {
                                    std::vector<uint32_t> variables);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
-    std::optional<std::vector<pw_data_point>> find_inner(const logic_truth_table& table, uint32_t combiner,
+    std::optional<std::vector<pw_data_point>> make_inner(const logic_truth_table& table, uint32_t combiner,
                                                          size_t position, bool plain);
     const expr* combine(uint32_t combiner, const expr* inner, size_t position, bool plain);
 
@@ -42,7 +42,6 @@ private:
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
     std::vector<uint32_t> variables_;
-    std::vector<const expr*> inner_;
 };
 
 #define LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE \
@@ -64,8 +63,7 @@ LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE LOGIC_DECOMPOSITION_HYPOTHESES::logic_de
     , make_point_(make_point)
     , make_functor_(make_functor)
     , symbols_(symbols)
-    , variables_(std::move(variables))
-    , inner_() {}
+    , variables_(std::move(variables)) {}
 
 LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE void LOGIC_DECOMPOSITION_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -75,21 +73,21 @@ LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE void LOGIC_DECOMPOSITION_HYPOTHESES::pro
     for (const uint32_t combiner : {symbols_.conjunction, symbols_.disjunction, symbols_.exclusion})
         for (size_t position = 0; position < variables_.size(); ++position)
             for (const bool plain : {true, false}) {
-                const std::optional<std::vector<pw_data_point>> inner =
-                    find_inner(table.value(), combiner, position, plain);
-                if (!inner.has_value())
+                const std::optional<std::vector<pw_data_point>> inner_points =
+                    make_inner(table.value(), combiner, position, plain);
+                if (!inner_points.has_value())
                     continue;
-                inner_.clear();
-                propose_inner_.propose_hypotheses(inner.value(), inner_);
-                for (const expr* g : inner_)
-                    out.push_back(combine(combiner, g, position, plain));
+                std::vector<const expr*> inner_formulas;
+                propose_inner_.propose_hypotheses(inner_points.value(), inner_formulas);
+                for (const expr* inner : inner_formulas)
+                    out.push_back(combine(combiner, inner, position, plain));
             }
 }
 
 // g's rows under the combiner and the variable, as data points; nothing when a row contradicts the combiner or g is
 // constant on its rows.
 LOGIC_DECOMPOSITION_HYPOTHESES_TEMPLATE std::optional<std::vector<pw_data_point>>
-LOGIC_DECOMPOSITION_HYPOTHESES::find_inner(const logic_truth_table& table, uint32_t combiner, size_t position,
+LOGIC_DECOMPOSITION_HYPOTHESES::make_inner(const logic_truth_table& table, uint32_t combiner, size_t position,
                                            bool plain) {
     std::vector<pw_data_point> inner;
     bool seen_true = false;

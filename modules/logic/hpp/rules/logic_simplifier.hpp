@@ -43,16 +43,20 @@ struct logic_simplifier {
                      logic_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
-    const expr* find_simplification(const expr::functor& f);
-    const expr* simplify_constant(const expr::functor& f);
+    const expr* find_simplification(const expr::functor& functor);
+    const expr* simplify_constant(const expr::functor& functor);
+    const expr* simplify_negation(const expr::functor& functor);
+    const expr* simplify_multiplexer(const expr::functor& functor);
+    const expr* simplify_majority(const expr::functor& functor);
     const expr* simplify_binary(uint32_t id, const expr* left, const expr* right);
+    const expr* simplify_expansion(const expr* left, const expr* right);
     const expr* simplify_chain(const expr* e);
     void collect_chain(const expr* e, std::vector<const expr*>& operands) const;
     std::optional<bool> find_truth(const expr* e) const;
     const expr* find_negated(const expr* e) const;
     const expr* find_complement(const expr* e);
     bool is_functor(const expr* e, uint32_t id, size_t arity) const;
-    const expr* make(uint32_t id, std::vector<const expr*> args);
+    const expr* make_connective(uint32_t id, std::vector<const expr*> args);
     const expr* negate(const expr* e);
 
     IFindLiteralValue& find_literal_value_;
@@ -74,142 +78,149 @@ LOGIC_SIMPLIFIER_TEMPLATE LOGIC_SIMPLIFIER::logic_simplifier(IFindLiteralValue& 
     , symbols_(symbols) {}
 
 LOGIC_SIMPLIFIER_TEMPLATE void LOGIC_SIMPLIFIER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.empty())
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.empty())
         return;
-    const expr* simpler = find_simplification(*f);
+    const expr* simpler = find_simplification(*functor);
     if (simpler == nullptr || simpler == e)
         return;
     out.push_back([simpler]() { return simpler; });
 }
 
-LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::find_simplification(const expr::functor& f) {
-    const expr* constant = simplify_constant(f);
+LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::find_simplification(const expr::functor& functor) {
+    const expr* constant = simplify_constant(functor);
     if (constant != nullptr)
         return constant;
-    if (f.id == symbols_.negation && f.args.size() == 1) {
-        const expr* inner = f.args[0];
-        const expr* twice = find_negated(inner);
-        if (twice != nullptr)
-            return twice;
-        const expr::functor* g = std::get_if<expr::functor>(&inner->content);
-        if (g == nullptr)
-            return nullptr;
-        if (g->args.size() == 2)
-            return find_complement(inner);
-        const bool self_dual = g->args.size() == 3 && (g->id == symbols_.majority || g->id == symbols_.multiplexer);
-        if (!self_dual)
-            return nullptr;
-        // the selector of a mux keeps its polarity; every other operand is complemented
-        std::vector<const expr*> complements;
-        for (size_t position = 0; position < 3; ++position) {
-            const bool kept = g->id == symbols_.multiplexer && position == 0;
-            const expr* complement = kept ? g->args[0] : find_complement(g->args[position]);
-            if (complement == nullptr)
-                return nullptr;
-            complements.push_back(complement);
-        }
-        return make(g->id, complements);
-    }
-    if (f.id == symbols_.multiplexer && f.args.size() == 3) {
-        const expr* select = f.args[0];
-        const expr* then = f.args[1];
-        const expr* otherwise = f.args[2];
-        if (then == otherwise)
-            return then;
-        const expr* inner = find_negated(select);
-        if (inner != nullptr)
-            return make(symbols_.multiplexer, {inner, otherwise, then});
-        const std::optional<bool> then_truth = find_truth(then);
-        const std::optional<bool> otherwise_truth = find_truth(otherwise);
-        if (then_truth.has_value() && otherwise_truth.has_value())
-            return then_truth.value() ? select : negate(select);
-        if (then_truth.has_value() && then_truth.value())
-            return make(symbols_.disjunction, {select, otherwise});
-        if (otherwise_truth.has_value())
-            return otherwise_truth.value() ? make(symbols_.implication, {select, then})
-                                           : make(symbols_.conjunction, {select, then});
-        if (then == select)
-            return make(symbols_.disjunction, {select, otherwise});
-        if (otherwise == select)
-            return make(symbols_.conjunction, {select, then});
+    if (functor.id == symbols_.negation && functor.args.size() == 1)
+        return simplify_negation(functor);
+    if (functor.id == symbols_.multiplexer && functor.args.size() == 3)
+        return simplify_multiplexer(functor);
+    if (functor.id == symbols_.majority && functor.args.size() == 3)
+        return simplify_majority(functor);
+    if (functor.args.size() != 2)
         return nullptr;
-    }
-    if (f.id == symbols_.majority && f.args.size() == 3) {
-        for (size_t first = 0; first < 3; ++first)
-            for (size_t second = first + 1; second < 3; ++second) {
-                const expr* other = f.args[3 - first - second];
-                if (f.args[first] == f.args[second])
-                    return f.args[first];
-                const bool complementary = find_negated(f.args[first]) == f.args[second]
-                                           || find_negated(f.args[second]) == f.args[first];
-                if (complementary)
-                    return other;
-            }
-        return nullptr;
-    }
-    if (f.args.size() != 2)
-        return nullptr;
-    if (f.id == symbols_.exclusion) {
-        const expr* chain = simplify_chain(make(f.id, f.args));
+    if (functor.id == symbols_.exclusion) {
+        const expr* chain = simplify_chain(make_connective(functor.id, functor.args));
         if (chain != nullptr)
             return chain;
     }
-    const expr* simpler = simplify_binary(f.id, f.args[0], f.args[1]);
-    const bool symmetric = f.id != symbols_.implication;
+    const expr* simpler = simplify_binary(functor.id, functor.args[0], functor.args[1]);
+    const bool symmetric = functor.id != symbols_.implication;
     if (simpler == nullptr && symmetric)
-        simpler = simplify_binary(f.id, f.args[1], f.args[0]);
+        simpler = simplify_binary(functor.id, functor.args[1], functor.args[0]);
     return simpler;
 }
 
 // A connective with a constant operand, or every operand constant.
-LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_constant(const expr::functor& f) {
+LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_constant(const expr::functor& functor) {
     const expr* one = make_literal_.make_literal(integer(1));
     const expr* zero = make_literal_.make_literal(integer(0));
-    if (f.id == symbols_.negation && f.args.size() == 1) {
-        const std::optional<bool> truth = find_truth(f.args[0]);
+    if (functor.id == symbols_.negation && functor.args.size() == 1) {
+        const std::optional<bool> truth = find_truth(functor.args[0]);
         if (!truth.has_value())
             return nullptr;
         return truth.value() ? zero : one;
     }
-    if (f.id == symbols_.majority && f.args.size() == 3) {
-        for (size_t position = 0; position < 3; ++position) {
-            const std::optional<bool> truth = find_truth(f.args[position]);
-            if (!truth.has_value())
-                continue;
-            const expr* first = f.args[position == 0 ? 1 : 0];
-            const expr* second = f.args[position == 2 ? 1 : 2];
-            return make(truth.value() ? symbols_.disjunction : symbols_.conjunction, {first, second});
-        }
+    const bool majority = functor.id == symbols_.majority && functor.args.size() == 3;
+    if (!majority && functor.args.size() != 2)
         return nullptr;
-    }
-    if (f.args.size() != 2)
-        return nullptr;
-    for (size_t position = 0; position < 2; ++position) {
-        const std::optional<bool> truth = find_truth(f.args[position]);
+    for (size_t position = 0; position < functor.args.size(); ++position) {
+        const std::optional<bool> truth = find_truth(functor.args[position]);
         if (!truth.has_value())
             continue;
-        const expr* other = f.args[1 - position];
         const bool on = truth.value();
-        if (f.id == symbols_.conjunction)
+        if (majority) {
+            const expr* first = functor.args[position == 0 ? 1 : 0];
+            const expr* second = functor.args[position == 2 ? 1 : 2];
+            return make_connective(on ? symbols_.disjunction : symbols_.conjunction, {first, second});
+        }
+        const expr* other = functor.args[1 - position];
+        if (functor.id == symbols_.conjunction)
             return on ? other : zero;
-        if (f.id == symbols_.disjunction)
+        if (functor.id == symbols_.disjunction)
             return on ? one : other;
-        if (f.id == symbols_.exclusion)
+        if (functor.id == symbols_.exclusion)
             return on ? negate(other) : other;
-        if (f.id == symbols_.equivalence)
+        if (functor.id == symbols_.equivalence)
             return on ? other : negate(other);
-        if (f.id == symbols_.alternative_denial)
+        if (functor.id == symbols_.alternative_denial)
             return on ? negate(other) : one;
-        if (f.id == symbols_.joint_denial)
+        if (functor.id == symbols_.joint_denial)
             return on ? zero : negate(other);
-        if (f.id != symbols_.implication)
+        if (functor.id != symbols_.implication)
             return nullptr;
         // imp(premise, conclusion)
         if (position == 0)
             return on ? other : one;
         return on ? one : negate(other);
     }
+    return nullptr;
+}
+
+// not(not(a)), not of a binary connective, and not of a maj or a mux with every operand complemented.
+LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_negation(const expr::functor& functor) {
+    const expr* inner = functor.args[0];
+    const expr* twice = find_negated(inner);
+    if (twice != nullptr)
+        return twice;
+    const expr::functor* inner_functor = std::get_if<expr::functor>(&inner->content);
+    if (inner_functor == nullptr)
+        return nullptr;
+    if (inner_functor->args.size() == 2)
+        return find_complement(inner);
+    const bool self_dual = inner_functor->args.size() == 3
+                           && (inner_functor->id == symbols_.majority || inner_functor->id == symbols_.multiplexer);
+    if (!self_dual)
+        return nullptr;
+    // the selector of a mux keeps its polarity; every other operand is complemented
+    std::vector<const expr*> complements;
+    for (size_t position = 0; position < 3; ++position) {
+        const bool kept = inner_functor->id == symbols_.multiplexer && position == 0;
+        const expr* complement = kept ? inner_functor->args[0] : find_complement(inner_functor->args[position]);
+        if (complement == nullptr)
+            return nullptr;
+        complements.push_back(complement);
+    }
+    return make_connective(inner_functor->id, complements);
+}
+
+LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_multiplexer(const expr::functor& functor) {
+    const expr* select = functor.args[0];
+    const expr* then = functor.args[1];
+    const expr* otherwise = functor.args[2];
+    if (then == otherwise)
+        return then;
+    const expr* inner = find_negated(select);
+    if (inner != nullptr)
+        return make_connective(symbols_.multiplexer, {inner, otherwise, then});
+    const std::optional<bool> then_truth = find_truth(then);
+    const std::optional<bool> otherwise_truth = find_truth(otherwise);
+    if (then_truth.has_value() && otherwise_truth.has_value())
+        return then_truth.value() ? select : negate(select);
+    if (then_truth.has_value() && then_truth.value())
+        return make_connective(symbols_.disjunction, {select, otherwise});
+    if (otherwise_truth.has_value())
+        return otherwise_truth.value() ? make_connective(symbols_.implication, {select, then})
+                                       : make_connective(symbols_.conjunction, {select, then});
+    if (then == select)
+        return make_connective(symbols_.disjunction, {select, otherwise});
+    if (otherwise == select)
+        return make_connective(symbols_.conjunction, {select, then});
+    return nullptr;
+}
+
+// maj(a, a, b) = a and maj(a, not(a), b) = b, in any order.
+LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_majority(const expr::functor& functor) {
+    for (size_t first = 0; first < 3; ++first)
+        for (size_t second = first + 1; second < 3; ++second) {
+            const expr* other = functor.args[3 - first - second];
+            if (functor.args[first] == functor.args[second])
+                return functor.args[first];
+            const bool complementary = find_negated(functor.args[first]) == functor.args[second]
+                                       || find_negated(functor.args[second]) == functor.args[first];
+            if (complementary)
+                return other;
+        }
     return nullptr;
 }
 
@@ -227,7 +238,7 @@ LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_binary(uint32_t
         if (complementary)
             return zero;
         if (left_negated != nullptr && right_negated != nullptr)
-            return make(symbols_.joint_denial, {left_negated, right_negated});
+            return make_connective(symbols_.joint_denial, {left_negated, right_negated});
         const bool absorbs = is_functor(right, symbols_.disjunction, 2)
                              && (std::get<expr::functor>(right->content).args[0] == left
                                  || std::get<expr::functor>(right->content).args[1] == left);
@@ -241,47 +252,15 @@ LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_binary(uint32_t
         if (complementary)
             return one;
         if (left_negated != nullptr && right_negated != nullptr)
-            return make(symbols_.alternative_denial, {left_negated, right_negated});
+            return make_connective(symbols_.alternative_denial, {left_negated, right_negated});
         if (left_negated != nullptr)
-            return make(symbols_.implication, {left_negated, right});
+            return make_connective(symbols_.implication, {left_negated, right});
         const bool absorbs = is_functor(right, symbols_.conjunction, 2)
                              && (std::get<expr::functor>(right->content).args[0] == left
                                  || std::get<expr::functor>(right->content).args[1] == left);
         if (absorbs)
             return left;
-        // expansions of xor, xnor and maj
-        if (!is_functor(left, symbols_.conjunction, 2) || !is_functor(right, symbols_.conjunction, 2))
-            return nullptr;
-        const expr::functor& p = std::get<expr::functor>(left->content);
-        const expr::functor& q = std::get<expr::functor>(right->content);
-        for (size_t swap = 0; swap < 2; ++swap) {
-            const expr* a = p.args[swap];
-            const expr* not_b = p.args[1 - swap];
-            const expr* b = find_negated(not_b);
-            for (size_t order = 0; order < 2; ++order) {
-                const expr* first = q.args[order];
-                const expr* second = q.args[1 - order];
-                if (b != nullptr && find_negated(first) == a && second == b)
-                    return make(symbols_.exclusion, {a, b});
-                const expr* first_negated = find_negated(first);
-                const expr* second_negated = find_negated(second);
-                if (first_negated == a && second_negated == not_b)
-                    return make(symbols_.equivalence, {a, not_b});
-                // or(and(s, x), and(not(s), y))
-                if (first_negated == a)
-                    return make(symbols_.multiplexer, {a, not_b, second});
-                // or(and(a, or(b, c)), and(b, c))
-                const bool spans = is_functor(not_b, symbols_.disjunction, 2);
-                if (!spans)
-                    continue;
-                const expr::functor& r = std::get<expr::functor>(not_b->content);
-                const bool same = (r.args[0] == first && r.args[1] == second)
-                                  || (r.args[0] == second && r.args[1] == first);
-                if (same)
-                    return make(symbols_.majority, {a, first, second});
-            }
-        }
-        return nullptr;
+        return simplify_expansion(left, right);
     }
     if (id == symbols_.exclusion || id == symbols_.equivalence) {
         const bool exclusion = id == symbols_.exclusion;
@@ -290,9 +269,9 @@ LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_binary(uint32_t
         if (complementary)
             return exclusion ? one : zero;
         if (left_negated != nullptr && right_negated != nullptr)
-            return make(id, {left_negated, right_negated});
+            return make_connective(id, {left_negated, right_negated});
         if (left_negated != nullptr)
-            return make(exclusion ? symbols_.equivalence : symbols_.exclusion, {left_negated, right});
+            return make_connective(exclusion ? symbols_.equivalence : symbols_.exclusion, {left_negated, right});
         return nullptr;
     }
     if (id == symbols_.implication) {
@@ -312,6 +291,43 @@ LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_binary(uint32_t
     return nullptr;
 }
 
+// The expansions of xor, xnor, mux and maj, or(left, right) for two `and`s.
+LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_expansion(const expr* left, const expr* right) {
+    if (!is_functor(left, symbols_.conjunction, 2) || !is_functor(right, symbols_.conjunction, 2))
+        return nullptr;
+    const expr::functor& left_conjunction = std::get<expr::functor>(left->content);
+    const expr::functor& right_conjunction = std::get<expr::functor>(right->content);
+    for (size_t swap = 0; swap < 2; ++swap) {
+        // left is and(pivot, partner)
+        const expr* pivot = left_conjunction.args[swap];
+        const expr* partner = left_conjunction.args[1 - swap];
+        const expr* partner_negated = find_negated(partner);
+        for (size_t order = 0; order < 2; ++order) {
+            const expr* first = right_conjunction.args[order];
+            const expr* second = right_conjunction.args[1 - order];
+            if (partner_negated != nullptr && find_negated(first) == pivot && second == partner_negated)
+                return make_connective(symbols_.exclusion, {pivot, partner_negated});
+            const expr* first_negated = find_negated(first);
+            const expr* second_negated = find_negated(second);
+            if (first_negated == pivot && second_negated == partner)
+                return make_connective(symbols_.equivalence, {pivot, partner});
+            // or(and(s, x), and(not(s), y))
+            if (first_negated == pivot)
+                return make_connective(symbols_.multiplexer, {pivot, partner, second});
+            // or(and(a, or(b, c)), and(b, c))
+            const bool spans = is_functor(partner, symbols_.disjunction, 2);
+            if (!spans)
+                continue;
+            const expr::functor& span = std::get<expr::functor>(partner->content);
+            const bool same = (span.args[0] == first && span.args[1] == second)
+                              || (span.args[0] == second && span.args[1] == first);
+            if (same)
+                return make_connective(symbols_.majority, {pivot, first, second});
+        }
+    }
+    return nullptr;
+}
+
 // A nest of xors with two equal operands, those two cancelled; nothing when no two are equal.
 LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_chain(const expr* e) {
     std::vector<const expr*> operands;
@@ -327,10 +343,11 @@ LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::simplify_chain(const exp
     const expr* chain = nullptr;
     for (const expr* operand : operands) {
         const size_t count = counts[operand];
-        if (count % 2 == 0)
+        const bool cancelled = count % 2 == 0;
+        if (cancelled)
             continue;
         counts[operand] = 0;
-        chain = chain == nullptr ? operand : make(symbols_.exclusion, {chain, operand});
+        chain = chain == nullptr ? operand : make_connective(symbols_.exclusion, {chain, operand});
     }
     return chain == nullptr ? make_literal_.make_literal(integer(0)) : chain;
 }
@@ -341,14 +358,15 @@ LOGIC_SIMPLIFIER_TEMPLATE void LOGIC_SIMPLIFIER::collect_chain(const expr* e,
         operands.push_back(e);
         return;
     }
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    collect_chain(f.args[0], operands);
-    collect_chain(f.args[1], operands);
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    collect_chain(functor.args[0], operands);
+    collect_chain(functor.args[1], operands);
 }
 
 LOGIC_SIMPLIFIER_TEMPLATE std::optional<bool> LOGIC_SIMPLIFIER::find_truth(const expr* e) const {
     const std::optional<integer> value = find_literal_value_.find_value(e);
-    if (!value.has_value() || (value.value() != 0 && value.value() != 1))
+    const bool truth_value = value.has_value() && (value.value() == 0 || value.value() == 1);
+    if (!truth_value)
         return std::nullopt;
     return value.value() == 1;
 }
@@ -369,8 +387,8 @@ LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::find_complement(const ex
     const std::optional<bool> truth = find_truth(e);
     if (truth.has_value())
         return make_literal_.make_literal(integer(truth.value() ? 0 : 1));
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.size() != 2)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.size() != 2)
         return nullptr;
     const std::map<uint32_t, uint32_t> opposite{{symbols_.conjunction, symbols_.alternative_denial},
                                                 {symbols_.alternative_denial, symbols_.conjunction},
@@ -378,25 +396,25 @@ LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::find_complement(const ex
                                                 {symbols_.joint_denial, symbols_.disjunction},
                                                 {symbols_.exclusion, symbols_.equivalence},
                                                 {symbols_.equivalence, symbols_.exclusion}};
-    const auto flipped = opposite.find(f->id);
+    const auto flipped = opposite.find(functor->id);
     if (flipped == opposite.end())
         return nullptr;
-    return make(flipped->second, f->args);
+    return make_connective(flipped->second, functor->args);
 }
 
 LOGIC_SIMPLIFIER_TEMPLATE bool LOGIC_SIMPLIFIER::is_functor(const expr* e, uint32_t id, size_t arity) const {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    return f != nullptr && f->id == id && f->args.size() == arity;
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    return functor != nullptr && functor->id == id && functor->args.size() == arity;
 }
 
-LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::make(uint32_t id, std::vector<const expr*> args) {
+LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::make_connective(uint32_t id, std::vector<const expr*> args) {
     return make_functor_.make_functor(id, args);
 }
 
 // not(e), or a for e = not(a).
 LOGIC_SIMPLIFIER_TEMPLATE const expr* LOGIC_SIMPLIFIER::negate(const expr* e) {
     const expr* inner = find_negated(e);
-    return inner != nullptr ? inner : make(symbols_.negation, {e});
+    return inner != nullptr ? inner : make_connective(symbols_.negation, {e});
 }
 
 #undef LOGIC_SIMPLIFIER

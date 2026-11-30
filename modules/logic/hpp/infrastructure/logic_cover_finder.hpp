@@ -14,14 +14,14 @@ constexpr size_t k_logic_default_max_cover_width = 8;
 // the table are free to be either value (don't cares), so a cover may generalize over them. The prime implicants come
 // from merging implicants that differ in one variable; the cover takes every essential prime, then the prime covering
 // the most rows still uncovered (fewest literals on a tie) until every row is covered. Empty when no row has that
-// output or the table is wider than `max_width`.
+// output or the table is wider than `max_cover_width`.
 struct logic_cover_finder {
-    logic_cover_finder(size_t max_width);
+    logic_cover_finder(size_t max_cover_width = k_logic_default_max_cover_width);
     std::vector<logic_implicant> find_cover(const logic_truth_table& table, bool output) const;
 private:
     std::set<logic_implicant> find_primes(const logic_truth_table& table, bool output) const;
 
-    size_t max_width_;
+    size_t max_cover_width_;
 };
 
 #endif

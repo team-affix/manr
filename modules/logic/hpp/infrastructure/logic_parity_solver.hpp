@@ -1,6 +1,7 @@
 #ifndef LOGIC_PARITY_SOLVER_HPP
 #define LOGIC_PARITY_SOLVER_HPP
 
+#include <cstddef>
 #include <optional>
 #include "value_objects/logic_parity.hpp"
 #include "value_objects/logic_truth_table.hpp"
@@ -10,6 +11,9 @@
 // a parity) or the table is wider than 63 variables. Variables the rows leave undetermined are left out.
 struct logic_parity_solver {
     std::optional<logic_parity> solve(const logic_truth_table& table) const;
+private:
+    // the widest table: one bit of a 64-bit equation holds its constant term
+    static constexpr size_t k_max_width = 63;
 };
 
 #endif

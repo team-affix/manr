@@ -27,6 +27,7 @@ struct logic_cover_hypotheses {
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     const expr* render(const std::vector<logic_implicant>& products);
+    const expr* render_sum(const std::vector<logic_implicant>& products);
     const expr* render_literal(size_t position, bool plain);
 
     IFindTable& find_table_;
@@ -73,34 +74,24 @@ LOGIC_COVER_HYPOTHESES_TEMPLATE const expr* LOGIC_COVER_HYPOTHESES::render(
     const std::vector<logic_implicant>& products) {
     size_t best_position = 0;
     bool best_plain = true;
-    size_t best_count = 0;
+    size_t best_sharing_count = 0;
     for (size_t position = 0; position < variables_.size(); ++position)
         for (const bool plain : {true, false}) {
             const uint64_t bit = uint64_t(1) << position;
-            size_t count = 0;
-            for (const logic_implicant& product : products)
-                count += (product.mask & bit) != 0 && ((product.bits & bit) != 0) == plain ? 1 : 0;
-            if (count <= best_count)
+            size_t sharing_count = 0;
+            for (const logic_implicant& product : products) {
+                const bool shares = (product.mask & bit) != 0 && ((product.bits & bit) != 0) == plain;
+                sharing_count += shares ? 1 : 0;
+            }
+            if (sharing_count <= best_sharing_count)
                 continue;
             best_position = position;
             best_plain = plain;
-            best_count = count;
+            best_sharing_count = sharing_count;
         }
-    if (best_count < 2) {
-        const expr* sum = nullptr;
-        for (const logic_implicant& product : products) {
-            const expr* term = nullptr;
-            for (size_t position = 0; position < variables_.size(); ++position) {
-                const uint64_t bit = uint64_t(1) << position;
-                if ((product.mask & bit) == 0)
-                    continue;
-                const expr* literal = render_literal(position, (product.bits & bit) != 0);
-                term = term == nullptr ? literal : make_functor_.make_functor(symbols_.conjunction, {term, literal});
-            }
-            sum = sum == nullptr ? term : make_functor_.make_functor(symbols_.disjunction, {sum, term});
-        }
-        return sum;
-    }
+    const bool factorable = best_sharing_count >= 2;
+    if (!factorable)
+        return render_sum(products);
     const uint64_t bit = uint64_t(1) << best_position;
     std::vector<logic_implicant> sharing;
     std::vector<logic_implicant> others;
@@ -121,6 +112,25 @@ LOGIC_COVER_HYPOTHESES_TEMPLATE const expr* LOGIC_COVER_HYPOTHESES::render(
     if (others.empty())
         return factored;
     return make_functor_.make_functor(symbols_.disjunction, {factored, render(others)});
+}
+
+// The products as they are, an `or` of `and`s of literals.
+LOGIC_COVER_HYPOTHESES_TEMPLATE const expr* LOGIC_COVER_HYPOTHESES::render_sum(
+    const std::vector<logic_implicant>& products) {
+    const expr* sum = nullptr;
+    for (const logic_implicant& product : products) {
+        const expr* term = nullptr;
+        for (size_t position = 0; position < variables_.size(); ++position) {
+            const uint64_t bit = uint64_t(1) << position;
+            const bool cared = (product.mask & bit) != 0;
+            if (!cared)
+                continue;
+            const expr* literal = render_literal(position, (product.bits & bit) != 0);
+            term = term == nullptr ? literal : make_functor_.make_functor(symbols_.conjunction, {term, literal});
+        }
+        sum = sum == nullptr ? term : make_functor_.make_functor(symbols_.disjunction, {sum, term});
+    }
+    return sum;
 }
 
 LOGIC_COVER_HYPOTHESES_TEMPLATE const expr* LOGIC_COVER_HYPOTHESES::render_literal(size_t position, bool plain) {

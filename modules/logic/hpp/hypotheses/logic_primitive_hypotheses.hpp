@@ -1,6 +1,8 @@
 #ifndef LOGIC_PRIMITIVE_HYPOTHESES_HPP
 #define LOGIC_PRIMITIVE_HYPOTHESES_HPP
 
+#include <bit>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -17,7 +19,7 @@ constexpr size_t k_logic_default_max_primitive_proposals = 8;
 // `nand`, `nor`, `imp` of two and `maj`, `mux` of three, each argument a variable or its negation. Every choice of
 // variables and negations is checked against the rows the data gives, so unseen rows are don't cares and a
 // primitive is found from part of its table. It proposes the readings with the fewest negations that agree with every
-// given row, at most `max_proposals` (a table of few rows agrees with many).
+// given row, at most `max_primitive_proposals` (a table of few rows agrees with many).
 // Nothing for a table the table finder refutes, or one no primitive reproduces.
 template<typename IFindTable, typename IEvaluateConnective, typename IMakeFunctor>
 struct logic_primitive_hypotheses {
@@ -26,14 +28,16 @@ struct logic_primitive_hypotheses {
                                IMakeFunctor& make_functor,
                                logic_symbols symbols,
                                std::vector<uint32_t> variables,
-                               size_t max_proposals = k_logic_default_max_primitive_proposals);
+                               size_t max_primitive_proposals = k_logic_default_max_primitive_proposals);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     struct primitive {
         uint32_t id;
         size_t arity;
         bool symmetric;
+        auto operator<=>(const primitive&) const = default;
     };
+    bool try_advance(std::vector<size_t>& positions, size_t width) const;
     bool reproduces(const logic_truth_table& table, const primitive& kind, const std::vector<size_t>& positions,
                     uint64_t negated) const;
     const expr* render(const primitive& kind, const std::vector<size_t>& positions, uint64_t negated);
@@ -44,7 +48,7 @@ private:
     logic_symbols symbols_;
     std::vector<uint32_t> variables_;
     std::vector<primitive> primitives_;
-    size_t max_proposals_;
+    size_t max_primitive_proposals_;
 };
 
 #define LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE template<typename IFindTable, typename IEvaluateConnective, typename IMakeFunctor>
@@ -56,7 +60,7 @@ LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE LOGIC_PRIMITIVE_HYPOTHESES::logic_primitive_
     IMakeFunctor& make_functor,
     logic_symbols symbols,
     std::vector<uint32_t> variables,
-    size_t max_proposals)
+    size_t max_primitive_proposals)
     : find_table_(find_table)
     , evaluate_connective_(evaluate_connective)
     , make_functor_(make_functor)
@@ -71,7 +75,7 @@ LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE LOGIC_PRIMITIVE_HYPOTHESES::logic_primitive_
                   {.id = symbols.implication, .arity = 2, .symmetric = false},
                   {.id = symbols.majority, .arity = 3, .symmetric = true},
                   {.id = symbols.multiplexer, .arity = 3, .symmetric = false}}
-    , max_proposals_(max_proposals) {}
+    , max_primitive_proposals_(max_primitive_proposals) {}
 
 LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE void LOGIC_PRIMITIVE_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -85,25 +89,20 @@ LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE void LOGIC_PRIMITIVE_HYPOTHESES::propose_hyp
         if (kind.arity > width)
             continue;
         std::vector<size_t> positions(kind.arity, 0);
-        while (true) {
+        for (bool more = true; more; more = try_advance(positions, width)) {
             bool distinct = true;
             for (size_t first = 0; first < kind.arity; ++first)
                 for (size_t second = first + 1; second < kind.arity; ++second)
                     distinct = distinct && (kind.symmetric ? positions[first] < positions[second]
                                                            : positions[first] != positions[second]);
-            for (uint64_t negated = 0; distinct && negated < (uint64_t(1) << kind.arity); ++negated) {
+            if (!distinct)
+                continue;
+            for (uint64_t negated = 0; negated < (uint64_t(1) << kind.arity); ++negated) {
                 if (!reproduces(table.value(), kind, positions, negated))
                     continue;
-                const size_t negations = static_cast<size_t>(__builtin_popcountll(negated));
+                const size_t negations = static_cast<size_t>(std::popcount(negated));
                 found.emplace_back(negations, render(kind, positions, negated));
             }
-            size_t digit = 0;
-            while (digit < kind.arity && ++positions[digit] == width) {
-                positions[digit] = 0;
-                ++digit;
-            }
-            if (digit == kind.arity)
-                break;
         }
     }
     if (found.empty())
@@ -113,7 +112,8 @@ LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE void LOGIC_PRIMITIVE_HYPOTHESES::propose_hyp
         fewest = negations < fewest ? negations : fewest;
     size_t proposed = 0;
     for (const auto& [negations, formula] : found) {
-        if (negations != fewest || proposed == max_proposals_)
+        const bool fewest_negations = negations == fewest;
+        if (!fewest_negations || proposed == max_primitive_proposals_)
             continue;
         out.push_back(formula);
         ++proposed;
@@ -127,12 +127,25 @@ LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE bool LOGIC_PRIMITIVE_HYPOTHESES::reproduces(
     for (const auto& [row, output] : table.rows) {
         for (size_t index = 0; index < kind.arity; ++index) {
             const bool bit = (row >> positions[index]) & 1;
-            arguments[index] = ((negated >> index) & 1) ? !bit : bit;
+            const bool negated_argument = ((negated >> index) & 1) != 0;
+            arguments[index] = negated_argument ? !bit : bit;
         }
         if (evaluate_connective_.evaluate_connective(kind.id, arguments) != output)
             return false;
     }
     return true;
+}
+
+// The next choice of positions, counting in base `width` with the first position the lowest digit; false once every
+// choice is taken (the positions wrap back to all zeros).
+LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE bool LOGIC_PRIMITIVE_HYPOTHESES::try_advance(std::vector<size_t>& positions,
+                                                                                size_t width) const {
+    size_t digit = 0;
+    while (digit < positions.size() && ++positions[digit] == width) {
+        positions[digit] = 0;
+        ++digit;
+    }
+    return digit != positions.size();
 }
 
 LOGIC_PRIMITIVE_HYPOTHESES_TEMPLATE const expr* LOGIC_PRIMITIVE_HYPOTHESES::render(

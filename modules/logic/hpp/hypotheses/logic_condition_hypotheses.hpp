@@ -2,6 +2,7 @@
 #define LOGIC_CONDITION_HYPOTHESES_HPP
 
 #include <algorithm>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -28,13 +29,13 @@ constexpr size_t k_logic_default_max_condition_triples = 200000;
 //
 // Beyond pairs, any Boolean function of several atoms: atoms are chosen greedily until every kept value is told apart
 // from every removed one (each time the atom that separates the most pairs still joined), at most one per placeholder
-// input, starting once from each of the `max_starts` atoms that separate the most pairs. A greedy choice misses the
-// atoms of an xor (each alone separates only half the pairs), so when it needs more than three atoms, every triple of
-// atoms is also checked (one pass each, at most `max_triples`), and the cheapest separating triples are kept. The
-// chosen atoms' truth values make a truth table with unseen combinations as don't cares, fitted by the logic domain
-// (`IProposeFormulas`: primitives, parities, covers, compositions of any depth) over placeholder inputs, which are
-// then replaced by the atoms. The smallest readings that reproduce every label are proposed, at most
-// `max_proposals`.
+// input, starting once from each of the `max_condition_starts` atoms that separate the most pairs. A greedy choice
+// misses the atoms of an xor (each alone separates only half the pairs), so when it needs more than three atoms, every
+// triple of atoms is also checked (one pass each, at most `max_condition_triples`), and the cheapest separating
+// triples are kept. The chosen atoms' truth values make a truth table with unseen combinations as don't cares, fitted
+// by the logic domain (`IProposeFormulas`: primitives, parities, covers, compositions of any depth) over placeholder
+// inputs, which are then replaced by the atoms. The smallest readings that reproduce every label are proposed, at most
+// `max_condition_proposals`.
 template<typename IProposeAtoms, typename IEvaluateConditionAt, typename IEvaluateConnective, typename IProposeFormulas,
          typename IMeasureCost, typename IFindLiteralValue, typename IMakeLiteral, typename IMakePoint,
          typename IMakeFunctor>
@@ -50,9 +51,9 @@ struct logic_condition_hypotheses {
                                IMakeFunctor& make_functor,
                                logic_symbols symbols,
                                std::vector<uint32_t> placeholders,
-                               size_t max_proposals = k_logic_default_max_condition_proposals,
-                               size_t max_starts = k_logic_default_max_condition_starts,
-                               size_t max_triples = k_logic_default_max_condition_triples);
+                               size_t max_condition_proposals = k_logic_default_max_condition_proposals,
+                               size_t max_condition_starts = k_logic_default_max_condition_starts,
+                               size_t max_condition_triples = k_logic_default_max_condition_triples);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     struct connective {
@@ -60,8 +61,13 @@ private:
         bool swap;
         bool negate_left;
         bool negate_right;
+        auto operator<=>(const connective&) const = default;
     };
-    bool compute(const connective& kind, bool left, bool right) const;
+    // the atoms a triple holds: a greedy choice of more also tries every triple
+    static constexpr size_t k_triple_size = 3;
+
+    void propose_cheapest(std::vector<std::pair<size_t, const expr*>>& found, std::vector<const expr*>& out) const;
+    bool evaluate_connective(const connective& kind, bool left, bool right) const;
     const expr* render(const connective& kind, const expr* left, const expr* right);
     void propose_separated(const std::vector<pw_data_point>& points, const std::vector<const expr*>& atoms,
                            const std::vector<std::vector<bool>>& truths, const std::vector<bool>& labels,
@@ -88,11 +94,10 @@ private:
     IMakeFunctor& make_functor_;
     logic_symbols symbols_;
     std::vector<uint32_t> placeholders_;
-    size_t max_proposals_;
-    size_t max_starts_;
-    size_t max_triples_;
+    size_t max_condition_proposals_;
+    size_t max_condition_starts_;
+    size_t max_condition_triples_;
     std::vector<connective> connectives_;
-    std::vector<const expr*> atoms_;
 };
 
 #define LOGIC_CONDITION_HYPOTHESES_TEMPLATE                                                                   \
@@ -115,9 +120,9 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE LOGIC_CONDITION_HYPOTHESES::logic_condition_
     IMakeFunctor& make_functor,
     logic_symbols symbols,
     std::vector<uint32_t> placeholders,
-    size_t max_proposals,
-    size_t max_starts,
-    size_t max_triples)
+    size_t max_condition_proposals,
+    size_t max_condition_starts,
+    size_t max_condition_triples)
     : propose_atoms_(propose_atoms)
     , evaluate_condition_at_(evaluate_condition_at)
     , evaluate_connective_(evaluate_connective)
@@ -129,9 +134,9 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE LOGIC_CONDITION_HYPOTHESES::logic_condition_
     , make_functor_(make_functor)
     , symbols_(symbols)
     , placeholders_(std::move(placeholders))
-    , max_proposals_(max_proposals)
-    , max_starts_(max_starts)
-    , max_triples_(max_triples)
+    , max_condition_proposals_(max_condition_proposals)
+    , max_condition_starts_(max_condition_starts)
+    , max_condition_triples_(max_condition_triples)
     , connectives_{{.id = symbols.conjunction, .swap = false, .negate_left = false, .negate_right = false},
                    {.id = symbols.disjunction, .swap = false, .negate_left = false, .negate_right = false},
                    {.id = symbols.exclusion, .swap = false, .negate_left = false, .negate_right = false},
@@ -141,8 +146,7 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE LOGIC_CONDITION_HYPOTHESES::logic_condition_
                    {.id = symbols.implication, .swap = false, .negate_left = false, .negate_right = false},
                    {.id = symbols.implication, .swap = true, .negate_left = false, .negate_right = false},
                    {.id = symbols.conjunction, .swap = false, .negate_left = false, .negate_right = true},
-                   {.id = symbols.conjunction, .swap = false, .negate_left = true, .negate_right = false}}
-    , atoms_() {}
+                   {.id = symbols.conjunction, .swap = false, .negate_left = true, .negate_right = false}} {}
 
 LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -150,18 +154,19 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_hyp
     labels.reserve(points.size());
     for (const pw_data_point& point : points) {
         const std::optional<integer> label = find_literal_value_.find_value(point.output);
-        if (!label.has_value() || (label.value() != 0 && label.value() != 1))
+        const bool truth_value = label.has_value() && (label.value() == 0 || label.value() == 1);
+        if (!truth_value)
             return;
         labels.push_back(label.value() == 1);
     }
     if (labels.empty())
         return;
-    atoms_.clear();
-    propose_atoms_.propose_atoms(points, atoms_);
+    std::vector<const expr*> proposed_atoms;
+    propose_atoms_.propose_atoms(points, proposed_atoms);
     // each atom's truth at every point; an atom undecided somewhere is dropped
     std::vector<const expr*> atoms;
     std::vector<std::vector<bool>> truths;
-    for (const expr* atom : atoms_) {
+    for (const expr* atom : proposed_atoms) {
         std::vector<bool> truth;
         truth.reserve(points.size());
         for (const pw_data_point& point : points) {
@@ -188,7 +193,11 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_hyp
         }
     }
     const bool single = !found.empty();
-    for (size_t first = 0; !single && first < atoms.size(); ++first)
+    if (single) {
+        propose_cheapest(found, out);
+        return;
+    }
+    for (size_t first = 0; first < atoms.size(); ++first)
         for (size_t second = first + 1; second < atoms.size(); ++second) {
             // the label each pair of truth values gives, or a conflict
             std::optional<bool> given[2][2];
@@ -205,23 +214,30 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_hyp
                 for (const bool left : {false, true})
                     for (const bool right : {false, true})
                         reproduces = reproduces && (!given[left][right].has_value()
-                                                    || compute(kind, left, right) == given[left][right].value());
+                                                    || evaluate_connective(kind, left, right)
+                                                           == given[left][right].value());
                 if (!reproduces)
                     continue;
                 const expr* condition = render(kind, atoms[first], atoms[second]);
                 found.emplace_back(measure_cost_.measure_cost(condition), condition);
             }
         }
-    if (!single)
-        propose_separated(points, atoms, truths, labels, found);
+    propose_separated(points, atoms, truths, labels, found);
+    propose_cheapest(found, out);
+}
+
+// The cheapest readings found, at most `max_condition_proposals`.
+LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_cheapest(
+    std::vector<std::pair<size_t, const expr*>>& found, std::vector<const expr*>& out) const {
     std::sort(found.begin(), found.end());
-    for (size_t index = 0; index < found.size() && index < max_proposals_; ++index)
+    for (size_t index = 0; index < found.size() && index < max_condition_proposals_; ++index)
         out.push_back(found[index].second);
 }
 
 // The connective's value for its two atoms' truth values, in the order the atoms were paired.
-LOGIC_CONDITION_HYPOTHESES_TEMPLATE bool LOGIC_CONDITION_HYPOTHESES::compute(const connective& kind, bool left,
-                                                                             bool right) const {
+LOGIC_CONDITION_HYPOTHESES_TEMPLATE bool LOGIC_CONDITION_HYPOTHESES::evaluate_connective(const connective& kind,
+                                                                                         bool left,
+                                                                                         bool right) const {
     const bool first = (kind.swap ? right : left) != kind.negate_left;
     const bool second = (kind.swap ? left : right) != kind.negate_right;
     return evaluate_connective_.evaluate_connective(kind.id, {first, second});
@@ -247,38 +263,48 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::propose_sep
     std::vector<std::pair<size_t, const expr*>>& found) {
     std::vector<std::pair<size_t, size_t>> joined;
     for (size_t kept = 0; kept < labels.size(); ++kept)
-        for (size_t removed = 0; removed < labels.size(); ++removed)
-            if (labels[kept] && !labels[removed])
-                joined.emplace_back(kept, removed);
+        for (size_t removed = 0; removed < labels.size(); ++removed) {
+            const bool told_apart = labels[kept] && !labels[removed];
+            if (!told_apart)
+                continue;
+            joined.emplace_back(kept, removed);
+        }
     // the atoms by how many pairs they separate, most first
     std::vector<std::pair<size_t, size_t>> ranked;
     for (size_t atom = 0; atom < atoms.size(); ++atom) {
         size_t separated = 0;
-        for (const auto& [kept, removed] : joined)
-            separated += truths[atom][kept] != truths[atom][removed] ? 1 : 0;
-        if (separated > 0)
-            ranked.emplace_back(separated, atom);
+        for (const auto& [kept, removed] : joined) {
+            const bool separates = truths[atom][kept] != truths[atom][removed];
+            separated += separates ? 1 : 0;
+        }
+        if (separated == 0)
+            continue;
+        ranked.emplace_back(separated, atom);
     }
     std::sort(ranked.rbegin(), ranked.rend());
     // each set of atoms is fitted once, however many starts choose it
     std::set<std::vector<size_t>> fitted;
     bool wide = true;
-    for (size_t start = 0; start < ranked.size() && start < max_starts_; ++start) {
-        std::optional<std::vector<size_t>> chosen = find_greedy(ranked[start].second, atoms, truths, joined);
+    for (size_t start = 0; start < ranked.size() && start < max_condition_starts_; ++start) {
+        const std::optional<std::vector<size_t>> chosen = find_greedy(ranked[start].second, atoms, truths, joined);
         if (!chosen.has_value())
             continue;
-        wide = wide && chosen.value().size() > 3;
+        wide = wide && chosen.value().size() > k_triple_size;
         std::vector<size_t> key = chosen.value();
         std::sort(key.begin(), key.end());
-        if (!fitted.insert(key).second)
+        const bool unfitted = fitted.insert(key).second;
+        if (!unfitted)
             continue;
         fit_chosen(chosen.value(), points, atoms, truths, labels, found);
     }
     if (!wide)
         return;
-    for (const std::vector<size_t>& chosen : find_triples(atoms, truths, labels))
-        if (fitted.insert(chosen).second)
-            fit_chosen(chosen, points, atoms, truths, labels, found);
+    for (const std::vector<size_t>& chosen : find_triples(atoms, truths, labels)) {
+        const bool unfitted = fitted.insert(chosen).second;
+        if (!unfitted)
+            continue;
+        fit_chosen(chosen, points, atoms, truths, labels, found);
+    }
 }
 
 // The atoms a greedy choice takes from `start` on until every joined pair is told apart; nothing when it runs out of
@@ -287,17 +313,22 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE std::optional<std::vector<size_t>> LOGIC_CON
     size_t start, const std::vector<const expr*>& atoms, const std::vector<std::vector<bool>>& truths,
     const std::vector<std::pair<size_t, size_t>>& joined) const {
     std::vector<size_t> chosen{start};
-    std::vector<std::pair<size_t, size_t>> still;
-    for (const auto& [kept, removed] : joined)
-        if (truths[start][kept] == truths[start][removed])
-            still.emplace_back(kept, removed);
-    while (!still.empty() && chosen.size() < placeholders_.size()) {
+    std::vector<std::pair<size_t, size_t>> unseparated;
+    for (const auto& [kept, removed] : joined) {
+        const bool separates = truths[start][kept] != truths[start][removed];
+        if (separates)
+            continue;
+        unseparated.emplace_back(kept, removed);
+    }
+    while (!unseparated.empty() && chosen.size() < placeholders_.size()) {
         size_t best = atoms.size();
         size_t best_separated = 0;
         for (size_t atom = 0; atom < atoms.size(); ++atom) {
             size_t separated = 0;
-            for (const auto& [kept, removed] : still)
-                separated += truths[atom][kept] != truths[atom][removed] ? 1 : 0;
+            for (const auto& [kept, removed] : unseparated) {
+                const bool separates = truths[atom][kept] != truths[atom][removed];
+                separated += separates ? 1 : 0;
+            }
             if (separated <= best_separated)
                 continue;
             best = atom;
@@ -306,19 +337,22 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE std::optional<std::vector<size_t>> LOGIC_CON
         if (best == atoms.size())
             return std::nullopt;
         chosen.push_back(best);
-        std::vector<std::pair<size_t, size_t>> next;
-        for (const auto& [kept, removed] : still)
-            if (truths[best][kept] == truths[best][removed])
-                next.emplace_back(kept, removed);
-        still = next;
+        std::vector<std::pair<size_t, size_t>> still_unseparated;
+        for (const auto& [kept, removed] : unseparated) {
+            const bool separates = truths[best][kept] != truths[best][removed];
+            if (separates)
+                continue;
+            still_unseparated.emplace_back(kept, removed);
+        }
+        unseparated = still_unseparated;
     }
-    if (!still.empty())
+    if (!unseparated.empty())
         return std::nullopt;
     return chosen;
 }
 
 // The triples of atoms that separate every kept value from every removed one (no two points of different labels
-// share their three truth values), the cheapest `max_starts` of them.
+// share their three truth values), the cheapest `max_condition_starts` of them.
 LOGIC_CONDITION_HYPOTHESES_TEMPLATE std::vector<std::vector<size_t>> LOGIC_CONDITION_HYPOTHESES::find_triples(
     const std::vector<const expr*>& atoms, const std::vector<std::vector<bool>>& truths,
     const std::vector<bool>& labels) {
@@ -326,9 +360,9 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE std::vector<std::vector<size_t>> LOGIC_CONDI
     size_t checked = 0;
     for (size_t first = 0; first < atoms.size(); ++first)
         for (size_t second = first + 1; second < atoms.size(); ++second)
-            for (size_t third = second + 1; third < atoms.size() && checked < max_triples_; ++third) {
+            for (size_t third = second + 1; third < atoms.size() && checked < max_condition_triples_; ++third) {
                 ++checked;
-                bool seen[2][8] = {};
+                bool seen[2][uint64_t(1) << k_triple_size] = {};
                 bool separates = true;
                 for (size_t point = 0; point < labels.size() && separates; ++point) {
                     const size_t code = (truths[first][point] ? 1 : 0) | (truths[second][point] ? 2 : 0)
@@ -338,13 +372,13 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE std::vector<std::vector<size_t>> LOGIC_CONDI
                 }
                 if (!separates)
                     continue;
-                const size_t cost =
-                    measure_cost_.measure_cost(atoms[first]) + measure_cost_.measure_cost(atoms[second]) + measure_cost_.measure_cost(atoms[third]);
+                const size_t cost = measure_cost_.measure_cost(atoms[first]) + measure_cost_.measure_cost(atoms[second])
+                                    + measure_cost_.measure_cost(atoms[third]);
                 triples.emplace_back(cost, std::vector<size_t>{first, second, third});
             }
     std::sort(triples.begin(), triples.end());
     std::vector<std::vector<size_t>> cheapest;
-    for (size_t index = 0; index < triples.size() && index < max_starts_; ++index)
+    for (size_t index = 0; index < triples.size() && index < max_condition_starts_; ++index)
         cheapest.push_back(triples[index].second);
     return cheapest;
 }
@@ -376,14 +410,14 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::fit_chosen(
             table.push_back(pw_data_point{.input = input, .output = label});
         }
     }
-    std::vector<const expr*> atoms_chosen;
+    std::vector<const expr*> chosen_atoms;
     for (const size_t index : chosen)
-        atoms_chosen.push_back(atoms[index]);
+        chosen_atoms.push_back(atoms[index]);
     std::vector<const expr*> formulas;
     propose_formulas_.propose_hypotheses(table, formulas);
     // only a condition that reproduces every label: the logic domain may also propose near fits
     for (const expr* formula : formulas) {
-        const expr* condition = substitute(formula, atoms_chosen);
+        const expr* condition = substitute(formula, chosen_atoms);
         bool exact = true;
         for (size_t point = 0; point < points.size() && exact; ++point) {
             const std::optional<bool> holds = evaluate_condition_at_.evaluate_condition_at(condition, points[point].input);
@@ -399,22 +433,21 @@ LOGIC_CONDITION_HYPOTHESES_TEMPLATE void LOGIC_CONDITION_HYPOTHESES::fit_chosen(
 // does not depend on it).
 LOGIC_CONDITION_HYPOTHESES_TEMPLATE const expr* LOGIC_CONDITION_HYPOTHESES::substitute(
     const expr* formula, const std::vector<const expr*>& chosen) {
-    const expr::functor* f = std::get_if<expr::functor>(&formula->content);
-    if (f == nullptr)
+    const expr::functor* functor = std::get_if<expr::functor>(&formula->content);
+    if (functor == nullptr)
         return formula;
-    if (f->args.empty()) {
-        for (size_t index = 0; index < placeholders_.size(); ++index) {
-            if (placeholders_[index] != f->id)
-                continue;
-            return index < chosen.size() ? chosen[index] : make_literal_.make_literal(integer(0));
-        }
-        return formula;
+    if (functor->args.empty()) {
+        const auto placeholder = std::find(placeholders_.begin(), placeholders_.end(), functor->id);
+        if (placeholder == placeholders_.end())
+            return formula;
+        const size_t index = placeholder - placeholders_.begin();
+        return index < chosen.size() ? chosen[index] : make_literal_.make_literal(integer(0));
     }
     std::vector<const expr*> args;
-    args.reserve(f->args.size());
-    for (const expr* arg : f->args)
+    args.reserve(functor->args.size());
+    for (const expr* arg : functor->args)
         args.push_back(substitute(arg, chosen));
-    return make_functor_.make_functor(f->id, args);
+    return make_functor_.make_functor(functor->id, args);
 }
 
 #undef LOGIC_CONDITION_HYPOTHESES

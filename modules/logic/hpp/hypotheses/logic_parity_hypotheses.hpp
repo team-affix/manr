@@ -64,10 +64,13 @@ LOGIC_PARITY_HYPOTHESES_TEMPLATE void LOGIC_PARITY_HYPOTHESES::propose_hypothese
     for (const auto& [input, output] : table.value().rows) {
         logic_truth_table rest = table.value();
         rest.rows.erase(input);
-        const std::optional<logic_parity> nearly = solve_parity_.solve(rest);
-        if (!nearly.has_value() || !found.insert(nearly.value()).second)
+        const std::optional<logic_parity> near_parity = solve_parity_.solve(rest);
+        if (!near_parity.has_value())
             continue;
-        propose_parity(nearly.value(), out);
+        const bool unseen = found.insert(near_parity.value()).second;
+        if (!unseen)
+            continue;
+        propose_parity(near_parity.value(), out);
     }
 }
 
@@ -77,7 +80,8 @@ LOGIC_PARITY_HYPOTHESES_TEMPLATE void LOGIC_PARITY_HYPOTHESES::propose_parity(
         return;
     const expr* formula = nullptr;
     for (size_t position = 0; position < variables_.size(); ++position) {
-        if ((parity.variables & (uint64_t(1) << position)) == 0)
+        const bool read = (parity.variables & (uint64_t(1) << position)) != 0;
+        if (!read)
             continue;
         const expr* variable = make_functor_.make_functor(variables_[position], {});
         formula = formula == nullptr ? variable : make_functor_.make_functor(symbols_.exclusion, {formula, variable});
