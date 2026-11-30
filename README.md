@@ -5,8 +5,8 @@ symbolic expression that reproduces it.
 
 MANR reduces by **semantics-based reduction**: a fragment of the expression (a cut) may be replaced by any other that
 computes the same outputs on the inputs that fragment actually sees while the expression is evaluated on the data.
-Every state is a closed expression that fits the data; there are no free variables and no residual goals. See
-`docs/semantics-based-reduction.md`.
+Every state is a closed expression that fits the data; there are no free variables and no residual goals. A solver
+built this way is a **Richter solver**. See `docs/semantics-based-reduction.md`.
 
 The repository is being rebuilt around this design. Today it holds only the domain-free foundation: hash-consed
 expressions, symbols, a printer and the cost measure.

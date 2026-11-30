@@ -5,7 +5,7 @@
 MANR is a symbolic expression reduction engine in C++20 for AML (abstractive machine learning): find the smallest
 symbolic expression that reproduces a data set.
 
-It is being rebuilt around **semantics-based reduction**. Read `docs/semantics-based-reduction.md` before any design
+It is being rebuilt around **semantics-based reduction**; a solver of this class is a **Richter solver**. Read `docs/semantics-based-reduction.md` before any design
 work, and `docs/open-questions.md` for what is not decided. In short:
 
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no

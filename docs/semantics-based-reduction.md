@@ -4,6 +4,8 @@ MANR finds the smallest expression that reproduces a data set. This note defines
 judged by what the expression computes on the data, not by its syntax. It replaces the earlier, syntax-based design
 (free variables `?n` as holes, a piecewise with an open catch-all, binders that resolve holes), which is removed.
 
+A solver that reduces this way is a **Richter solver**.
+
 ## The problem
 
 A data set `D` is a finite set of input/output pairs. A model `M` fits `D` when `M(in) = out` for every pair. The
