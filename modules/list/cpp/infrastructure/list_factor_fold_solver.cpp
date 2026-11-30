@@ -49,10 +49,14 @@ std::optional<list_factor_fold> list_factor_fold_solver::solve(const std::vector
     }
     for (size_t pivot = 0; pivot < unknowns; ++pivot) {
         size_t best = pivot;
-        for (size_t candidate = pivot + 1; candidate < unknowns; ++candidate)
-            if (std::fabs(normal[candidate][pivot]) > std::fabs(normal[best][pivot]))
-                best = candidate;
-        if (std::fabs(normal[best][pivot]) < 1e-9)
+        for (size_t candidate = pivot + 1; candidate < unknowns; ++candidate) {
+            const bool larger = std::fabs(normal[candidate][pivot]) > std::fabs(normal[best][pivot]);
+            if (!larger)
+                continue;
+            best = candidate;
+        }
+        const bool singular = std::fabs(normal[best][pivot]) < k_pivot_tolerance;
+        if (singular)
             return std::nullopt;
         std::swap(normal[pivot], normal[best]);
         for (size_t other = 0; other < unknowns; ++other) {
@@ -66,10 +70,10 @@ std::optional<list_factor_fold> list_factor_fold_solver::solve(const std::vector
     std::vector<integer> magnitudes(unknowns, 0);
     for (size_t column = 0; column < unknowns; ++column) {
         const double magnitude = std::round(std::exp(normal[column][unknowns] / normal[column][column]));
-        const bool representable = magnitude >= 1 && magnitude < 4.6e18;
+        const bool representable = magnitude >= 1 && magnitude < k_magnitude_bound;
         if (!representable)
             return std::nullopt;
-        magnitudes[column] = static_cast<long long>(magnitude);
+        magnitudes[column] = integer(magnitude);
     }
     // signs: each output's sign is the parity of its negative factors, solved over GF(2); free signs are positive
     std::vector<std::vector<bool>> parities;

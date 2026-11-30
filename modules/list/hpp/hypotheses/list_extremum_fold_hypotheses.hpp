@@ -4,8 +4,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <set>
 #include <optional>
+#include <set>
 #include <vector>
 #include "value_objects/expr.hpp"
 #include "value_objects/integer.hpp"
@@ -115,8 +115,10 @@ LIST_EXTREMUM_FOLD_HYPOTHESES_TEMPLATE void LIST_EXTREMUM_FOLD_HYPOTHESES::propo
                 integer value = base;
                 for (const integer& element : lists[index])
                     value = largest ? std::max(value, element) : std::min(value, element);
-                if (value == outputs[index])
-                    ++reproduced;
+                const bool reproduces = value == outputs[index];
+                if (!reproduces)
+                    continue;
+                ++reproduced;
             }
             if (reproduced <= best_reproduced)
                 continue;

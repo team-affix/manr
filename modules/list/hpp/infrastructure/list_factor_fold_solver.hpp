@@ -18,6 +18,11 @@ struct list_factor_fold_solver {
     // do not pin every unknown, or a magnitude rounds to 0 or past 2^62.
     std::optional<list_factor_fold> solve(const std::vector<std::vector<integer>>& lists,
                                           const std::vector<integer>& outputs) const;
+private:
+    // the smallest pivot of the normal equations taken as nonzero
+    static constexpr double k_pivot_tolerance = 1e-9;
+    // the bound on a rounded magnitude, about 2^62
+    static constexpr double k_magnitude_bound = 4.6e18;
 };
 
 #endif

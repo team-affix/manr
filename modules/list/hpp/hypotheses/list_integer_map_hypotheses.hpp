@@ -23,11 +23,11 @@ template<typename IFindElements,
          typename IMakeFunctor>
 struct list_integer_map_hypotheses {
     list_integer_map_hypotheses(IFindElements& find_elements,
-                        IFindLiteralValue& find_literal_value,
-                        IConvertSamples& convert_samples,
-                        IProposeElementHypotheses& propose_element_hypotheses,
-                        IMakeFunctor& make_functor,
-                        list_symbols symbols);
+                                IFindLiteralValue& find_literal_value,
+                                IConvertSamples& convert_samples,
+                                IProposeElementHypotheses& propose_element_hypotheses,
+                                IMakeFunctor& make_functor,
+                                list_symbols symbols);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     IFindElements& find_elements_;
@@ -36,7 +36,6 @@ private:
     IProposeElementHypotheses& propose_element_hypotheses_;
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
-    std::vector<const expr*> bodies_;
 };
 
 #define LIST_INTEGER_MAP_HYPOTHESES_TEMPLATE                                                                    \
@@ -57,8 +56,7 @@ LIST_INTEGER_MAP_HYPOTHESES_TEMPLATE LIST_INTEGER_MAP_HYPOTHESES::list_integer_m
     , convert_samples_(convert_samples)
     , propose_element_hypotheses_(propose_element_hypotheses)
     , make_functor_(make_functor)
-    , symbols_(symbols)
-    , bodies_() {}
+    , symbols_(symbols) {}
 
 LIST_INTEGER_MAP_HYPOTHESES_TEMPLATE void LIST_INTEGER_MAP_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -84,10 +82,10 @@ LIST_INTEGER_MAP_HYPOTHESES_TEMPLATE void LIST_INTEGER_MAP_HYPOTHESES::propose_h
     samples.reserve(outputs.size());
     for (const auto& [input, result] : outputs)
         samples.push_back(poly_sample{.inputs = {input}, .output = result});
-    bodies_.clear();
-    propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies_);
+    std::vector<const expr*> bodies;
+    propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies);
     const expr* list = make_functor_.make_functor(symbols_.input, {});
-    for (const expr* body : bodies_) {
+    for (const expr* body : bodies) {
         const expr* function = make_functor_.make_functor(symbols_.lambda, {body});
         out.push_back(make_functor_.make_functor(symbols_.map, {function, list}));
     }

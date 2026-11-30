@@ -28,7 +28,8 @@ LIST_REVERSE_CANCELLER_TEMPLATE LIST_REVERSE_CANCELLER::list_reverse_canceller(I
 
 LIST_REVERSE_CANCELLER_TEMPLATE void LIST_REVERSE_CANCELLER::detect(const expr* e, std::vector<rewrite>& out) {
     const expr::functor* top = std::get_if<expr::functor>(&e->content);
-    if (top == nullptr || top->id != symbols_.reverse || top->args.size() != 1)
+    const bool reversing = top != nullptr && top->id == symbols_.reverse && top->args.size() == 1;
+    if (!reversing)
         return;
     // the element-wise steps under the outer reverse, outermost first
     std::vector<const expr::functor*> steps;

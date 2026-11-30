@@ -14,8 +14,8 @@
 #include "value_objects/poly_power.hpp"
 #include "value_objects/pw_data_point.hpp"
 
-constexpr size_t k_list_default_max_factor_slope = 2;
-constexpr size_t k_list_default_max_factor_offset = 3;
+constexpr size_t k_list_default_max_slope = 2;
+constexpr size_t k_list_default_max_offset = 3;
 
 // A detector that reads list-to-integer data as a right fold whose step multiplies the accumulator by a linear factor
 // of the head, `fold((a * h + k) * acc, b, #0)`: the output is b times one factor per element, so it reads whole lists
@@ -33,8 +33,8 @@ struct list_product_fold_hypotheses {
                                  IMakeLiteral& make_literal,
                                  IMakeFunctor& make_functor,
                                  list_symbols symbols,
-                                 size_t max_slope = k_list_default_max_factor_slope,
-                                 size_t max_offset = k_list_default_max_factor_offset);
+                                 size_t max_slope = k_list_default_max_slope,
+                                 size_t max_offset = k_list_default_max_offset);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     integer multiply(const std::vector<integer>& list, const integer& slope, const integer& offset) const;
@@ -105,11 +105,13 @@ LIST_PRODUCT_FOLD_HYPOTHESES_TEMPLATE void LIST_PRODUCT_FOLD_HYPOTHESES::propose
     bool complete = false;
     for (size_t slope_candidate = 0; slope_candidate < 2 * max_slope_ && !complete; ++slope_candidate) {
         const integer slope_magnitude = slope_candidate / 2 + 1;
-        const integer slope = slope_candidate % 2 == 1 ? integer(-slope_magnitude) : slope_magnitude;
+        const bool negative_slope = slope_candidate % 2 == 1;
+        const integer slope = negative_slope ? integer(-slope_magnitude) : slope_magnitude;
         for (size_t offset_candidate = 0; offset_candidate <= 2 * max_offset_ && !complete; ++offset_candidate) {
             const integer offset_magnitude = (offset_candidate + 1) / 2;
-            const integer offset = offset_candidate % 2 == 0 ? integer(-offset_magnitude) : offset_magnitude;
-            for (size_t start : {size_t(0), lists.size() / 2}) {
+            const bool negative_offset = offset_candidate % 2 == 0;
+            const integer offset = negative_offset ? integer(-offset_magnitude) : offset_magnitude;
+            for (const size_t start : {size_t(0), lists.size() / 2}) {
                 // the base: the first starting list's output over its product, when the product divides it
                 std::optional<integer> base;
                 for (size_t offset_index = 0; offset_index < lists.size() && !base.has_value(); ++offset_index) {
@@ -128,9 +130,12 @@ LIST_PRODUCT_FOLD_HYPOTHESES_TEMPLATE void LIST_PRODUCT_FOLD_HYPOTHESES::propose
                 // a fold that cannot beat the best is abandoned at its first failure past the slack
                 const size_t slack = lists.size() - best_reproduced - 1;
                 size_t failures = 0;
-                for (size_t index = 0; index < lists.size() && failures <= slack; ++index)
-                    if (base.value() * multiply(lists[index], slope, offset) != outputs[index])
-                        ++failures;
+                for (size_t index = 0; index < lists.size() && failures <= slack; ++index) {
+                    const bool reproduces = base.value() * multiply(lists[index], slope, offset) == outputs[index];
+                    if (reproduces)
+                        continue;
+                    ++failures;
+                }
                 if (failures > slack)
                     continue;
                 best_slope = slope;

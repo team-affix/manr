@@ -92,11 +92,11 @@ list_fit_rules_manifest::list_fit_rules_manifest(
     , affine_accumulator_()
     , affine_folds_(element_finder_, kernel.literal_table_, affine_solver_, affine_accumulator_, kernel.renderer_,
                     kernel.literal_maker_, kernel.exprs_, list_symbols_, fit_limits.max_degree,
-                    k_list_default_max_multiplier, k_list_default_max_fold_starts)
+                    k_list_default_max_multiplier, k_list_default_max_starts)
     , extremum_folds_(element_finder_, kernel.literal_table_, kernel.literal_maker_, kernel.exprs_, list_symbols_,
                       pw_symbols_, less_symbol_)
     , product_folds_(element_finder_, kernel.literal_table_, kernel.renderer_, kernel.literal_maker_, kernel.exprs_,
-                     list_symbols_, k_list_default_max_factor_slope, k_list_default_max_factor_offset)
+                     list_symbols_, k_list_default_max_slope, k_list_default_max_offset)
     , count_folds_(element_finder_, kernel.literal_table_, kernel.renderer_, kernel.literal_maker_, kernel.exprs_,
                    list_symbols_, pw_symbols_, less_symbol_)
     , map_filters_(element_finder_, kernel.literal_table_, element_fit_.converter_, element_fit_.hypotheses_,

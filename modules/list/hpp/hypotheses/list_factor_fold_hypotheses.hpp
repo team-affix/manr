@@ -52,7 +52,6 @@ private:
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
     uint32_t multiply_symbol_;
-    std::vector<const expr*> bodies_;
 };
 
 #define LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE                                                               \
@@ -82,8 +81,7 @@ LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE LIST_FACTOR_FOLD_HYPOTHESES::list_factor_fo
     , make_literal_(make_literal)
     , make_functor_(make_functor)
     , symbols_(symbols)
-    , multiply_symbol_(multiply_symbol)
-    , bodies_() {}
+    , multiply_symbol_(multiply_symbol) {}
 
 LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE void LIST_FACTOR_FOLD_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -123,21 +121,24 @@ LIST_FACTOR_FOLD_HYPOTHESES_TEMPLATE void LIST_FACTOR_FOLD_HYPOTHESES::propose_h
     if (identity || constant)
         return;
     size_t reproduced = 0;
-    for (size_t index = 0; index < lists.size(); ++index)
-        if (evaluate_fold_.evaluate(fold.value(), lists[index]) == outputs[index])
-            ++reproduced;
+    for (size_t index = 0; index < lists.size(); ++index) {
+        const bool reproduces = evaluate_fold_.evaluate(fold.value(), lists[index]) == outputs[index];
+        if (!reproduces)
+            continue;
+        ++reproduced;
+    }
     if (reproduced <= needed)
         return;
     std::vector<poly_sample> samples;
     samples.reserve(fold.value().factors.size());
     for (const auto& [value, factor] : fold.value().factors)
         samples.push_back(poly_sample{.inputs = {value}, .output = factor});
-    bodies_.clear();
-    propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies_);
+    std::vector<const expr*> bodies;
+    propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies);
     const expr* accumulator = make_functor_.make_functor(symbols_.accumulator, {});
     const expr* base = make_literal_.make_literal(fold.value().base);
     const expr* input = make_functor_.make_functor(symbols_.input, {});
-    for (const expr* body : bodies_) {
+    for (const expr* body : bodies) {
         // a constant g makes every output the same: the constant detector reads that
         if (find_literal_value_.find_value(body).has_value())
             continue;

@@ -15,9 +15,9 @@
 #include "value_objects/poly_power.hpp"
 #include "value_objects/pw_data_point.hpp"
 
-constexpr size_t k_list_default_max_fold_degree = 6;
+constexpr size_t k_list_default_max_degree = 6;
 constexpr size_t k_list_default_max_multiplier = 10;
-constexpr size_t k_list_default_max_fold_starts = 2;
+constexpr size_t k_list_default_max_starts = 2;
 
 // A detector that reads list-to-integer data as a right fold whose step is affine in the accumulator,
 // `fold(p(h) + c * acc, b, #0)`, from whole lists: unlike `list_integer_fold_hypotheses` it needs neither tails nor
@@ -42,9 +42,9 @@ struct list_affine_fold_hypotheses {
                                 IMakeLiteral& make_literal,
                                 IMakeFunctor& make_functor,
                                 list_symbols symbols,
-                                size_t max_degree = k_list_default_max_fold_degree,
+                                size_t max_degree = k_list_default_max_degree,
                                 size_t max_multiplier = k_list_default_max_multiplier,
-                                size_t max_starts = k_list_default_max_fold_starts);
+                                size_t max_starts = k_list_default_max_starts);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     std::optional<list_affine_fold> find_fold(const std::vector<std::vector<integer>>& lists,

@@ -29,7 +29,6 @@ private:
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
     uint32_t point_symbol_;
-    std::vector<const expr*> bodies_;
 };
 
 #define LIST_MAP_HYPOTHESES_TEMPLATE \
@@ -46,8 +45,7 @@ LIST_MAP_HYPOTHESES_TEMPLATE LIST_MAP_HYPOTHESES::list_map_hypotheses(
     , propose_element_hypotheses_(propose_element_hypotheses)
     , make_functor_(make_functor)
     , symbols_(symbols)
-    , point_symbol_(point_symbol)
-    , bodies_() {}
+    , point_symbol_(point_symbol) {}
 
 LIST_MAP_HYPOTHESES_TEMPLATE void LIST_MAP_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -70,10 +68,10 @@ LIST_MAP_HYPOTHESES_TEMPLATE void LIST_MAP_HYPOTHESES::propose_hypotheses(
     }
     if (elements.empty())
         return;
-    bodies_.clear();
-    propose_element_hypotheses_.propose_hypotheses(elements, bodies_);
+    std::vector<const expr*> bodies;
+    propose_element_hypotheses_.propose_hypotheses(elements, bodies);
     const expr* list = make_functor_.make_functor(symbols_.input, {});
-    for (const expr* body : bodies_) {
+    for (const expr* body : bodies) {
         const expr* function = make_functor_.make_functor(symbols_.lambda, {body});
         out.push_back(make_functor_.make_functor(symbols_.map, {function, list}));
     }

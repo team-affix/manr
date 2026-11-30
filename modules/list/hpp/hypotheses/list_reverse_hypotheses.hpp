@@ -48,7 +48,8 @@ LIST_REVERSE_HYPOTHESES_TEMPLATE void LIST_REVERSE_HYPOTHESES::propose_hypothese
         changed = changed || (matches && input.value() != output.value());
     }
     // every matching list a palindrome is the identity, which needs no reversal
-    if (!changed || reversed <= std::max<size_t>(lists / 2, 1))
+    const bool majority = reversed > std::max<size_t>(lists / 2, 1);
+    if (!changed || !majority)
         return;
     out.push_back(make_functor_.make_functor(symbols_.reverse, {make_functor_.make_functor(symbols_.input, {})}));
 }

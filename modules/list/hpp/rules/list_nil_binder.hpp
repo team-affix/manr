@@ -1,6 +1,7 @@
 #ifndef LIST_NIL_BINDER_HPP
 #define LIST_NIL_BINDER_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <set>
@@ -46,34 +47,37 @@ LIST_NIL_BINDER_TEMPLATE void LIST_NIL_BINDER::detect(const expr* e, std::vector
 
 // the holes standing directly where a list goes: in `append`, as a `cons` tail, or as a fold's base
 LIST_NIL_BINDER_TEMPLATE void LIST_NIL_BINDER::collect_list_holes(const expr* e, std::set<uint32_t>& holes) const {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr)
         return;
     std::vector<size_t> positions;
-    if (f->id == symbols_.append && f->args.size() == 2)
+    if (functor->id == symbols_.append && functor->args.size() == 2)
         positions = {0, 1};
-    if (f->id == symbols_.cons && f->args.size() == 2)
+    if (functor->id == symbols_.cons && functor->args.size() == 2)
         positions = {1};
-    if (f->id == symbols_.fold && f->args.size() == 3)
+    if (functor->id == symbols_.fold && functor->args.size() == 3)
         positions = {1};
-    for (const size_t position : positions)
-        if (const expr::var* hole = std::get_if<expr::var>(&f->args[position]->content))
-            holes.insert(hole->index);
-    for (const expr* arg : f->args)
+    for (const size_t position : positions) {
+        const expr::var* hole = std::get_if<expr::var>(&functor->args[position]->content);
+        if (hole == nullptr)
+            continue;
+        holes.insert(hole->index);
+    }
+    for (const expr* arg : functor->args)
         collect_list_holes(arg, holes);
 }
 
 LIST_NIL_BINDER_TEMPLATE const expr* LIST_NIL_BINDER::substitute(const expr* e, uint32_t hole, const expr* value) {
     if (const expr::var* var = std::get_if<expr::var>(&e->content))
         return var->index == hole ? value : e;
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    if (f.args.empty())
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    if (functor.args.empty())
         return e;
     std::vector<const expr*> args;
-    args.reserve(f.args.size());
-    for (const expr* arg : f.args)
+    args.reserve(functor.args.size());
+    for (const expr* arg : functor.args)
         args.push_back(substitute(arg, hole, value));
-    return make_functor_.make_functor(f.id, args);
+    return make_functor_.make_functor(functor.id, args);
 }
 
 #undef LIST_NIL_BINDER

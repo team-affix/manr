@@ -11,7 +11,7 @@
 #include "value_objects/list_symbols.hpp"
 #include "value_objects/pw_data_point.hpp"
 
-constexpr size_t k_list_default_max_listed_step = 7;
+constexpr size_t k_list_default_max_size = 7;
 
 // A detector that reads list-to-list data as a fold whose accumulator is a list, `fold(lam(lam(s)), b, #0)` with s
 // built from `cons`, `append`, `nil`, the head `#0` and the accumulator `#1`: reverse is
@@ -29,7 +29,7 @@ struct list_listed_fold_hypotheses {
     list_listed_fold_hypotheses(IFindElements& find_elements,
                                 IMakeFunctor& make_functor,
                                 list_symbols symbols,
-                                size_t max_size = k_list_default_max_listed_step);
+                                size_t max_size = k_list_default_max_size);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     void enumerate_steps();
@@ -94,11 +94,14 @@ LIST_LISTED_FOLD_HYPOTHESES_TEMPLATE void LIST_LISTED_FOLD_HYPOTHESES::propose_h
             for (size_t step_index = 0; step_index < inputs[index].size() && length <= outputs[index].size();
                  ++step_index)
                 length = accumulator_counts_[candidate] * length + cons_counts_[candidate];
-            bool matches = length == outputs[index].size();
+            const bool length_matches = length == outputs[index].size();
             std::vector<const expr*> accumulator = base_elements.value();
-            for (auto element = inputs[index].rbegin(); element != inputs[index].rend() && matches; ++element)
+            for (auto element = inputs[index].rbegin(); element != inputs[index].rend(); ++element) {
+                if (!length_matches)
+                    break;
                 run_step(step, *element, accumulator);
-            matches = matches && accumulator == outputs[index];
+            }
+            const bool matches = length_matches && accumulator == outputs[index];
             reproduced += matches ? 1 : 0;
             missed += matches ? 0 : 1;
         }
@@ -118,9 +121,9 @@ LIST_LISTED_FOLD_HYPOTHESES_TEMPLATE void LIST_LISTED_FOLD_HYPOTHESES::enumerate
     std::vector<std::vector<const expr*>> by_size(max_size_ + 1);
     by_size[1] = {make_functor_.make_functor(symbols_.nil, {}), make_functor_.make_functor(symbols_.accumulator, {})};
     for (size_t size = 2; size <= max_size_; ++size) {
-        if (size >= 3)
-            for (const expr* tail : by_size[size - 2])
-                by_size[size].push_back(make_functor_.make_functor(symbols_.cons, {head, tail}));
+        // no step has 0 nodes, so a cons first appears at size 3
+        for (const expr* tail : by_size[size - 2])
+            by_size[size].push_back(make_functor_.make_functor(symbols_.cons, {head, tail}));
         for (size_t left = 1; left + 1 < size; ++left)
             for (const expr* first : by_size[left])
                 for (const expr* second : by_size[size - 1 - left])
@@ -142,30 +145,30 @@ LIST_LISTED_FOLD_HYPOTHESES_TEMPLATE void LIST_LISTED_FOLD_HYPOTHESES::enumerate
 // Runs the step on the head and the accumulator's elements, replacing them with the result.
 LIST_LISTED_FOLD_HYPOTHESES_TEMPLATE void LIST_LISTED_FOLD_HYPOTHESES::run_step(
     const expr* step, const expr* head, std::vector<const expr*>& accumulator) const {
-    const expr::functor& f = std::get<expr::functor>(step->content);
-    if (f.id == symbols_.nil) {
+    const expr::functor& functor = std::get<expr::functor>(step->content);
+    if (functor.id == symbols_.nil) {
         accumulator.clear();
         return;
     }
-    if (f.id == symbols_.accumulator)
+    if (functor.id == symbols_.accumulator)
         return;
-    if (f.id == symbols_.cons) {
-        run_step(f.args[1], head, accumulator);
+    if (functor.id == symbols_.cons) {
+        run_step(functor.args[1], head, accumulator);
         accumulator.insert(accumulator.begin(), head);
         return;
     }
     std::vector<const expr*> second = accumulator;
-    run_step(f.args[0], head, accumulator);
-    run_step(f.args[1], head, second);
+    run_step(functor.args[0], head, accumulator);
+    run_step(functor.args[1], head, second);
     accumulator.insert(accumulator.end(), second.begin(), second.end());
 }
 
 // The number of nodes of the step that are `symbol`.
 LIST_LISTED_FOLD_HYPOTHESES_TEMPLATE size_t LIST_LISTED_FOLD_HYPOTHESES::count_nodes(
     const expr* step, uint32_t symbol) const {
-    const expr::functor& f = std::get<expr::functor>(step->content);
-    size_t count = f.id == symbol ? 1 : 0;
-    for (const expr* arg : f.args)
+    const expr::functor& functor = std::get<expr::functor>(step->content);
+    size_t count = functor.id == symbol ? 1 : 0;
+    for (const expr* arg : functor.args)
         count += count_nodes(arg, symbol);
     return count;
 }

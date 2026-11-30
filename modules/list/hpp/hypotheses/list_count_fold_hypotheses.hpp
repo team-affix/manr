@@ -115,15 +115,18 @@ LIST_COUNT_FOLD_HYPOTHESES_TEMPLATE void LIST_COUNT_FOLD_HYPOTHESES::propose_hyp
             const bool splits = above ? threshold < *values.rbegin() : *values.begin() < threshold;
             if (!splits)
                 continue;
-            for (size_t start : {size_t(0), lists.size() / 2}) {
+            for (const size_t start : {size_t(0), lists.size() / 2}) {
                 // the base: the starting list's output less its count; a fold that cannot beat the best is
                 // abandoned at its first failure past the slack
                 const integer base = outputs[start] - count(lists[start], threshold, above);
                 const size_t slack = lists.size() - best_reproduced - 1;
                 size_t failures = 0;
-                for (size_t index = 0; index < lists.size() && failures <= slack; ++index)
-                    if (base + count(lists[index], threshold, above) != outputs[index])
-                        ++failures;
+                for (size_t index = 0; index < lists.size() && failures <= slack; ++index) {
+                    const bool reproduces = base + count(lists[index], threshold, above) == outputs[index];
+                    if (reproduces)
+                        continue;
+                    ++failures;
+                }
                 if (failures > slack)
                     continue;
                 best_above = above;
@@ -143,9 +146,9 @@ LIST_COUNT_FOLD_HYPOTHESES_TEMPLATE void LIST_COUNT_FOLD_HYPOTHESES::propose_hyp
     const expr* threshold = make_literal_.make_literal(best_threshold);
     const expr* condition = best_above.value() ? make_functor_.make_functor(less_symbol_, {threshold, head})
                                                : make_functor_.make_functor(less_symbol_, {head, threshold});
-    poly_polynomial incremented;
-    incremented.terms.emplace(poly_monomial{.powers = {poly_power{.variable = symbols_.accumulator, .exponent = 1}}}, 1);
-    incremented.terms.emplace(poly_monomial{}, 1);
+    const poly_polynomial incremented{
+        .terms = {{poly_monomial{.powers = {poly_power{.variable = symbols_.accumulator, .exponent = 1}}}, integer(1)},
+                  {poly_monomial{.powers = {}}, integer(1)}}};
     const expr* step = make_functor_.make_functor(
         piecewise_symbols_.piecewise,
         {make_functor_.make_functor(piecewise_symbols_.region, {condition, render_.render(incremented)}), accumulator});

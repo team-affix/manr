@@ -63,8 +63,6 @@ private:
     list_symbols symbols_;
     uint32_t less_symbol_;
     uint32_t point_symbol_;
-    std::vector<const expr*> bodies_;
-    std::vector<const expr*> conditions_;
 };
 
 #define LIST_MAP_FILTER_HYPOTHESES_TEMPLATE                                                           \
@@ -95,9 +93,7 @@ LIST_MAP_FILTER_HYPOTHESES_TEMPLATE LIST_MAP_FILTER_HYPOTHESES::list_map_filter_
     , make_functor_(make_functor)
     , symbols_(symbols)
     , less_symbol_(less_symbol)
-    , point_symbol_(point_symbol)
-    , bodies_()
-    , conditions_() {}
+    , point_symbol_(point_symbol) {}
 
 LIST_MAP_FILTER_HYPOTHESES_TEMPLATE void LIST_MAP_FILTER_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -151,8 +147,9 @@ LIST_MAP_FILTER_HYPOTHESES_TEMPLATE void LIST_MAP_FILTER_HYPOTHESES::propose_hyp
                     continue;
                 candidates.push_back(value);
                 const auto image = images.find(value);
-                if (image != images.end())
-                    known_images.push_back(image->second);
+                if (image == images.end())
+                    continue;
+                known_images.push_back(image->second);
             }
             const bool keeps_all = output.size() == candidates.size();
             const bool keeps_only_known = output.size() == known_images.size();
@@ -201,24 +198,27 @@ LIST_MAP_FILTER_HYPOTHESES_TEMPLATE void LIST_MAP_FILTER_HYPOTHESES::propose_hyp
     for (const integer& value : removed)
         labelled.push_back(pw_data_point{
             .input = make_functor_.make_functor(point_symbol_, {make_literal_.make_literal(value)}), .output = fails});
-    conditions_.clear();
-    propose_condition_hypotheses_.propose_hypotheses(labelled, conditions_);
-    for (const expr* condition : conditions_)
-        if (std::find(conditions.begin(), conditions.end(), condition) == conditions.end())
-            conditions.push_back(condition);
+    std::vector<const expr*> proposed_conditions;
+    propose_condition_hypotheses_.propose_hypotheses(labelled, proposed_conditions);
+    for (const expr* condition : proposed_conditions) {
+        const bool known = std::find(conditions.begin(), conditions.end(), condition) != conditions.end();
+        if (known)
+            continue;
+        conditions.push_back(condition);
+    }
     if (conditions.empty())
         return;
     std::vector<poly_sample> samples;
     samples.reserve(images.size());
     for (const auto& [value, image] : images)
         samples.push_back(poly_sample{.inputs = {value}, .output = image});
-    bodies_.clear();
-    propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies_);
+    std::vector<const expr*> bodies;
+    propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies);
     for (const expr* condition : conditions) {
         const expr* kept = make_functor_.make_functor(symbols_.lambda, {condition});
         const expr* filtered =
             make_functor_.make_functor(symbols_.filter, {kept, make_functor_.make_functor(symbols_.input, {})});
-        for (const expr* body : bodies_) {
+        for (const expr* body : bodies) {
             const expr* function = make_functor_.make_functor(symbols_.lambda, {body});
             out.push_back(make_functor_.make_functor(symbols_.map, {function, filtered}));
         }

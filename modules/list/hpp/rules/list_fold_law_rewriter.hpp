@@ -1,6 +1,8 @@
 #ifndef LIST_FOLD_LAW_REWRITER_HPP
 #define LIST_FOLD_LAW_REWRITER_HPP
 
+#include <cstddef>
+#include <cstdint>
 #include <variant>
 #include <vector>
 #include "value_objects/expr.hpp"
@@ -20,7 +22,6 @@ struct list_fold_law_rewriter {
     list_fold_law_rewriter(IMakeFunctor& make_functor, list_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
-    const expr* find_step(const expr* function) const;
     bool is_symbol(const expr* e, uint32_t symbol) const;
 
     IMakeFunctor& make_functor_;
@@ -36,24 +37,34 @@ LIST_FOLD_LAW_REWRITER_TEMPLATE LIST_FOLD_LAW_REWRITER::list_fold_law_rewriter(I
     , symbols_(symbols) {}
 
 LIST_FOLD_LAW_REWRITER_TEMPLATE void LIST_FOLD_LAW_REWRITER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr)
         return;
-    if (f->id == symbols_.append && f->args.size() == 2) {
-        if (is_symbol(f->args[1], symbols_.nil))
-            out.push_back([result = f->args[0]]() { return result; });
-        if (is_symbol(f->args[0], symbols_.nil))
-            out.push_back([result = f->args[1]]() { return result; });
+    if (functor->id == symbols_.append && functor->args.size() == 2) {
+        if (is_symbol(functor->args[1], symbols_.nil))
+            out.push_back([result = functor->args[0]]() { return result; });
+        if (is_symbol(functor->args[0], symbols_.nil))
+            out.push_back([result = functor->args[1]]() { return result; });
         return;
     }
-    if (f->id != symbols_.fold || f->args.size() != 3)
+    const bool fold = functor->id == symbols_.fold && functor->args.size() == 3;
+    if (!fold)
         return;
-    const expr* step = find_step(f->args[0]);
-    const expr::functor* body = step == nullptr ? nullptr : std::get_if<expr::functor>(&step->content);
-    if (body == nullptr || body->args.size() != 2)
+    // the step body of `lam(lam(s))`
+    const expr* step = functor->args[0];
+    for (size_t binder = 0; binder < 2; ++binder) {
+        const expr::functor* function = std::get_if<expr::functor>(&step->content);
+        const bool lambda = function != nullptr && function->id == symbols_.lambda && function->args.size() == 1;
+        if (!lambda)
+            return;
+        step = function->args[0];
+    }
+    const expr::functor* body = std::get_if<expr::functor>(&step->content);
+    const bool binary = body != nullptr && body->args.size() == 2;
+    if (!binary)
         return;
-    const expr* base = f->args[1];
-    const expr* list = f->args[2];
+    const expr* base = functor->args[1];
+    const expr* list = functor->args[2];
     const bool copying = body->id == symbols_.cons && is_symbol(body->args[0], symbols_.head)
                          && is_symbol(body->args[1], symbols_.accumulator);
     if (copying) {
@@ -72,21 +83,9 @@ LIST_FOLD_LAW_REWRITER_TEMPLATE void LIST_FOLD_LAW_REWRITER::detect(const expr* 
     });
 }
 
-// the step body of `lam(lam(s))`, or nullptr
-LIST_FOLD_LAW_REWRITER_TEMPLATE const expr* LIST_FOLD_LAW_REWRITER::find_step(const expr* function) const {
-    const expr* body = function;
-    for (int binder = 0; binder < 2; ++binder) {
-        const expr::functor* f = std::get_if<expr::functor>(&body->content);
-        if (f == nullptr || f->id != symbols_.lambda || f->args.size() != 1)
-            return nullptr;
-        body = f->args[0];
-    }
-    return body;
-}
-
 LIST_FOLD_LAW_REWRITER_TEMPLATE bool LIST_FOLD_LAW_REWRITER::is_symbol(const expr* e, uint32_t symbol) const {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    return f != nullptr && f->id == symbol && f->args.empty();
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    return functor != nullptr && functor->id == symbol && functor->args.empty();
 }
 
 #undef LIST_FOLD_LAW_REWRITER

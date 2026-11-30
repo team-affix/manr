@@ -94,28 +94,28 @@ LIST_EVALUATOR_TEMPLATE LIST_EVALUATOR::list_evaluator(
     , point_symbol_(point_symbol) {}
 
 LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_at(const expr* e, const expr* input) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr)
         return std::nullopt;
-    if (f->args.empty()) {
-        if (f->id == symbols_.input)
+    if (functor->args.empty()) {
+        if (functor->id == symbols_.input)
             return input;
-        const bool constant = f->id == symbols_.nil || find_literal_value_.find_value(e).has_value();
+        const bool constant = functor->id == symbols_.nil || find_literal_value_.find_value(e).has_value();
         if (!constant)
             return std::nullopt;
         return e;
     }
-    if (f->id == symbols_.cons && f->args.size() == 2) {
-        const std::optional<const expr*> head = evaluate_at(f->args[0], input);
+    if (functor->id == symbols_.cons && functor->args.size() == 2) {
+        const std::optional<const expr*> head = evaluate_at(functor->args[0], input);
         if (!head.has_value())
             return std::nullopt;
-        const std::optional<const expr*> tail = evaluate_at(f->args[1], input);
+        const std::optional<const expr*> tail = evaluate_at(functor->args[1], input);
         if (!tail.has_value())
             return std::nullopt;
         return make_functor_.make_functor(symbols_.cons, {head.value(), tail.value()});
     }
-    if (f->id == symbols_.reverse && f->args.size() == 1) {
-        const std::optional<const expr*> list = evaluate_at(f->args[0], input);
+    if (functor->id == symbols_.reverse && functor->args.size() == 1) {
+        const std::optional<const expr*> list = evaluate_at(functor->args[0], input);
         if (!list.has_value())
             return std::nullopt;
         std::optional<std::vector<const expr*>> elements = find_elements_.find_elements(list.value());
@@ -124,11 +124,11 @@ LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_at(c
         std::reverse(elements.value().begin(), elements.value().end());
         return make_list_.make_list(elements.value());
     }
-    if (f->id == symbols_.append && f->args.size() == 2) {
-        const std::optional<const expr*> first = evaluate_at(f->args[0], input);
+    if (functor->id == symbols_.append && functor->args.size() == 2) {
+        const std::optional<const expr*> first = evaluate_at(functor->args[0], input);
         if (!first.has_value())
             return std::nullopt;
-        const std::optional<const expr*> second = evaluate_at(f->args[1], input);
+        const std::optional<const expr*> second = evaluate_at(functor->args[1], input);
         if (!second.has_value())
             return std::nullopt;
         std::optional<std::vector<const expr*>> joined = find_elements_.find_elements(first.value());
@@ -138,27 +138,28 @@ LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_at(c
         joined.value().insert(joined.value().end(), rest.value().begin(), rest.value().end());
         return make_list_.make_list(joined.value());
     }
-    const bool program = (f->id == symbols_.map && f->args.size() == 2)
-                         || (f->id == symbols_.filter && f->args.size() == 2)
-                         || (f->id == symbols_.fold && f->args.size() == 3);
+    const bool program = (functor->id == symbols_.map && functor->args.size() == 2)
+                         || (functor->id == symbols_.filter && functor->args.size() == 2)
+                         || (functor->id == symbols_.fold && functor->args.size() == 3);
     if (!program)
         return std::nullopt;
     // the body under the function's binders: one for map and filter, two for fold
-    const std::optional<const expr*> function_body = find_body_.find_body(f->args[0], f->id == symbols_.fold ? 2 : 1);
+    const std::optional<const expr*> function_body =
+        find_body_.find_body(functor->args[0], functor->id == symbols_.fold ? 2 : 1);
     if (!function_body.has_value())
         return std::nullopt;
     const expr* body = function_body.value();
-    const std::optional<const expr*> list = evaluate_at(f->args.back(), input);
+    const std::optional<const expr*> list = evaluate_at(functor->args.back(), input);
     if (!list.has_value())
         return std::nullopt;
     const std::optional<std::vector<const expr*>> elements = find_elements_.find_elements(list.value());
     if (!elements.has_value())
         return std::nullopt;
-    if (f->id == symbols_.map)
+    if (functor->id == symbols_.map)
         return evaluate_map(body, elements.value());
-    if (f->id == symbols_.filter)
+    if (functor->id == symbols_.filter)
         return evaluate_filter(body, elements.value());
-    const std::optional<const expr*> base = evaluate_at(f->args[1], input);
+    const std::optional<const expr*> base = evaluate_at(functor->args[1], input);
     if (!base.has_value())
         return std::nullopt;
     return evaluate_fold(body, base.value(), elements.value(), input);
@@ -211,18 +212,19 @@ LIST_EVALUATOR_TEMPLATE std::optional<const expr*> LIST_EVALUATOR::evaluate_fold
 // The body with the head for `#0` and the accumulator for `#1`, outside any nested binder.
 LIST_EVALUATOR_TEMPLATE const expr* LIST_EVALUATOR::substitute(
     const expr* body, const expr* head, const expr* accumulator) {
-    const expr::functor* f = std::get_if<expr::functor>(&body->content);
-    if (f == nullptr || count_binders_.count_binders(body) > 0)
+    const expr::functor* functor = std::get_if<expr::functor>(&body->content);
+    const bool opaque = functor == nullptr || count_binders_.count_binders(body) > 0;
+    if (opaque)
         return body;
-    if (f->args.empty() && f->id == symbols_.head)
+    if (functor->args.empty() && functor->id == symbols_.head)
         return head;
-    if (f->args.empty() && f->id == symbols_.accumulator)
+    if (functor->args.empty() && functor->id == symbols_.accumulator)
         return accumulator;
     std::vector<const expr*> args;
-    args.reserve(f->args.size());
-    for (const expr* arg : f->args)
+    args.reserve(functor->args.size());
+    for (const expr* arg : functor->args)
         args.push_back(substitute(arg, head, accumulator));
-    return make_functor_.make_functor(f->id, args);
+    return make_functor_.make_functor(functor->id, args);
 }
 
 #undef LIST_EVALUATOR

@@ -41,28 +41,32 @@ LIST_MAP_FUSER_TEMPLATE LIST_MAP_FUSER::list_map_fuser(ISubstituteIndex& substit
 
 LIST_MAP_FUSER_TEMPLATE void LIST_MAP_FUSER::detect(const expr* e, std::vector<rewrite>& out) {
     const expr::functor* outer = std::get_if<expr::functor>(&e->content);
-    if (outer == nullptr || outer->id != symbols_.map || outer->args.size() != 2)
+    const bool outer_map = outer != nullptr && outer->id == symbols_.map && outer->args.size() == 2;
+    if (!outer_map)
         return;
     const expr::functor* inner = std::get_if<expr::functor>(&outer->args[1]->content);
-    if (inner == nullptr || inner->id != symbols_.map || inner->args.size() != 2)
+    const bool inner_map = inner != nullptr && inner->id == symbols_.map && inner->args.size() == 2;
+    if (!inner_map)
         return;
     const expr* outer_body = find_body(outer->args[0]);
     const expr* inner_body = find_body(inner->args[0]);
-    if (outer_body == nullptr || inner_body == nullptr)
+    const bool lambdas = outer_body != nullptr && inner_body != nullptr;
+    if (!lambdas)
         return;
     const expr* fused_body = substitute_index_.substitute(outer_body, 0, inner_body);
     const expr* fused = make_functor_.make_functor(
         symbols_.map, {make_functor_.make_functor(symbols_.lambda, {fused_body}), inner->args[1]});
-    if (measure_cost_.measure_cost(fused) >= measure_cost_.measure_cost(e))
+    const bool smaller = measure_cost_.measure_cost(fused) < measure_cost_.measure_cost(e);
+    if (!smaller)
         return;
     out.push_back([fused]() { return fused; });
 }
 
 // The body of a one-binder lambda, or nullptr.
 LIST_MAP_FUSER_TEMPLATE const expr* LIST_MAP_FUSER::find_body(const expr* function) const {
-    const expr::functor* f = std::get_if<expr::functor>(&function->content);
-    const bool lambda = f != nullptr && f->id == symbols_.lambda && f->args.size() == 1;
-    return lambda ? f->args[0] : nullptr;
+    const expr::functor* functor = std::get_if<expr::functor>(&function->content);
+    const bool lambda = functor != nullptr && functor->id == symbols_.lambda && functor->args.size() == 1;
+    return lambda ? functor->args[0] : nullptr;
 }
 
 #undef LIST_MAP_FUSER

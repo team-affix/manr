@@ -14,7 +14,8 @@ std::optional<list_sum_fold> list_sum_fold_solver::solve(const std::vector<std::
     size_t unknowns = 1;
     for (auto& [value, column] : columns)
         column = unknowns++;
-    if (lists.size() <= unknowns)
+    const bool checkable = unknowns + 1 <= lists.size();
+    if (!checkable)
         return std::nullopt;
     // each basis row is the coefficients then the output, with a 1 at its pivot and 0 at every other pivot
     std::vector<std::vector<rational>> basis;

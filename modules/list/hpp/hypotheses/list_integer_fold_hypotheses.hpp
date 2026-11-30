@@ -22,10 +22,10 @@
 template<typename IFindLiteralValue, typename IConvertSamples, typename IProposeStepHypotheses, typename IMakeFunctor>
 struct list_integer_fold_hypotheses {
     list_integer_fold_hypotheses(IFindLiteralValue& find_literal_value,
-                         IConvertSamples& convert_samples,
-                         IProposeStepHypotheses& propose_step_hypotheses,
-                         IMakeFunctor& make_functor,
-                         list_symbols symbols);
+                                 IConvertSamples& convert_samples,
+                                 IProposeStepHypotheses& propose_step_hypotheses,
+                                 IMakeFunctor& make_functor,
+                                 list_symbols symbols);
     void propose_hypotheses(const std::vector<pw_data_point>& points, std::vector<const expr*>& out);
 private:
     IFindLiteralValue& find_literal_value_;
@@ -33,7 +33,6 @@ private:
     IProposeStepHypotheses& propose_step_hypotheses_;
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
-    std::vector<const expr*> steps_;
 };
 
 #define LIST_INTEGER_FOLD_HYPOTHESES_TEMPLATE                                                                    \
@@ -52,8 +51,7 @@ LIST_INTEGER_FOLD_HYPOTHESES_TEMPLATE LIST_INTEGER_FOLD_HYPOTHESES::list_integer
     , convert_samples_(convert_samples)
     , propose_step_hypotheses_(propose_step_hypotheses)
     , make_functor_(make_functor)
-    , symbols_(symbols)
-    , steps_() {}
+    , symbols_(symbols) {}
 
 LIST_INTEGER_FOLD_HYPOTHESES_TEMPLATE void LIST_INTEGER_FOLD_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -69,13 +67,14 @@ LIST_INTEGER_FOLD_HYPOTHESES_TEMPLATE void LIST_INTEGER_FOLD_HYPOTHESES::propose
         return;
     std::map<std::pair<integer, integer>, integer> steps;
     for (const pw_data_point& point : points) {
-        const expr::functor* f = std::get_if<expr::functor>(&point.input->content);
-        if (f == nullptr || f->id != symbols_.cons || f->args.size() != 2)
+        const expr::functor* functor = std::get_if<expr::functor>(&point.input->content);
+        const bool cons = functor != nullptr && functor->id == symbols_.cons && functor->args.size() == 2;
+        if (!cons)
             continue;
-        const auto tail = outputs.find(f->args[1]);
+        const auto tail = outputs.find(functor->args[1]);
         if (tail == outputs.end())
             continue;
-        const std::optional<integer> head = find_literal_value_.find_value(f->args[0]);
+        const std::optional<integer> head = find_literal_value_.find_value(functor->args[0]);
         const std::optional<integer> result = find_literal_value_.find_value(point.output);
         if (!head.has_value() || !result.has_value())
             continue;
@@ -87,10 +86,10 @@ LIST_INTEGER_FOLD_HYPOTHESES_TEMPLATE void LIST_INTEGER_FOLD_HYPOTHESES::propose
     samples.reserve(steps.size());
     for (const auto& [input, result] : steps)
         samples.push_back(poly_sample{.inputs = {input.first, input.second}, .output = result});
-    steps_.clear();
-    propose_step_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), steps_);
+    std::vector<const expr*> proposed_steps;
+    propose_step_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), proposed_steps);
     const expr* list = make_functor_.make_functor(symbols_.input, {});
-    for (const expr* step : steps_) {
+    for (const expr* step : proposed_steps) {
         const expr* function =
             make_functor_.make_functor(symbols_.lambda, {make_functor_.make_functor(symbols_.lambda, {step})});
         out.push_back(make_functor_.make_functor(symbols_.fold, {function, base->second, list}));

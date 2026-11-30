@@ -44,7 +44,6 @@ private:
     list_symbols symbols_;
     uint32_t less_symbol_;
     uint32_t point_symbol_;
-    std::vector<const expr*> conditions_;
 };
 
 #define LIST_FILTER_HYPOTHESES_TEMPLATE                                                                    \
@@ -69,8 +68,7 @@ LIST_FILTER_HYPOTHESES_TEMPLATE LIST_FILTER_HYPOTHESES::list_filter_hypotheses(
     , propose_condition_hypotheses_(propose_condition_hypotheses)
     , symbols_(symbols)
     , less_symbol_(less_symbol)
-    , point_symbol_(point_symbol)
-    , conditions_() {}
+    , point_symbol_(point_symbol) {}
 
 LIST_FILTER_HYPOTHESES_TEMPLATE void LIST_FILTER_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -85,9 +83,11 @@ LIST_FILTER_HYPOTHESES_TEMPLATE void LIST_FILTER_HYPOTHESES::propose_hypotheses(
             continue;
         const std::set<integer> kept_here(outputs.value().begin(), outputs.value().end());
         std::vector<integer> filtered;
-        for (const integer& input : inputs.value())
-            if (kept_here.contains(input))
-                filtered.push_back(input);
+        for (const integer& input : inputs.value()) {
+            if (!kept_here.contains(input))
+                continue;
+            filtered.push_back(input);
+        }
         if (filtered != outputs.value())
             continue;
         for (const integer& input : inputs.value())
@@ -109,9 +109,9 @@ LIST_FILTER_HYPOTHESES_TEMPLATE void LIST_FILTER_HYPOTHESES::propose_hypotheses(
         const expr* key = make_functor_.make_functor(point_symbol_, {make_literal_.make_literal(value)});
         labelled.push_back(pw_data_point{.input = key, .output = fails});
     }
-    conditions_.clear();
-    propose_condition_hypotheses_.propose_hypotheses(labelled, conditions_);
-    for (const expr* condition : conditions_) {
+    std::vector<const expr*> conditions;
+    propose_condition_hypotheses_.propose_hypotheses(labelled, conditions);
+    for (const expr* condition : conditions) {
         const expr* function = make_functor_.make_functor(symbols_.lambda, {condition});
         const expr* filter = make_functor_.make_functor(symbols_.filter, {function, list});
         const bool proposed = std::find(out.begin(), out.end(), filter) != out.end();
@@ -125,7 +125,8 @@ LIST_FILTER_HYPOTHESES_TEMPLATE void LIST_FILTER_HYPOTHESES::propose_hypotheses(
             make_functor_.make_functor(less_symbol_, {make_literal_.make_literal(*removed.rbegin()), element});
         const expr* function = make_functor_.make_functor(symbols_.lambda, {condition});
         const expr* filter = make_functor_.make_functor(symbols_.filter, {function, list});
-        if (std::find(out.begin(), out.end(), filter) == out.end())
+        const bool proposed = std::find(out.begin(), out.end(), filter) != out.end();
+        if (!proposed)
             out.push_back(filter);
         return;
     }
@@ -136,8 +137,10 @@ LIST_FILTER_HYPOTHESES_TEMPLATE void LIST_FILTER_HYPOTHESES::propose_hypotheses(
         make_functor_.make_functor(less_symbol_, {element, make_literal_.make_literal(*removed.begin())});
     const expr* function = make_functor_.make_functor(symbols_.lambda, {condition});
     const expr* filter = make_functor_.make_functor(symbols_.filter, {function, list});
-    if (std::find(out.begin(), out.end(), filter) == out.end())
-        out.push_back(filter);
+    const bool proposed = std::find(out.begin(), out.end(), filter) != out.end();
+    if (proposed)
+        return;
+    out.push_back(filter);
 }
 
 // The literal values of a list of literals.

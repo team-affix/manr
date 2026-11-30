@@ -28,7 +28,6 @@ private:
     IMakeFunctor& make_functor_;
     list_symbols symbols_;
     uint32_t point_symbol_;
-    std::vector<const expr*> steps_;
 };
 
 #define LIST_FOLD_HYPOTHESES_TEMPLATE template<typename IProposeStepHypotheses, typename IMakeFunctor>
@@ -40,8 +39,7 @@ LIST_FOLD_HYPOTHESES_TEMPLATE LIST_FOLD_HYPOTHESES::list_fold_hypotheses(
     : propose_step_hypotheses_(propose_step_hypotheses)
     , make_functor_(make_functor)
     , symbols_(symbols)
-    , point_symbol_(point_symbol)
-    , steps_() {}
+    , point_symbol_(point_symbol) {}
 
 LIST_FOLD_HYPOTHESES_TEMPLATE void LIST_FOLD_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -54,13 +52,14 @@ LIST_FOLD_HYPOTHESES_TEMPLATE void LIST_FOLD_HYPOTHESES::propose_hypotheses(
     std::vector<pw_data_point> steps;
     std::unordered_set<const expr*> seen;
     for (const pw_data_point& point : points) {
-        const expr::functor* f = std::get_if<expr::functor>(&point.input->content);
-        if (f == nullptr || f->id != symbols_.cons || f->args.size() != 2)
+        const expr::functor* functor = std::get_if<expr::functor>(&point.input->content);
+        const bool cons = functor != nullptr && functor->id == symbols_.cons && functor->args.size() == 2;
+        if (!cons)
             continue;
-        const auto tail = outputs.find(f->args[1]);
+        const auto tail = outputs.find(functor->args[1]);
         if (tail == outputs.end())
             continue;
-        const expr* input = make_functor_.make_functor(point_symbol_, {f->args[0], tail->second});
+        const expr* input = make_functor_.make_functor(point_symbol_, {functor->args[0], tail->second});
         const bool fresh = seen.insert(input).second;
         if (!fresh)
             continue;
@@ -68,10 +67,10 @@ LIST_FOLD_HYPOTHESES_TEMPLATE void LIST_FOLD_HYPOTHESES::propose_hypotheses(
     }
     if (steps.empty())
         return;
-    steps_.clear();
-    propose_step_hypotheses_.propose_hypotheses(steps, steps_);
+    std::vector<const expr*> proposed_steps;
+    propose_step_hypotheses_.propose_hypotheses(steps, proposed_steps);
     const expr* list = make_functor_.make_functor(symbols_.input, {});
-    for (const expr* step : steps_) {
+    for (const expr* step : proposed_steps) {
         const expr* function =
             make_functor_.make_functor(symbols_.lambda, {make_functor_.make_functor(symbols_.lambda, {step})});
         out.push_back(make_functor_.make_functor(symbols_.fold, {function, base->second, list}));

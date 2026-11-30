@@ -35,14 +35,17 @@ LIST_FILTER_FUSER_TEMPLATE LIST_FILTER_FUSER::list_filter_fuser(IMakeFunctor& ma
 
 LIST_FILTER_FUSER_TEMPLATE void LIST_FILTER_FUSER::detect(const expr* e, std::vector<rewrite>& out) {
     const expr::functor* outer = std::get_if<expr::functor>(&e->content);
-    if (outer == nullptr || outer->id != symbols_.filter || outer->args.size() != 2)
+    const bool outer_filter = outer != nullptr && outer->id == symbols_.filter && outer->args.size() == 2;
+    if (!outer_filter)
         return;
     const expr::functor* inner = std::get_if<expr::functor>(&outer->args[1]->content);
-    if (inner == nullptr || inner->id != symbols_.filter || inner->args.size() != 2)
+    const bool inner_filter = inner != nullptr && inner->id == symbols_.filter && inner->args.size() == 2;
+    if (!inner_filter)
         return;
     const expr* outer_body = find_body(outer->args[0]);
     const expr* inner_body = find_body(inner->args[0]);
-    if (outer_body == nullptr || inner_body == nullptr)
+    const bool lambdas = outer_body != nullptr && inner_body != nullptr;
+    if (!lambdas)
         return;
     out.push_back([this, outer_body, inner_body, list = inner->args[1]]() {
         const expr* body = outer_body == inner_body
@@ -55,9 +58,9 @@ LIST_FILTER_FUSER_TEMPLATE void LIST_FILTER_FUSER::detect(const expr* e, std::ve
 
 // The body of a one-binder lambda, or nullptr.
 LIST_FILTER_FUSER_TEMPLATE const expr* LIST_FILTER_FUSER::find_body(const expr* function) const {
-    const expr::functor* f = std::get_if<expr::functor>(&function->content);
-    const bool lambda = f != nullptr && f->id == symbols_.lambda && f->args.size() == 1;
-    return lambda ? f->args[0] : nullptr;
+    const expr::functor* functor = std::get_if<expr::functor>(&function->content);
+    const bool lambda = functor != nullptr && functor->id == symbols_.lambda && functor->args.size() == 1;
+    return lambda ? functor->args[0] : nullptr;
 }
 
 #undef LIST_FILTER_FUSER

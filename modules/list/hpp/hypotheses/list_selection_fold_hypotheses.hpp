@@ -54,7 +54,6 @@ private:
     list_symbols symbols_;
     pw_symbols piecewise_symbols_;
     uint32_t less_symbol_;
-    std::vector<const expr*> bodies_;
 };
 
 #define LIST_SELECTION_FOLD_HYPOTHESES_TEMPLATE                                                       \
@@ -82,8 +81,7 @@ LIST_SELECTION_FOLD_HYPOTHESES_TEMPLATE LIST_SELECTION_FOLD_HYPOTHESES::list_sel
     , make_functor_(make_functor)
     , symbols_(symbols)
     , piecewise_symbols_(piecewise_symbols)
-    , less_symbol_(less_symbol)
-    , bodies_() {}
+    , less_symbol_(less_symbol) {}
 
 LIST_SELECTION_FOLD_HYPOTHESES_TEMPLATE void LIST_SELECTION_FOLD_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -126,16 +124,20 @@ LIST_SELECTION_FOLD_HYPOTHESES_TEMPLATE void LIST_SELECTION_FOLD_HYPOTHESES::pro
             for (const integer& value : lists[index]) {
                 const auto [bound, inserted] = bounds.emplace(value, outputs[index]);
                 const bool tighter = largest ? outputs[index] < bound->second : bound->second < outputs[index];
-                if (!inserted && tighter)
-                    bound->second = outputs[index];
+                if (inserted || !tighter)
+                    continue;
+                bound->second = outputs[index];
             }
         size_t reproduced = 0;
         std::map<integer, integer> pinned;
         for (size_t index = 0; index < lists.size(); ++index) {
             std::set<integer> attaining;
-            for (const integer& value : lists[index])
-                if (bounds.at(value) == outputs[index])
-                    attaining.insert(value);
+            for (const integer& value : lists[index]) {
+                const bool attains = bounds.at(value) == outputs[index];
+                if (!attains)
+                    continue;
+                attaining.insert(value);
+            }
             if (attaining.empty())
                 continue;
             ++reproduced;
@@ -160,9 +162,9 @@ LIST_SELECTION_FOLD_HYPOTHESES_TEMPLATE void LIST_SELECTION_FOLD_HYPOTHESES::pro
         samples.reserve(pinned.size());
         for (const auto& [value, image] : pinned)
             samples.push_back(poly_sample{.inputs = {value}, .output = image});
-        bodies_.clear();
-        propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies_);
-        for (const expr* body : bodies_) {
+        std::vector<const expr*> bodies;
+        propose_element_hypotheses_.propose_hypotheses(convert_samples_.convert(samples), bodies);
+        for (const expr* body : bodies) {
             // a constant g makes every output the same: the constant detector reads that
             if (find_literal_value_.find_value(body).has_value())
                 continue;
