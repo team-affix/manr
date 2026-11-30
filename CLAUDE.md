@@ -25,15 +25,30 @@ was removed. Its last state is `d416c62` on `master`.
 
 ## Layout
 
+Three layers, each depending only on those above it. Today only `core/` exists; the other two are the layout the repo
+grows into.
+
 ```
-core/hpp/{infrastructure,value_objects}   domain-free foundation: expr, expr_pool, expr_hasher, symbol_table,
-core/cpp/...                              expr_printer, expr_cost_measurer, integer
-core/test/{unit,integration}              core tests; core/test/main.cpp is the GTest entry
+core/hpp/{infrastructure,value_objects}   domain-free: expr, expr_pool, expr_hasher, symbol_table, expr_printer,
+core/cpp/...                              expr_cost_measurer, integer; next: evaluation, tracing, cuts, the rule,
+core/test/{unit,integration}              the enumerator, search. core/test/main.cpp is the GTest entry
+modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
+  hpp/value_objects/                      vocabulary (<prefix>_symbols) and the domain's values
+  hpp/rules/                              laws and detectors, one per file
+  hpp/synthesizers/                       terms proposed from a cut's seen inputs and outputs, one per file
+  hpp/infrastructure/                     what they use: evaluators, solvers, canonicalizers
+  cpp/, test/{unit,integration}/
+solvers/<solver>/                         COMPOSITION only
+  hpp/composition/                        manifests (value objects: public constituents, a constructor)
+  hpp/runtime/                            runtimes (facades a caller drives)
 googletest/                               git submodule, not ours to edit
 multiprecision/ boost_config/             git submodules: header-only Boost.Multiprecision, standalone
 debug_assert.hpp                          DEBUG_ASSERT(cond): throws std::logic_error under -DDEBUG
 docs/                                     design notes
 ```
+
+The shapes inside `rules/` and `synthesizers/` (their one public function) are not fixed yet; decide them with the
+first domain.
 
 - Expressions are closed and hash-consed by `expr_pool`: pointer equality is structural equality.
 - Integers are `integer` (`core/hpp/value_objects/integer.hpp`, Boost's `cpp_int`): exact, never overflows. Don't use
@@ -44,7 +59,9 @@ docs/                                     design notes
 ## Build & test
 
 - `make core_debug_fast && ./build/core_debug_fast`, or `make run_tests`. `--gtest_filter=...` narrows a run.
-- The makefile `find`s every `.cpp` under `core/`: a new file is picked up automatically.
+- The makefile `find`s every `.cpp` under `core/`: a new file is picked up automatically. The first module brings
+  back the modules library, its test binary and include-path discovery (`modules/*/hpp`, `solvers/*/hpp`), so later
+  modules need no registering.
 - There is no regression gate yet; one comes back with the first domain.
 
 ## Code style

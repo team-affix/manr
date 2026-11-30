@@ -69,7 +69,7 @@ A manifest (`<name>_manifest`, `<name>_rules_manifest`, a kernel manifest) is th
 infrastructure: all it does is hold its constituents. So it is a value object with two exceptions to the shape
 above: it is never compared (no `operator<=>`) and it owns its constituents by value.
 
-- Every constituent is a public member, declared in dependency order (`docs/architecture.md` fixes the sections).
+- Every constituent is a public member, declared in dependency order.
 - Its only function is its constructor. No member functions, static or not: interning, parsing, converting or
   naming anything is the job of a constituent (an infra) that the constructor's init list calls.
 - Its nested types are the naming trick only: `struct x_t : y<...> { using y<...>::y; };`.
