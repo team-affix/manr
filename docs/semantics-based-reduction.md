@@ -163,12 +163,13 @@ The model is a separate, nested tree type, `node`. `expr` is left alone and used
 
 ### Columns
 
-- Every node has a column: one row each time it is evaluated.
+- Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
 - Within a context, every node has the same number of rows, one per activation of that context. This includes nodes
   that read a parameter bound by an outer binder.
 - A child context has its own row count, unrelated to its parent's: more (a body run per element by `map` or `fold`),
   fewer, or none.
-- The seen inputs of any cut are recovered from the columns, since columns are aligned within a context.
+- The seen inputs of any cut are the output columns of the nodes just beneath it, across its cut edges, read row by
+  row; its outputs are its root's output column. This works because columns are aligned within a context.
 - The model is evaluated one data point at a time. At any moment there is a current value for every node in the
   current context and its ancestor contexts. When a child activation reads a captured parameter, a row is added to
   that node's column with its current value. No links between contexts and no column copying.
