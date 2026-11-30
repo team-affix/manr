@@ -21,6 +21,9 @@ struct abs_binder_merger {
                       abs_symbols symbols);
     void detect(const expr* e, std::vector<rewrite>& out);
 private:
+    static constexpr size_t k_lambda_cost = 1;
+    static constexpr size_t k_lambdas_cost = 2;
+
     ICountBinders& count_binders_;
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
@@ -45,13 +48,14 @@ ABS_BINDER_MERGER_TEMPLATE void ABS_BINDER_MERGER::detect(const expr* e, std::ve
     size_t nodes = 0;
     const expr* body = e;
     for (size_t count = count_binders_.count_binders(body); count > 0; count = count_binders_.count_binders(body)) {
-        const expr::functor& f = std::get<expr::functor>(body->content);
+        const expr::functor& functor = std::get<expr::functor>(body->content);
         binders += count;
-        cost += f.id == symbols_.lambda ? 1 : 2;
+        cost += functor.id == symbols_.lambda ? k_lambda_cost : k_lambdas_cost;
         ++nodes;
-        body = f.args.back();
+        body = functor.args.back();
     }
-    const bool smaller = nodes >= 2 && cost > 2;
+    const bool chain = nodes >= 2;
+    const bool smaller = chain && cost > k_lambdas_cost;
     if (!smaller)
         return;
     out.push_back([this, binders, body]() {

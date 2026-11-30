@@ -1,6 +1,7 @@
 #ifndef ARITH_LINEAR_HYPOTHESES_HPP
 #define ARITH_LINEAR_HYPOTHESES_HPP
 
+#include <cstddef>
 #include <optional>
 #include <unordered_set>
 #include <vector>
@@ -28,11 +29,15 @@ private:
     arith_symbols symbols_;
 };
 
-#define ARITH_LINEAR_HYPOTHESES_TEMPLATE template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
+#define ARITH_LINEAR_HYPOTHESES_TEMPLATE \
+    template<typename IFindLiteralValue, typename IMakeLiteral, typename IMakeFunctor>
 #define ARITH_LINEAR_HYPOTHESES          arith_linear_hypotheses<IFindLiteralValue, IMakeLiteral, IMakeFunctor>
 
 ARITH_LINEAR_HYPOTHESES_TEMPLATE ARITH_LINEAR_HYPOTHESES::arith_linear_hypotheses(
-    IFindLiteralValue& find_literal_value, IMakeLiteral& make_literal, IMakeFunctor& make_functor, arith_symbols symbols)
+    IFindLiteralValue& find_literal_value,
+    IMakeLiteral& make_literal,
+    IMakeFunctor& make_functor,
+    arith_symbols symbols)
     : find_literal_value_(find_literal_value)
     , make_literal_(make_literal)
     , make_functor_(make_functor)
@@ -47,11 +52,13 @@ ARITH_LINEAR_HYPOTHESES_TEMPLATE void ARITH_LINEAR_HYPOTHESES::propose_hypothese
             const std::optional<integer> y0 = find_literal_value_.find_value(points[first].output);
             const std::optional<integer> x1 = find_literal_value_.find_value(points[second].input);
             const std::optional<integer> y1 = find_literal_value_.find_value(points[second].output);
-            if (!x0.has_value() || !y0.has_value() || !x1.has_value() || !y1.has_value())
+            const bool literals = x0.has_value() && y0.has_value() && x1.has_value() && y1.has_value();
+            if (!literals)
                 continue;
             const integer run = x1.value() - x0.value();
             const integer rise = y1.value() - y0.value();
-            if (run == 0 || rise % run != 0)
+            const bool integral_slope = run != 0 && rise % run == 0;
+            if (!integral_slope)
                 continue;
             const integer slope = rise / run;
             const expr* line = make_line(slope, integer(y0.value() - slope * x0.value()));
@@ -63,7 +70,8 @@ ARITH_LINEAR_HYPOTHESES_TEMPLATE void ARITH_LINEAR_HYPOTHESES::propose_hypothese
     }
 }
 
-ARITH_LINEAR_HYPOTHESES_TEMPLATE const expr* ARITH_LINEAR_HYPOTHESES::make_line(const integer& slope, const integer& intercept) {
+ARITH_LINEAR_HYPOTHESES_TEMPLATE const expr* ARITH_LINEAR_HYPOTHESES::make_line(const integer& slope,
+                                                                             const integer& intercept) {
     const expr* input = make_functor_.make_functor(symbols_.input, {});
     if (slope == 0)
         return make_literal_.make_literal(intercept);

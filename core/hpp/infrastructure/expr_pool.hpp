@@ -1,6 +1,8 @@
 #ifndef EXPR_POOL_HPP
 #define EXPR_POOL_HPP
 
+#include <cstddef>
+#include <cstdint>
 #include <unordered_set>
 #include <vector>
 #include "value_objects/expr.hpp"

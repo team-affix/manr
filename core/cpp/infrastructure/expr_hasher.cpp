@@ -5,7 +5,7 @@
 
 size_t expr_hasher::operator()(const expr& expression) const noexcept {
     if (const expr::var* variable = std::get_if<expr::var>(&expression.content)) {
-        size_t seed = std::hash<uint32_t>{}(variable->index);
+        const size_t seed = std::hash<uint32_t>{}(variable->index);
         return hash_combine(seed, k_variable_tag);
     }
 
@@ -18,5 +18,5 @@ size_t expr_hasher::operator()(const expr& expression) const noexcept {
 }
 
 size_t expr_hasher::hash_combine(size_t seed, size_t value) noexcept {
-    return seed ^ (value + k_golden_ratio + (seed << 6) + (seed >> 2));
+    return seed ^ (value + k_golden_ratio + (seed << k_left_shift) + (seed >> k_right_shift));
 }

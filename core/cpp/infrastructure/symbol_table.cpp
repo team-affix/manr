@@ -1,4 +1,5 @@
 #include "infrastructure/symbol_table.hpp"
+
 #include "debug_assert.hpp"
 
 uint32_t symbol_table::intern_symbol(const std::string& name) {

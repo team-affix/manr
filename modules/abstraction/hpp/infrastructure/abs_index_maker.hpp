@@ -6,7 +6,7 @@
 #include <string>
 #include "value_objects/expr.hpp"
 
-constexpr size_t k_abs_default_indices = 32;
+constexpr size_t k_abs_prepared_indices = 32;
 
 // Makes de Bruijn indices as nullary symbols `#0`, `#1`, ..., interning each symbol into the index table the first
 // time it is needed. The first `count` are made up front, so an index written elsewhere (by a parser, or as `#0` in a

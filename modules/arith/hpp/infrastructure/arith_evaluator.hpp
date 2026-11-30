@@ -40,26 +40,27 @@ ARITH_EVALUATOR_TEMPLATE std::optional<const expr*> ARITH_EVALUATOR::evaluate_at
     return make_literal_.make_literal(value.value());
 }
 
-ARITH_EVALUATOR_TEMPLATE std::optional<integer> ARITH_EVALUATOR::find_value_at(const expr* e, const integer& input) const {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr)
+ARITH_EVALUATOR_TEMPLATE std::optional<integer> ARITH_EVALUATOR::find_value_at(const expr* e,
+                                                                               const integer& input) const {
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr)
         return std::nullopt;
-    if (f->id == symbols_.input && f->args.empty())
+    if (functor->id == symbols_.input && functor->args.empty())
         return input;
-    if (f->args.empty())
+    if (functor->args.empty())
         return find_literal_value_.find_value(e);
-    const bool binary = f->args.size() == 2;
+    const bool binary = functor->args.size() == 2;
     if (!binary)
         return std::nullopt;
-    const std::optional<integer> lhs = find_value_at(f->args[0], input);
-    const std::optional<integer> rhs = find_value_at(f->args[1], input);
+    const std::optional<integer> lhs = find_value_at(functor->args[0], input);
+    const std::optional<integer> rhs = find_value_at(functor->args[1], input);
     if (!lhs.has_value() || !rhs.has_value())
         return std::nullopt;
-    if (f->id == symbols_.add)
+    if (functor->id == symbols_.add)
         return integer(lhs.value() + rhs.value());
-    if (f->id == symbols_.sub)
+    if (functor->id == symbols_.sub)
         return integer(lhs.value() - rhs.value());
-    if (f->id == symbols_.mul)
+    if (functor->id == symbols_.mul)
         return integer(lhs.value() * rhs.value());
     return std::nullopt;
 }

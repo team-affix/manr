@@ -1,4 +1,5 @@
 #include "infrastructure/arith_literal_table.hpp"
+
 #include <variant>
 
 arith_literal_table::arith_literal_table()

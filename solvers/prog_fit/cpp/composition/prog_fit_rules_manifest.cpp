@@ -50,7 +50,7 @@ prog_fit_rules_manifest::prog_fit_rules_manifest(kernel_t& kernel, const std::ve
                     .binding = kernel.symbols_.intern_symbol("let"),
                     .point = kernel.symbols_.intern_symbol("point")}
     , index_table_()
-    , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_default_indices)
+    , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_prepared_indices)
     , list_symbols_{.nil = prog_symbols_.nil,
                     .cons = prog_symbols_.cons,
                     .append = prog_symbols_.append,

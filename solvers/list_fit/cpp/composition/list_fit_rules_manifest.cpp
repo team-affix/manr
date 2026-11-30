@@ -121,7 +121,7 @@ list_fit_rules_manifest::list_fit_rules_manifest(
                  kernel.exprs_, kernel.exprs_, pw_symbols_, point_symbol_, kernel.poly_symbols_.add,
                  kernel.poly_symbols_.sub, kernel.poly_symbols_.mul, kernel.poly_symbols_.pow)
     , index_table_()
-    , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_default_indices)
+    , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_prepared_indices)
     , bound_counter_(binder_counter_, abs_symbols_)
     , shifter_(index_table_, index_maker_, bound_counter_, kernel.exprs_)
     , substituter_(index_table_, shifter_, bound_counter_, kernel.exprs_)

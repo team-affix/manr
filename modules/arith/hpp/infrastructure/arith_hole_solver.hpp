@@ -1,6 +1,7 @@
 #ifndef ARITH_HOLE_SOLVER_HPP
 #define ARITH_HOLE_SOLVER_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -11,7 +12,7 @@
 #include "value_objects/expr.hpp"
 #include "value_objects/integer.hpp"
 
-constexpr size_t k_arith_default_max_hole_degree = 8;
+constexpr size_t k_arith_default_max_degree = 8;
 constexpr size_t k_arith_default_max_root_trials = 100000;
 
 // Solves `pattern = value` over the integers for the pattern's unbound extension terms (`?k`), returning their
@@ -37,7 +38,7 @@ struct arith_hole_solver {
                       uint32_t sub_symbol,
                       uint32_t mul_symbol,
                       uint32_t pow_symbol,
-                      size_t max_degree = k_arith_default_max_hole_degree,
+                      size_t max_degree = k_arith_default_max_degree,
                       size_t max_root_trials = k_arith_default_max_root_trials);
     std::optional<std::map<uint32_t, const expr*>> solve_holes(const expr* pattern, const expr* value,
                                                                const std::map<uint32_t, const expr*>& bindings);
@@ -49,6 +50,7 @@ private:
     static constexpr int k_max_exponent = 64;
     std::optional<coefficients_t> find_coefficients(const expr* e, uint32_t hole,
                                                     const std::map<uint32_t, const expr*>& bindings);
+    coefficients_t raise(const coefficients_t& base, const integer& exponent);
     std::optional<coefficients_t> multiply(const coefficients_t& left, const coefficients_t& right);
     std::optional<integer> find_root(const coefficients_t& equation);
     static integer evaluate(const coefficients_t& equation, const integer& at);
@@ -104,9 +106,12 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<std::map<uint32_t, const expr*>> ARITH_
     std::set<uint32_t> holes;
     collect_holes_.collect_holes(pattern, holes);
     std::vector<uint32_t> unbound;
-    for (const uint32_t hole : holes)
-        if (bindings.find(hole) == bindings.end())
-            unbound.push_back(hole);
+    for (const uint32_t hole : holes) {
+        const bool bound = bindings.contains(hole);
+        if (bound)
+            continue;
+        unbound.push_back(hole);
+    }
     if (unbound.empty()) {
         // a hole outside the pattern stands for nothing: the pattern's constant part is its value
         const uint32_t absent = holes.empty() ? 0 : *holes.rbegin() + 1;
@@ -115,18 +120,21 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<std::map<uint32_t, const expr*>> ARITH_
             return std::nullopt;
         return std::map<uint32_t, const expr*>{};
     }
-    for (auto hole = unbound.rbegin(); unbound.size() > 1 && hole != unbound.rend(); ++hole) {
+    const bool several = unbound.size() > 1;
+    for (auto hole = unbound.rbegin(); hole != unbound.rend(); ++hole) {
+        if (!several)
+            break;
         const std::optional<const expr*> isolated = isolate(pattern, *hole, value);
         if (isolated.has_value())
             return std::map<uint32_t, const expr*>{{*hole, isolated.value()}};
     }
     const uint32_t solved = unbound.back();
-    for (const int filler : {0, 1}) {
+    for (const integer& filler : {integer(0), integer(1)}) {
         std::map<uint32_t, const expr*> trial = bindings;
         std::map<uint32_t, const expr*> found;
         for (size_t index = 0; index + 1 < unbound.size(); ++index) {
-            trial.emplace(unbound[index], make_literal_.make_literal(integer(filler)));
-            found.emplace(unbound[index], make_literal_.make_literal(integer(filler)));
+            trial.emplace(unbound[index], make_literal_.make_literal(filler));
+            found.emplace(unbound[index], make_literal_.make_literal(filler));
         }
         const std::optional<const expr*> root = solve_hole(pattern, solved, value, trial);
         if (!root.has_value())
@@ -167,35 +175,33 @@ ARITH_HOLE_SOLVER::find_coefficients(const expr* e, uint32_t hole, const std::ma
     const std::optional<integer> literal = find_literal_value_.find_value(e);
     if (literal.has_value())
         return coefficients_t{literal.value()};
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    const bool binary = f.args.size() == 2
-                        && (f.id == add_symbol_ || f.id == sub_symbol_ || f.id == mul_symbol_ || f.id == pow_symbol_);
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    const bool binary = functor.args.size() == 2
+                        && (functor.id == add_symbol_ || functor.id == sub_symbol_ || functor.id == mul_symbol_
+                            || functor.id == pow_symbol_);
     if (!binary)
         return std::nullopt;
-    const std::optional<coefficients_t> left = find_coefficients(f.args[0], hole, bindings);
+    const std::optional<coefficients_t> left = find_coefficients(functor.args[0], hole, bindings);
     if (!left.has_value())
         return std::nullopt;
-    if (f.id == pow_symbol_) {
-        const std::optional<integer> exponent = find_literal_value_.find_value(f.args[1]);
+    if (functor.id == pow_symbol_) {
+        const std::optional<integer> exponent = find_literal_value_.find_value(functor.args[1]);
         const bool bounded = exponent.has_value() && exponent.value() >= 0 && exponent.value() <= k_max_exponent
                              && exponent.value() * (left.value().size() - 1) <= max_degree_;
         if (!bounded)
             return std::nullopt;
-        coefficients_t power{1};
-        for (integer step = 0; step < exponent.value(); ++step)
-            power = multiply(power, left.value()).value();
-        return power;
+        return raise(left.value(), exponent.value());
     }
-    const std::optional<coefficients_t> right = find_coefficients(f.args[1], hole, bindings);
+    const std::optional<coefficients_t> right = find_coefficients(functor.args[1], hole, bindings);
     if (!right.has_value())
         return std::nullopt;
-    if (f.id == mul_symbol_)
+    if (functor.id == mul_symbol_)
         return multiply(left.value(), right.value());
     coefficients_t sum(std::max(left.value().size(), right.value().size()), integer(0));
     for (size_t degree = 0; degree < left.value().size(); ++degree)
         sum[degree] += left.value()[degree];
     for (size_t degree = 0; degree < right.value().size(); ++degree)
-        sum[degree] += f.id == add_symbol_ ? right.value()[degree] : integer(-right.value()[degree]);
+        sum[degree] += functor.id == add_symbol_ ? right.value()[degree] : integer(-right.value()[degree]);
     return sum;
 }
 
@@ -205,25 +211,34 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<const expr*> ARITH_HOLE_SOLVER::isolate
     const expr::var* variable = std::get_if<expr::var>(&e->content);
     if (variable != nullptr)
         return variable->index == hole ? std::optional<const expr*>(target) : std::nullopt;
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    const bool additive = f.args.size() == 2 && (f.id == add_symbol_ || f.id == sub_symbol_);
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    const bool additive = functor.args.size() == 2 && (functor.id == add_symbol_ || functor.id == sub_symbol_);
     if (!additive)
         return std::nullopt;
     std::set<uint32_t> left_holes;
     std::set<uint32_t> right_holes;
-    collect_holes_.collect_holes(f.args[0], left_holes);
-    collect_holes_.collect_holes(f.args[1], right_holes);
+    collect_holes_.collect_holes(functor.args[0], left_holes);
+    collect_holes_.collect_holes(functor.args[1], right_holes);
     const bool in_left = left_holes.contains(hole);
     const bool in_right = right_holes.contains(hole);
     if (in_left == in_right)
         return std::nullopt;
     if (in_left) {
-        const uint32_t inverse = f.id == add_symbol_ ? sub_symbol_ : add_symbol_;
-        return isolate(f.args[0], hole, make_functor_.make_functor(inverse, {target, f.args[1]}));
+        const uint32_t inverse = functor.id == add_symbol_ ? sub_symbol_ : add_symbol_;
+        return isolate(functor.args[0], hole, make_functor_.make_functor(inverse, {target, functor.args[1]}));
     }
-    if (f.id == add_symbol_)
-        return isolate(f.args[1], hole, make_functor_.make_functor(sub_symbol_, {target, f.args[0]}));
-    return isolate(f.args[1], hole, make_functor_.make_functor(sub_symbol_, {f.args[0], target}));
+    if (functor.id == add_symbol_)
+        return isolate(functor.args[1], hole, make_functor_.make_functor(sub_symbol_, {target, functor.args[0]}));
+    return isolate(functor.args[1], hole, make_functor_.make_functor(sub_symbol_, {functor.args[0], target}));
+}
+
+// base^exponent; the caller has bounded its degree
+ARITH_HOLE_SOLVER_TEMPLATE typename ARITH_HOLE_SOLVER::coefficients_t ARITH_HOLE_SOLVER::raise(
+    const coefficients_t& base, const integer& exponent) {
+    coefficients_t power{1};
+    for (integer step = 0; step < exponent; ++step)
+        power = multiply(power, base).value();
+    return power;
 }
 
 ARITH_HOLE_SOLVER_TEMPLATE std::optional<typename ARITH_HOLE_SOLVER::coefficients_t> ARITH_HOLE_SOLVER::multiply(
@@ -232,9 +247,9 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<typename ARITH_HOLE_SOLVER::coefficient
     if (degree > max_degree_)
         return std::nullopt;
     coefficients_t product(degree + 1, integer(0));
-    for (size_t i = 0; i < left.size(); ++i)
-        for (size_t j = 0; j < right.size(); ++j)
-            product[i + j] += left[i] * right[j];
+    for (size_t left_degree = 0; left_degree < left.size(); ++left_degree)
+        for (size_t right_degree = 0; right_degree < right.size(); ++right_degree)
+            product[left_degree + right_degree] += left[left_degree] * right[right_degree];
     return product;
 }
 
@@ -261,7 +276,8 @@ ARITH_HOLE_SOLVER_TEMPLATE std::optional<integer> ARITH_HOLE_SOLVER::find_root(c
     std::optional<integer> best;
     size_t trials = 0;
     for (integer divisor = 1; divisor * divisor <= constant && trials < max_root_trials_; ++divisor, ++trials) {
-        if (constant % divisor != 0)
+        const bool divides = constant % divisor == 0;
+        if (!divides)
             continue;
         for (const integer& magnitude : {divisor, integer(constant / divisor)})
             for (const integer& root : {magnitude, integer(-magnitude)}) {

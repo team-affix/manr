@@ -1,10 +1,10 @@
 #ifndef EXPR_HPP
 #define EXPR_HPP
 
+#include <compare>
 #include <cstdint>
-#include <string>
-#include <vector>
 #include <variant>
+#include <vector>
 
 struct expr {
     struct functor {

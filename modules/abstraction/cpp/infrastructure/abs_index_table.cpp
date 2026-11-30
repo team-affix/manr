@@ -1,4 +1,5 @@
 #include "infrastructure/abs_index_table.hpp"
+
 #include <variant>
 
 abs_index_table::abs_index_table()

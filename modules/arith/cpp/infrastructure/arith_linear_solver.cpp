@@ -1,4 +1,5 @@
 #include "infrastructure/arith_linear_solver.hpp"
+
 #include <utility>
 #include "value_objects/rational.hpp"
 
@@ -42,7 +43,8 @@ std::optional<std::vector<integer>> arith_linear_solver::solve(const std::vector
     std::vector<integer> solution(unknowns, integer(0));
     for (size_t member = 0; member < basis.size(); ++member) {
         const rational& value = basis[member][unknowns];
-        if (boost::multiprecision::denominator(value) != 1)
+        const bool integral = boost::multiprecision::denominator(value) == 1;
+        if (!integral)
             return std::nullopt;
         solution[pivots[member]] = boost::multiprecision::numerator(value);
     }

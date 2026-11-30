@@ -31,35 +31,40 @@ ARITH_SIMPLIFIER_TEMPLATE ARITH_SIMPLIFIER::arith_simplifier(
     , symbols_(symbols) {}
 
 ARITH_SIMPLIFIER_TEMPLATE void ARITH_SIMPLIFIER::detect(const expr* e, std::vector<rewrite>& out) {
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr || f->args.size() != 2)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr || functor->args.size() != 2)
         return;
-    const bool add = f->id == symbols_.add;
-    const bool sub = f->id == symbols_.sub;
-    const bool mul = f->id == symbols_.mul;
+    const bool add = functor->id == symbols_.add;
+    const bool sub = functor->id == symbols_.sub;
+    const bool mul = functor->id == symbols_.mul;
     if (!add && !sub && !mul)
         return;
-    const expr* lhs = f->args[0];
-    const expr* rhs = f->args[1];
+    const expr* lhs = functor->args[0];
+    const expr* rhs = functor->args[1];
     const std::optional<integer> lhs_value = find_literal_value_.find_value(lhs);
     const std::optional<integer> rhs_value = find_literal_value_.find_value(rhs);
     const bool lhs_zero = lhs_value.has_value() && lhs_value.value() == 0;
     const bool rhs_zero = rhs_value.has_value() && rhs_value.value() == 0;
     const bool lhs_one = lhs_value.has_value() && lhs_value.value() == 1;
     const bool rhs_one = rhs_value.has_value() && rhs_value.value() == 1;
-    if (lhs_value.has_value() && rhs_value.has_value()) {
-        if (add) out.push_back([result = make_literal_.make_literal(integer(lhs_value.value() + rhs_value.value()))]() { return result; });
-        if (sub) out.push_back([result = make_literal_.make_literal(integer(lhs_value.value() - rhs_value.value()))]() { return result; });
-        if (mul) out.push_back([result = make_literal_.make_literal(integer(lhs_value.value() * rhs_value.value()))]() { return result; });
+    const bool literals = lhs_value.has_value() && rhs_value.has_value();
+    if (literals) {
+        const integer sum = lhs_value.value() + rhs_value.value();
+        const integer difference = lhs_value.value() - rhs_value.value();
+        const integer product = lhs_value.value() * rhs_value.value();
+        if (add) out.push_back([result = make_literal_.make_literal(sum)]() { return result; });
+        if (sub) out.push_back([result = make_literal_.make_literal(difference)]() { return result; });
+        if (mul) out.push_back([result = make_literal_.make_literal(product)]() { return result; });
         return;
     }
     if (add && rhs_zero) out.push_back([lhs]() { return lhs; });
     if (add && lhs_zero) out.push_back([rhs]() { return rhs; });
     if (sub && rhs_zero) out.push_back([lhs]() { return lhs; });
-    if (sub && lhs == rhs) out.push_back([result = make_literal_.make_literal(0)]() { return result; });
+    if (sub && lhs == rhs) out.push_back([result = make_literal_.make_literal(integer(0))]() { return result; });
     if (mul && rhs_one) out.push_back([lhs]() { return lhs; });
     if (mul && lhs_one) out.push_back([rhs]() { return rhs; });
-    if (mul && (lhs_zero || rhs_zero)) out.push_back([result = make_literal_.make_literal(0)]() { return result; });
+    if (mul && (lhs_zero || rhs_zero))
+        out.push_back([result = make_literal_.make_literal(integer(0))]() { return result; });
 }
 
 #undef ARITH_SIMPLIFIER

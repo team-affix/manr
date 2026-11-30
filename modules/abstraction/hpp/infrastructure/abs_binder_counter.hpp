@@ -8,6 +8,8 @@
 #include "value_objects/expr.hpp"
 #include "value_objects/integer.hpp"
 
+constexpr size_t k_abs_max_binders = 1024;
+
 // How many binders a binder node itself introduces, for walking scopes: `lam(b)` binds one, `lams(k, b)` binds k.
 template<typename IFindLiteralValue>
 struct abs_binder_counter {
@@ -31,12 +33,14 @@ ABS_BINDER_COUNTER_TEMPLATE size_t ABS_BINDER_COUNTER::count_binders(const expr*
     const expr::functor* functor = std::get_if<expr::functor>(&e->content);
     if (functor == nullptr)
         return 0;
-    if (functor->id == symbols_.lambda && functor->args.size() == 1)
+    const bool lambda = functor->id == symbols_.lambda && functor->args.size() == 1;
+    if (lambda)
         return 1;
-    if (functor->id != symbols_.lambdas || functor->args.size() != 2)
+    const bool lambdas = functor->id == symbols_.lambdas && functor->args.size() == 2;
+    if (!lambdas)
         return 0;
     const std::optional<integer> count = find_literal_value_.find_value(functor->args[0]);
-    const bool valid = count.has_value() && count.value() >= 1 && count.value() <= 1024;
+    const bool valid = count.has_value() && count.value() >= 1 && count.value() <= k_abs_max_binders;
     return valid ? count.value().template convert_to<size_t>() : 0;
 }
 

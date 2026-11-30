@@ -1,6 +1,8 @@
 #ifndef SUBTERM_DETECTOR_HPP
 #define SUBTERM_DETECTOR_HPP
 
+#include <cstddef>
+#include <utility>
 #include <variant>
 #include <vector>
 #include "value_objects/expr.hpp"
@@ -28,17 +30,17 @@ SUBTERM_DETECTOR_TEMPLATE SUBTERM_DETECTOR::subterm_detector(IDetectLocal& detec
 
 SUBTERM_DETECTOR_TEMPLATE void SUBTERM_DETECTOR::detect(const expr* e, std::vector<rewrite>& out) {
     detect_local_.detect(e, out);
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (f == nullptr)
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    if (functor == nullptr)
         return;
-    for (size_t i = 0; i < f->args.size(); ++i) {
+    for (size_t position = 0; position < functor->args.size(); ++position) {
         std::vector<rewrite> arg_rewrites;
-        detect(f->args[i], arg_rewrites);
+        detect(functor->args[position], arg_rewrites);
         for (rewrite& arg_rewrite : arg_rewrites) {
-            out.push_back([this, f, i, inner = std::move(arg_rewrite)]() -> const expr* {
-                std::vector<const expr*> args = f->args;
-                args[i] = inner();
-                return make_functor_.make_functor(f->id, args);
+            out.push_back([this, functor, position, inner = std::move(arg_rewrite)]() -> const expr* {
+                std::vector<const expr*> args = functor->args;
+                args[position] = inner();
+                return make_functor_.make_functor(functor->id, args);
             });
         }
     }

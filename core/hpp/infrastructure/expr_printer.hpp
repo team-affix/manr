@@ -1,6 +1,7 @@
 #ifndef EXPR_PRINTER_HPP
 #define EXPR_PRINTER_HPP
 
+#include <cstddef>
 #include <ostream>
 #include <variant>
 #include "value_objects/expr.hpp"
@@ -9,7 +10,7 @@
 template<typename IGetSymbolName>
 struct expr_printer {
     expr_printer(IGetSymbolName& get_symbol_name);
-    void print(std::ostream& os, const expr* e) const;
+    void print(std::ostream& out, const expr* e) const;
 private:
     IGetSymbolName& get_symbol_name_;
 };
@@ -20,22 +21,23 @@ private:
 EXPR_PRINTER_TEMPLATE EXPR_PRINTER::expr_printer(IGetSymbolName& get_symbol_name)
     : get_symbol_name_(get_symbol_name) {}
 
-EXPR_PRINTER_TEMPLATE void EXPR_PRINTER::print(std::ostream& os, const expr* e) const {
-    if (const expr::var* v = std::get_if<expr::var>(&e->content)) {
-        os << '?' << v->index;
+EXPR_PRINTER_TEMPLATE void EXPR_PRINTER::print(std::ostream& out, const expr* e) const {
+    const expr::var* variable = std::get_if<expr::var>(&e->content);
+    if (variable != nullptr) {
+        out << '?' << variable->index;
         return;
     }
-    const expr::functor& f = std::get<expr::functor>(e->content);
-    os << get_symbol_name_.name(f.id);
-    if (f.args.empty())
+    const expr::functor& functor = std::get<expr::functor>(e->content);
+    out << get_symbol_name_.name(functor.id);
+    if (functor.args.empty())
         return;
-    os << '(';
-    for (size_t i = 0; i < f.args.size(); ++i) {
-        if (i > 0)
-            os << ", ";
-        print(os, f.args[i]);
+    out << '(';
+    for (size_t position = 0; position < functor.args.size(); ++position) {
+        if (position > 0)
+            out << ", ";
+        print(out, functor.args[position]);
     }
-    os << ')';
+    out << ')';
 }
 
 #undef EXPR_PRINTER

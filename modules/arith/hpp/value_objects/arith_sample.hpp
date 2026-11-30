@@ -2,11 +2,12 @@
 #define ARITH_SAMPLE_HPP
 
 #include <compare>
-#include <cstdint>
+#include "value_objects/integer.hpp"
 
+// One observation: the input and the output.
 struct arith_sample {
-    int64_t input;
-    int64_t output;
+    integer input;
+    integer output;
     auto operator<=>(const arith_sample&) const = default;
 };
 

@@ -29,7 +29,7 @@ poly_fit_rules_manifest::poly_fit_rules_manifest(
                      .majority = kernel.symbols_.intern_symbol("maj"),
                      .multiplexer = kernel.symbols_.intern_symbol("mux")}
     , index_table_()
-    , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_default_indices)
+    , index_maker_(kernel.symbols_, kernel.exprs_, index_table_, index_table_, index_table_, k_abs_prepared_indices)
     , binder_counter_(kernel.literal_table_, abs_symbols_)
     , bound_counter_(binder_counter_, abs_symbols_)
     , shifter_(index_table_, index_maker_, bound_counter_, kernel.exprs_)

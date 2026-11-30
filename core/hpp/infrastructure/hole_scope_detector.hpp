@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <utility>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -23,7 +24,7 @@ private:
     using counts_t = std::map<uint32_t, size_t>;
 
     void detect_within(const expr* e, const counts_t& whole, std::vector<rewrite>& out);
-    const counts_t& find_counts(const expr* e);
+    const counts_t& count_holes(const expr* e);
 
     IDetectRoot& detect_root_;
     IMakeFunctor& make_functor_;
@@ -40,37 +41,38 @@ HOLE_SCOPE_DETECTOR_TEMPLATE HOLE_SCOPE_DETECTOR::hole_scope_detector(IDetectRoo
     , counts_() {}
 
 HOLE_SCOPE_DETECTOR_TEMPLATE void HOLE_SCOPE_DETECTOR::detect(const expr* e, std::vector<rewrite>& out) {
-    const counts_t& whole = find_counts(e);
+    const counts_t& whole = count_holes(e);
     detect_within(e, whole, out);
 }
 
 HOLE_SCOPE_DETECTOR_TEMPLATE void HOLE_SCOPE_DETECTOR::detect_within(const expr* e,
                                                                      const counts_t& whole,
                                                                      std::vector<rewrite>& out) {
-    const counts_t& counts = find_counts(e);
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    if (counts.empty() || f == nullptr)
+    const counts_t& counts = count_holes(e);
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const bool holds_holes = !counts.empty() && functor != nullptr;
+    if (!holds_holes)
         return;
     bool owned = true;
     for (const auto& [hole, count] : counts)
         owned = owned && whole.at(hole) == count;
     if (owned)
         detect_root_.detect(e, out);
-    for (size_t i = 0; i < f->args.size(); ++i) {
+    for (size_t position = 0; position < functor->args.size(); ++position) {
         std::vector<rewrite> arg_rewrites;
-        detect_within(f->args[i], whole, arg_rewrites);
+        detect_within(functor->args[position], whole, arg_rewrites);
         for (rewrite& arg_rewrite : arg_rewrites) {
-            out.push_back([this, f, i, inner = std::move(arg_rewrite)]() -> const expr* {
-                std::vector<const expr*> args = f->args;
-                args[i] = inner();
-                return make_functor_.make_functor(f->id, args);
+            out.push_back([this, functor, position, inner = std::move(arg_rewrite)]() -> const expr* {
+                std::vector<const expr*> args = functor->args;
+                args[position] = inner();
+                return make_functor_.make_functor(functor->id, args);
             });
         }
     }
 }
 
 // How often each hole occurs in e. References stay valid: the map's nodes never move.
-HOLE_SCOPE_DETECTOR_TEMPLATE const typename HOLE_SCOPE_DETECTOR::counts_t& HOLE_SCOPE_DETECTOR::find_counts(
+HOLE_SCOPE_DETECTOR_TEMPLATE const typename HOLE_SCOPE_DETECTOR::counts_t& HOLE_SCOPE_DETECTOR::count_holes(
     const expr* e) {
     const auto known = counts_.find(e);
     if (known != counts_.end())
@@ -79,10 +81,10 @@ HOLE_SCOPE_DETECTOR_TEMPLATE const typename HOLE_SCOPE_DETECTOR::counts_t& HOLE_
     const expr::var* hole = std::get_if<expr::var>(&e->content);
     if (hole != nullptr)
         counts.emplace(hole->index, 1);
-    const expr::functor* f = std::get_if<expr::functor>(&e->content);
-    const size_t arity = f == nullptr ? 0 : f->args.size();
-    for (size_t i = 0; i < arity; ++i)
-        for (const auto& [index, count] : find_counts(f->args[i]))
+    const expr::functor* functor = std::get_if<expr::functor>(&e->content);
+    const size_t arity = functor == nullptr ? 0 : functor->args.size();
+    for (size_t position = 0; position < arity; ++position)
+        for (const auto& [index, count] : count_holes(functor->args[position]))
             counts[index] += count;
     return counts_.emplace(e, std::move(counts)).first->second;
 }

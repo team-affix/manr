@@ -21,7 +21,6 @@ private:
     IProposeHypotheses& propose_hypotheses_;
     IMakeFunction& make_function_;
     uint32_t point_symbol_;
-    std::vector<const expr*> bodies_;
 };
 
 #define ABS_CLOSING_HYPOTHESES_TEMPLATE template<typename IProposeHypotheses, typename IMakeFunction>
@@ -31,8 +30,7 @@ ABS_CLOSING_HYPOTHESES_TEMPLATE ABS_CLOSING_HYPOTHESES::abs_closing_hypotheses(
     IProposeHypotheses& propose_hypotheses, IMakeFunction& make_function, uint32_t point_symbol)
     : propose_hypotheses_(propose_hypotheses)
     , make_function_(make_function)
-    , point_symbol_(point_symbol)
-    , bodies_() {}
+    , point_symbol_(point_symbol) {}
 
 ABS_CLOSING_HYPOTHESES_TEMPLATE void ABS_CLOSING_HYPOTHESES::propose_hypotheses(
     const std::vector<pw_data_point>& points, std::vector<const expr*>& out) {
@@ -41,9 +39,9 @@ ABS_CLOSING_HYPOTHESES_TEMPLATE void ABS_CLOSING_HYPOTHESES::propose_hypotheses(
     const expr::functor* key = std::get_if<expr::functor>(&points.front().input->content);
     const bool tuple = key != nullptr && key->id == point_symbol_;
     const size_t arity = tuple ? key->args.size() : 1;
-    bodies_.clear();
-    propose_hypotheses_.propose_hypotheses(points, bodies_);
-    for (const expr* body : bodies_)
+    std::vector<const expr*> bodies;
+    propose_hypotheses_.propose_hypotheses(points, bodies);
+    for (const expr* body : bodies)
         out.push_back(make_function_.make_function(arity, body));
 }
 
