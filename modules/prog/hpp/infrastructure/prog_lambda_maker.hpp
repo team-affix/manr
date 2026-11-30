@@ -13,6 +13,8 @@ struct prog_lambda_maker {
     prog_lambda_maker(IMakeLiteral& make_literal, IMakeFunctor& make_functor, prog_symbols symbols);
     const expr* make_lambda(size_t parameters, const expr* body);
 private:
+    static constexpr size_t k_min_lams_parameters = 3;
+
     IMakeLiteral& make_literal_;
     IMakeFunctor& make_functor_;
     prog_symbols symbols_;
@@ -28,9 +30,9 @@ PROG_LAMBDA_MAKER_TEMPLATE PROG_LAMBDA_MAKER::prog_lambda_maker(IMakeLiteral& ma
     , symbols_(symbols) {}
 
 PROG_LAMBDA_MAKER_TEMPLATE const expr* PROG_LAMBDA_MAKER::make_lambda(size_t parameters, const expr* body) {
-    if (parameters >= 3)
-        return make_functor_.make_functor(symbols_.lambdas,
-                                          {make_literal_.make_literal(integer(static_cast<long>(parameters))), body});
+    const bool many = parameters >= k_min_lams_parameters;
+    if (many)
+        return make_functor_.make_functor(symbols_.lambdas, {make_literal_.make_literal(integer(parameters)), body});
     const expr* function = body;
     for (size_t parameter = 0; parameter < parameters; ++parameter)
         function = make_functor_.make_functor(symbols_.lambda, {function});

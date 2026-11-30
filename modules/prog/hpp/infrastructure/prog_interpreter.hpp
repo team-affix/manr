@@ -43,12 +43,20 @@ private:
     using env_t = std::shared_ptr<const prog_frame>;
     using values_t = std::vector<const expr*>;
 
+    static constexpr size_t k_max_lams_arity = 8;
+    static constexpr size_t k_max_exponent = 64;
+
     std::optional<prog_value> evaluate(const expr* e, const env_t& env, size_t& steps);
     std::optional<const expr*> evaluate_data(const expr* e, const env_t& env, size_t& steps);
+    static std::optional<prog_value> find_binding(const env_t& env, size_t index);
+    std::optional<prog_value> evaluate_application(const expr::functor& functor, const env_t& env, size_t& steps);
+    std::optional<prog_value> evaluate_piecewise(const expr::functor& functor, const env_t& env, size_t& steps);
     std::optional<prog_value> evaluate_higher_order(const expr::functor& functor, const env_t& env, size_t& steps);
+    std::optional<prog_value> evaluate_zip_with(const prog_value& function, const values_t& data, size_t& steps);
     std::optional<const expr*> evaluate_operation(const expr::functor& functor, const env_t& env, size_t& steps);
     std::optional<const expr*> evaluate_number_operation(uint32_t symbol, const values_t& args);
     std::optional<const expr*> evaluate_list_operation(uint32_t symbol, const values_t& args);
+    static values_t collect_distinct(const values_t& elements);
     std::optional<const expr*> evaluate_record_operation(const values_t& args);
     std::optional<const expr*> evaluate_graph_operation(const values_t& args);
     std::optional<prog_value> apply(const prog_value& function, const values_t& args, size_t& steps);
@@ -121,59 +129,30 @@ PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate(c
         return make_data(e);
     const expr::functor& functor = std::get<expr::functor>(e->content);
     const std::optional<size_t> index = find_index_.find_index(e);
-    if (index.has_value()) {
-        env_t frame = env;
-        for (size_t k = 0; k < index.value() && frame != nullptr; ++k)
-            frame = frame->next;
-        if (frame == nullptr)
-            return std::nullopt;
-        return frame->value;
-    }
+    if (index.has_value())
+        return find_binding(env, index.value());
     if (functor.args.empty())
         return make_data(e);
     if (functor.id == symbols_.lambda && functor.args.size() == 1)
         return prog_value{.data = nullptr, .body = functor.args[0], .arity = 1, .captured = env};
     if (functor.id == symbols_.lambdas && functor.args.size() == 2) {
         const std::optional<integer> count = find_literal_value_.find_value(functor.args[0]);
-        if (!count.has_value() || count.value() < 1 || count.value() > 8)
+        const bool valid_arity = count.has_value() && count.value() >= 1 && count.value() <= k_max_lams_arity;
+        if (!valid_arity)
             return std::nullopt;
         return prog_value{.data = nullptr, .body = functor.args[1], .arity = static_cast<size_t>(count.value()),
                           .captured = env};
     }
-    if (functor.id == symbols_.application && functor.args.size() >= 2) {
-        const std::optional<prog_value> function = evaluate(functor.args[0], env, steps);
-        if (!function.has_value())
-            return std::nullopt;
-        values_t args;
-        for (size_t i = 1; i < functor.args.size(); ++i) {
-            const std::optional<const expr*> arg = evaluate_data(functor.args[i], env, steps);
-            if (!arg.has_value())
-                return std::nullopt;
-            args.push_back(arg.value());
-        }
-        return apply(function.value(), args, steps);
-    }
+    if (functor.id == symbols_.application && functor.args.size() >= 2)
+        return evaluate_application(functor, env, steps);
     if (functor.id == symbols_.binding && functor.args.size() == 2) {
         const std::optional<prog_value> bound = evaluate(functor.args[0], env, steps);
         if (!bound.has_value())
             return std::nullopt;
         return evaluate(functor.args[1], push(env, bound.value()), steps);
     }
-    if (functor.id == symbols_.piecewise) {
-        for (size_t i = 0; i + 1 < functor.args.size(); ++i) {
-            const expr::functor* branch = std::get_if<expr::functor>(&functor.args[i]->content);
-            if (branch == nullptr || branch->id != symbols_.region || branch->args.size() != 2)
-                return std::nullopt;
-            const std::optional<const expr*> truth = evaluate_data(branch->args[0], env, steps);
-            const std::optional<integer> value =
-                truth.has_value() ? find_literal_value_.find_value(truth.value()) : std::optional<integer>{};
-            if (!value.has_value())
-                return std::nullopt;
-            if (value.value() != 0)
-                return evaluate(branch->args[1], env, steps);
-        }
-        return evaluate(functor.args.back(), env, steps);
-    }
+    if (functor.id == symbols_.piecewise)
+        return evaluate_piecewise(functor, env, steps);
     const bool higher_order = functor.id == symbols_.map || functor.id == symbols_.filter || functor.id == symbols_.fold
                               || functor.id == symbols_.scan || functor.id == symbols_.zip_with
                               || functor.id == symbols_.tree_fold;
@@ -193,6 +172,51 @@ PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_
     return value.value().data;
 }
 
+// the value bound `index` frames out (`#0` the innermost); none past the outermost
+PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::find_binding(const env_t& env, size_t index) {
+    env_t frame = env;
+    for (size_t step = 0; step < index && frame != nullptr; ++step)
+        frame = frame->next;
+    if (frame == nullptr)
+        return std::nullopt;
+    return frame->value;
+}
+
+// app(f, a1, ..., ak): the function applied to the arguments' values
+PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate_application(
+    const expr::functor& functor, const env_t& env, size_t& steps) {
+    const std::optional<prog_value> function = evaluate(functor.args[0], env, steps);
+    if (!function.has_value())
+        return std::nullopt;
+    values_t args;
+    for (size_t position = 1; position < functor.args.size(); ++position) {
+        const std::optional<const expr*> arg = evaluate_data(functor.args[position], env, steps);
+        if (!arg.has_value())
+            return std::nullopt;
+        args.push_back(arg.value());
+    }
+    return apply(function.value(), args, steps);
+}
+
+// pw(when(c, v), ..., d): the value of the first branch whose condition holds, else the default's
+PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate_piecewise(
+    const expr::functor& functor, const env_t& env, size_t& steps) {
+    for (size_t position = 0; position + 1 < functor.args.size(); ++position) {
+        const expr::functor* branch = std::get_if<expr::functor>(&functor.args[position]->content);
+        const bool guarded = branch != nullptr && branch->id == symbols_.region && branch->args.size() == 2;
+        if (!guarded)
+            return std::nullopt;
+        const std::optional<const expr*> truth = evaluate_data(branch->args[0], env, steps);
+        const std::optional<integer> value =
+            truth.has_value() ? find_literal_value_.find_value(truth.value()) : std::optional<integer>{};
+        if (!value.has_value())
+            return std::nullopt;
+        if (value.value() != 0)
+            return evaluate(branch->args[1], env, steps);
+    }
+    return evaluate(functor.args.back(), env, steps);
+}
+
 // map, filter, fold, scan, zipwith over lists and tfold over trees: a function and the data it runs over
 PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate_higher_order(
     const expr::functor& functor, const env_t& env, size_t& steps) {
@@ -203,8 +227,8 @@ PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate_h
     if (!function.has_value() || function.value().data != nullptr)
         return std::nullopt;
     values_t data;
-    for (size_t i = 1; i < functor.args.size(); ++i) {
-        const std::optional<const expr*> value = evaluate_data(functor.args[i], env, steps);
+    for (size_t position = 1; position < functor.args.size(); ++position) {
+        const std::optional<const expr*> value = evaluate_data(functor.args[position], env, steps);
         if (!value.has_value())
             return std::nullopt;
         data.push_back(value.value());
@@ -216,21 +240,9 @@ PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate_h
     const std::optional<values_t> elements = find_elements_.find_elements(data.back());
     if (!elements.has_value())
         return std::nullopt;
+    if (functor.id == symbols_.zip_with)
+        return evaluate_zip_with(function.value(), data, steps);
     values_t result;
-    if (functor.id == symbols_.zip_with) {
-        const std::optional<values_t> others = find_elements_.find_elements(data[1]);
-        const std::optional<values_t> firsts = find_elements_.find_elements(data[0]);
-        if (!others.has_value() || !firsts.has_value())
-            return std::nullopt;
-        for (size_t i = 0; i < firsts.value().size() && i < others.value().size(); ++i) {
-            const std::optional<const expr*> value = apply_data(function.value(), {firsts.value()[i], others.value()[i]},
-                                                                steps);
-            if (!value.has_value())
-                return std::nullopt;
-            result.push_back(value.value());
-        }
-        return make_data(make_list_.make_list(result));
-    }
     const expr* running = functor.id == symbols_.fold || functor.id == symbols_.scan ? data[0] : nullptr;
     const bool right = functor.id == symbols_.fold;
     for (size_t position = 0; position < elements.value().size(); ++position) {
@@ -259,6 +271,26 @@ PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate_h
     }
     if (functor.id == symbols_.fold)
         return make_data(running);
+    return make_data(make_list_.make_list(result));
+}
+
+// zipwith(f, xs, ys): f over the elements of xs and ys pairwise, as far as the shorter goes
+PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::evaluate_zip_with(const prog_value& function,
+                                                                                        const values_t& data,
+                                                                                        size_t& steps) {
+    const std::optional<values_t> others = find_elements_.find_elements(data[1]);
+    const std::optional<values_t> firsts = find_elements_.find_elements(data[0]);
+    if (!others.has_value() || !firsts.has_value())
+        return std::nullopt;
+    values_t result;
+    const size_t pairs = std::min(firsts.value().size(), others.value().size());
+    for (size_t position = 0; position < pairs; ++position) {
+        const std::optional<const expr*> value =
+            apply_data(function, {firsts.value()[position], others.value()[position]}, steps);
+        if (!value.has_value())
+            return std::nullopt;
+        result.push_back(value.value());
+    }
     return make_data(make_list_.make_list(result));
 }
 
@@ -316,7 +348,8 @@ PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_
         return make_truth(args[0] == args[1]);
     }
     if (symbol == symbols_.pow) {
-        const bool small = numbers[1].has_value() && numbers[1].value() >= 0 && numbers[1].value() <= 64;
+        const bool small =
+            numbers[1].has_value() && numbers[1].value() >= 0 && numbers[1].value() <= k_max_exponent;
         if (small && holds_hole(args[0]))
             return make_functor_.make_functor(symbol, args);
         if (!literal || !small)
@@ -388,7 +421,7 @@ PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_
     if (!elements.has_value())
         return std::nullopt;
     if (symbol == symbols_.length)
-        return make_literal_.make_literal(integer(static_cast<long>(elements.value().size())));
+        return make_literal_.make_literal(integer(elements.value().size()));
     if ((symbol == symbols_.head || symbol == symbols_.tail) && elements.value().empty())
         return std::nullopt;
     if (symbol == symbols_.head)
@@ -399,13 +432,8 @@ PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_
         std::reverse(elements.value().begin(), elements.value().end());
         return make_list_.make_list(elements.value());
     }
-    if (symbol == symbols_.unique) {
-        values_t firsts;
-        for (const expr* element : elements.value())
-            if (std::find(firsts.begin(), firsts.end(), element) == firsts.end())
-                firsts.push_back(element);
-        return make_list_.make_list(firsts);
-    }
+    if (symbol == symbols_.unique)
+        return make_list_.make_list(collect_distinct(elements.value()));
     std::vector<integer> sorted;
     for (const expr* element : elements.value()) {
         const std::optional<integer> value = find_literal_value_.find_value(element);
@@ -420,6 +448,18 @@ PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_
     return make_list_.make_list(made);
 }
 
+// the first occurrence of each element, in order
+PROG_INTERPRETER_TEMPLATE typename PROG_INTERPRETER::values_t PROG_INTERPRETER::collect_distinct(
+    const values_t& elements) {
+    values_t firsts;
+    for (const expr* element : elements) {
+        const bool seen = std::find(firsts.begin(), firsts.end(), element) != firsts.end();
+        if (!seen)
+            firsts.push_back(element);
+    }
+    return firsts;
+}
+
 // field(i, r): the i-th argument of the record r
 PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_record_operation(
     const values_t& args) {
@@ -428,7 +468,7 @@ PROG_INTERPRETER_TEMPLATE std::optional<const expr*> PROG_INTERPRETER::evaluate_
     const std::optional<integer> position = find_literal_value_.find_value(args[0]);
     const expr::functor* record = std::get_if<expr::functor>(&args[1]->content);
     const bool readable = position.has_value() && record != nullptr && position.value() >= 0
-                          && position.value() < static_cast<long>(record->args.size());
+                          && position.value() < integer(record->args.size());
     if (!readable)
         return std::nullopt;
     return record->args[static_cast<size_t>(position.value())];
@@ -480,11 +520,12 @@ PROG_INTERPRETER_TEMPLATE std::optional<prog_value> PROG_INTERPRETER::apply(cons
     prog_value current = function;
     size_t taken = 0;
     while (true) {
-        if (current.data != nullptr || current.arity > args.size() - taken)
+        const bool takes_share = current.data == nullptr && current.arity <= args.size() - taken;
+        if (!takes_share)
             return std::nullopt;
         env_t env = current.captured;
-        for (size_t i = 0; i < current.arity; ++i)
-            env = push(env, make_data(args[taken + i]));
+        for (size_t parameter = 0; parameter < current.arity; ++parameter)
+            env = push(env, make_data(args[taken + parameter]));
         taken += current.arity;
         const std::optional<prog_value> value = evaluate(current.body, env, steps);
         if (!value.has_value() || taken == args.size())

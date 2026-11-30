@@ -46,8 +46,8 @@ TEST_F(ProgProgramFinderTest, TheProgramIsEnumeratedOverTheSpecificationAsItIs) 
 }
 
 TEST_F(ProgProgramFinderTest, OnlyTheFirstEnvironmentsAreProbes) {
-    const prog_spec large = spec(k_prog_default_max_probes + 6);
-    EXPECT_CALL(enumerate, enumerate(AllOf(Field(&prog_enumeration::envs, SizeIs(k_prog_default_max_probes)),
+    const prog_spec large = spec(k_prog_max_probes + 6);
+    EXPECT_CALL(enumerate, enumerate(AllOf(Field(&prog_enumeration::envs, SizeIs(k_prog_max_probes)),
                                            Field(&prog_enumeration::spec, large))))
         .WillOnce(Return(&program));
     EXPECT_EQ(finder.find_program(large, 9, 500), std::optional<const expr*>(&program));

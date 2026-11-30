@@ -1,6 +1,7 @@
 #ifndef PROG_VALUE_HPP
 #define PROG_VALUE_HPP
 
+#include <compare>
 #include <cstddef>
 #include <memory>
 #include "value_objects/expr.hpp"
@@ -16,11 +17,13 @@ struct prog_value {
     const expr* body;
     size_t arity;
     std::shared_ptr<const prog_frame> captured;
+    auto operator<=>(const prog_value&) const = default;
 };
 
 struct prog_frame {
     prog_value value;
     std::shared_ptr<const prog_frame> next;
+    auto operator<=>(const prog_frame&) const = default;
 };
 
 #endif

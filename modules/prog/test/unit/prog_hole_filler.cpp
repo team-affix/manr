@@ -54,9 +54,9 @@ TEST_F(ProgHoleFillerTest, TheContentIsEnumeratedInTheHolesScopeAndCheckedThroug
 }
 
 TEST_F(ProgHoleFillerTest, OnlyTheFirstScopeEnvironmentsAreSearched) {
-    EXPECT_CALL(enumerate, enumerate(Field(&prog_enumeration::envs, SizeIs(k_prog_default_max_scope_envs))))
+    EXPECT_CALL(enumerate, enumerate(Field(&prog_enumeration::envs, SizeIs(k_prog_max_scope_envs))))
         .WillOnce(Return(&filled));
-    EXPECT_EQ(filler.fill_hole(hole(k_prog_default_max_scope_envs + 10, 3)), std::optional<const expr*>(&filled));
+    EXPECT_EQ(filler.fill_hole(hole(k_prog_max_scope_envs + 10, 3)), std::optional<const expr*>(&filled));
 }
 
 TEST_F(ProgHoleFillerTest, AHoleWithoutAScopeIsNotFilled) {

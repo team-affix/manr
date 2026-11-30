@@ -2,6 +2,7 @@
 #define PROG_RELATION_MATCHER_HPP
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -17,6 +18,8 @@ struct prog_relation_matcher {
     prog_relation_matcher(IFindLiteralValue& find_literal_value, IFindElements& find_elements);
     bool match(uint8_t relation, const expr* value, const expr* wanted) const;
 private:
+    static bool holds_subsequence(const std::vector<const expr*>& values, const std::vector<const expr*>& wanted);
+
     IFindLiteralValue& find_literal_value_;
     IFindElements& find_elements_;
 };
@@ -44,13 +47,8 @@ PROG_RELATION_MATCHER_TEMPLATE bool PROG_RELATION_MATCHER::match(uint8_t relatio
         return false;
     std::vector<const expr*> left = got.value();
     std::vector<const expr*> right = want.value();
-    if (relation == k_prog_relation_supersequence) {
-        size_t matched = 0;
-        for (const expr* element : left)
-            if (matched < right.size() && right[matched] == element)
-                ++matched;
-        return matched == right.size();
-    }
+    if (relation == k_prog_relation_supersequence)
+        return holds_subsequence(left, right);
     std::sort(left.begin(), left.end());
     std::sort(right.begin(), right.end());
     if (relation == k_prog_relation_set) {
@@ -58,6 +56,18 @@ PROG_RELATION_MATCHER_TEMPLATE bool PROG_RELATION_MATCHER::match(uint8_t relatio
         right.erase(std::unique(right.begin(), right.end()), right.end());
     }
     return left == right;
+}
+
+// whether the values hold the wanted ones in order, maybe with others between
+PROG_RELATION_MATCHER_TEMPLATE bool PROG_RELATION_MATCHER::holds_subsequence(const std::vector<const expr*>& values,
+                                                                             const std::vector<const expr*>& wanted) {
+    size_t matched = 0;
+    for (const expr* element : values) {
+        const bool next = matched < wanted.size() && wanted[matched] == element;
+        if (next)
+            ++matched;
+    }
+    return matched == wanted.size();
 }
 
 #undef PROG_RELATION_MATCHER

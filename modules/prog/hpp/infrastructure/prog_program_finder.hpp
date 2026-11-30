@@ -9,11 +9,11 @@
 #include "value_objects/prog_enumeration.hpp"
 #include "value_objects/prog_spec.hpp"
 
-constexpr size_t k_prog_default_max_probes = 24;
+constexpr size_t k_prog_max_probes = 24;
 
 // The smallest program that meets a specification (`prog_spec`: environments, outputs, and the relation a value must
 // have to its output), of at most `max_size` nodes and `max_terms` terms, by enumeration: over the first
-// `k_prog_default_max_probes` environments (the probes), a candidate then checked on the rest.
+// `k_prog_max_probes` environments (the probes), a candidate then checked on the rest.
 template<typename IEnumerate>
 struct prog_program_finder {
     prog_program_finder(IEnumerate& enumerate);
@@ -33,7 +33,7 @@ PROG_PROGRAM_FINDER_TEMPLATE std::optional<const expr*> PROG_PROGRAM_FINDER::fin
                                                                                           size_t max_terms) {
     if (spec.envs.empty())
         return std::nullopt;
-    const size_t probes = std::min(spec.envs.size(), k_prog_default_max_probes);
+    const size_t probes = std::min(spec.envs.size(), k_prog_max_probes);
     return enumerate_.enumerate(prog_enumeration{
         .envs = std::vector<std::vector<const expr*>>(spec.envs.begin(), spec.envs.begin() + static_cast<long>(probes)),
         .exemplars = spec.outputs,
