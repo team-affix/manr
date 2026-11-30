@@ -26,15 +26,14 @@ Soundness is preserved by induction: the start state fits `D`, and every rewrite
 
 ## Cuts and seen inputs
 
-An expression is a computation graph. Evaluating it on every input in `D` sends values along its edges.
+The model is a nested tree of `node`s (see "Representation"). Evaluating it on every input in `D` sends values
+along its edges.
 
-- A **cut** is a connected fragment of that graph. The edges entering it are its **inputs**; the edge leaving it is
-  its output. In a tree, a cut is a node together with a frontier of descendant positions where it stops: a subterm
-  with some of its own subterms taken out as inputs. Variables bound outside the fragment and used inside it (de
-  Bruijn indices `#k`) are inputs too.
+- A **cut** is a connected fragment within one context. The edges entering it are its **inputs**; the edge leaving it
+  is its output: a node together with a frontier of descendants where it stops, those descendants taken out as inputs.
 - The **seen inputs** `I_j` of a cut `j` are the distinct tuples of values that arrive on `j`'s inputs while the root
-  is evaluated on `D`. With each tuple comes the output `j` produced for it. Under a binder a cut can see more tuples
-  than `D` has rows: a cut inside the function a `map` applies sees one tuple per element.
+  is evaluated on `D`. With each tuple comes the output `j` produced for it. A cut in a child context can see more
+  tuples than `D` has rows: a cut inside the body a `map` runs sees one tuple per element.
 - The **root** is a cut whose seen inputs are the inputs of `D`, and whose outputs are the labels. Fitting the data is
   the rule below applied at the root.
 
@@ -109,7 +108,7 @@ comes from one of three sources, all feeding the same check:
 ### Eager detectors
 
 A detector that recognizes a hard shape resolves its unknowns **internally** and emits only a finished term, or
-nothing. To propose `fold(lam(lam(BODY)), 0, #0)`, it derives the step's input/output pairs and fits `BODY` on them as
+nothing. To propose a `fold` whose function is a body `BODY`, it derives the step's input/output pairs and fits `BODY` on them as
 an ordinary call (to a synthesizer, the enumerator, or the same fitting service recursively, under a budget). If no
 body comes back, it does not fire.
 
@@ -204,24 +203,23 @@ An arm that is never run has no rows: its seen set is empty.
 
 **The core is domain-free.** It owns:
 
-- expressions (hash-consed, closed), symbols, the printer and the cost measure;
-- evaluation, and tracing: the seen inputs and outputs at each position, including under binders;
+- values (`expr`: closed, hash-consed), the model (`node`), symbols, the printer and the cost measure;
+- evaluation (`evaluate()`), and tracing: a column at every node, one row per activation of its context;
 - cuts: enumerating bounded cuts and reading their seen inputs;
 - the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
 - the enumerator (the floor), and the search over replacements.
 
 **A domain supplies:**
 
-- **Primitives**: functors and what they compute. A primitive is a named definition over a small kernel (`lam`,
-  `fold`, `rec`, literals) with an optional native evaluator for speed. Primitives exist only for very common
+- **Primitives**: functors and what they compute. A primitive is a named definition over a small kernel (`fold`,
+  `rec`, literals) with an optional native evaluator for speed. Primitives exist only for very common
   concepts (`reverse` on lists); everything else is built from them.
 - **Canonical values.** Value equality is only domain-free when values are canonical: `2/4` and `1/2` must compare
   equal, sets need an order. Values that are not finite data need a finite observation: an infinite sequence is
-  compared on a prefix, a function flowing through a cut by its applications to the arguments it is actually applied
-  to.
+  compared on a prefix. Values are never functions.
 - **Laws** of its primitives, including the definitional ones (unfold a primitive into its definition, fold a
   definition back into the primitive), and normal forms, which make syntactically different but equal terms one term
-  so interning finds more matches.
+  so more matches are found.
 - **Synthesizers**, registered by the type signature of the cuts they fit (`int → int`, `bool^k → bool`,
   `(list, int) → int`), and **deterministic inverses** for eager decomposition.
 - **Cheap filters**: necessary conditions (a modular fingerprint, a degree from finite differences) that reject a

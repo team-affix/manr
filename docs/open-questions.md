@@ -7,17 +7,14 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 - **The start state.** Is the data a lookup-table functor inside the expression (`table(case(in, out), ...)`), or is
   the expression only the model, with `D` held beside it as the root's seen inputs? The second keeps the expression
   free of data; the first makes the start state an ordinary expression the rule can shrink.
-- **Inputs at the root.** How a model refers to its inputs: one de Bruijn index per input under `lams(k, ...)`, as
-  before, or something else.
+- **Inputs at the root.** How a model refers to its inputs.
 - **Multi-output cuts.** In a tree a connected fragment has one output. With shared subterms (a DAG) a fragment can
   have several. Are those cuts, or only single-output ones?
 
 ## Tracing
 
-- **Cost of tracing.** Seen inputs at every position, including under binders, after every replacement. Only the
+- **Cost of tracing.** Seen inputs at every position, including in child contexts, after every replacement. Only the
   replaced interior needs tracing again, but the data structure for an incremental trace is not designed.
-- **Function values.** A value that is a function (a `lam` handed to `map`) is observed by its applications. Which
-  applications: those made during evaluation on `D`, presumably, but this needs a precise definition.
 
 ## Cuts
 
