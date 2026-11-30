@@ -10,16 +10,17 @@ struct ExprPoolTest : ::testing::Test {
 }
 
 TEST_F(ExprPoolTest, StructurallyEqualFunctorsShareOneAddress) {
-    const expr* a = pool.make_functor(1, {pool.make_var(0)});
-    const expr* b = pool.make_functor(1, {pool.make_var(0)});
+    const expr* a = pool.make_functor(1, {pool.make_functor(0, {})});
+    const expr* b = pool.make_functor(1, {pool.make_functor(0, {})});
     EXPECT_EQ(a, b);
     EXPECT_EQ(pool.size(), 2u);
 }
 
 TEST_F(ExprPoolTest, DifferentArgumentsGiveDifferentAddresses) {
-    EXPECT_NE(pool.make_functor(1, {pool.make_var(0)}), pool.make_functor(1, {pool.make_var(1)}));
+    EXPECT_NE(pool.make_functor(1, {pool.make_functor(0, {})}), pool.make_functor(1, {pool.make_functor(2, {})}));
 }
 
-TEST_F(ExprPoolTest, AVarAndANullaryFunctorWithTheSameNumberDiffer) {
-    EXPECT_NE(pool.make_var(3), pool.make_functor(3, {}));
+TEST_F(ExprPoolTest, DifferentFunctorsWithTheSameArgumentsDiffer) {
+    const expr* leaf = pool.make_functor(0, {});
+    EXPECT_NE(pool.make_functor(1, {leaf}), pool.make_functor(2, {leaf}));
 }

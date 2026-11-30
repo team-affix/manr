@@ -3,17 +3,12 @@
 
 #include <compare>
 #include <cstdint>
-#include <variant>
 #include <vector>
 
+// A closed expression: a functor applied to its arguments. There are no free variables.
 struct expr {
-    struct functor {
-        uint32_t id;
-        std::vector<const expr*> args;
-        auto operator<=>(const functor&) const = default;
-    };
-    struct var  { uint32_t index; auto operator<=>(const var&) const = default; };
-    std::variant<functor, var> content;
+    uint32_t id;
+    std::vector<const expr*> args;
     auto operator<=>(const expr&) const = default;
 };
 

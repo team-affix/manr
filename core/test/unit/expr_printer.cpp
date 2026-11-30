@@ -18,6 +18,7 @@ struct MockGetSymbolName {
 struct ExprPrinterTest : ::testing::Test {
     std::string f_name{"f"};
     std::string a_name{"a"};
+    std::string b_name{"b"};
     NiceMock<MockGetSymbolName> get_symbol_name;
     expr_printer<MockGetSymbolName> printer{get_symbol_name};
     expr_pool pool{};
@@ -26,12 +27,13 @@ struct ExprPrinterTest : ::testing::Test {
     void SetUp() override {
         ON_CALL(get_symbol_name, name(0)).WillByDefault(ReturnRef(f_name));
         ON_CALL(get_symbol_name, name(1)).WillByDefault(ReturnRef(a_name));
+        ON_CALL(get_symbol_name, name(2)).WillByDefault(ReturnRef(b_name));
     }
 };
 
 }
 
-TEST_F(ExprPrinterTest, PrintsFunctorsWithArgumentsAndExtensionTermsWithAQuestionMark) {
-    printer.print(os, pool.make_functor(0, {pool.make_functor(1, {}), pool.make_var(2)}));
-    EXPECT_EQ(os.str(), "f(a, ?2)");
+TEST_F(ExprPrinterTest, PrintsFunctorsWithArgumentsAndNullaryFunctorsByName) {
+    printer.print(os, pool.make_functor(0, {pool.make_functor(1, {}), pool.make_functor(2, {})}));
+    EXPECT_EQ(os.str(), "f(a, b)");
 }

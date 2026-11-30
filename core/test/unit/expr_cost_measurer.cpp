@@ -12,7 +12,6 @@ struct ExprCostMeasurerTest : ::testing::Test {
 }
 
 TEST_F(ExprCostMeasurerTest, ALeafCostsOne) {
-    EXPECT_EQ(cost_measurer.measure_cost(pool.make_var(0)), 1u);
     EXPECT_EQ(cost_measurer.measure_cost(pool.make_functor(0, {})), 1u);
 }
 

@@ -12,7 +12,6 @@
 // structural equality and a search can detect a revisited expression in O(1).
 struct expr_pool {
     const expr* make_functor(uint32_t id, const std::vector<const expr*>& args);
-    const expr* make_var(uint32_t index);
     size_t size() const;
 private:
     const expr* intern(expr&&);
