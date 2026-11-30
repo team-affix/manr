@@ -42,8 +42,9 @@ inputs belong to its position: they depend on the context, and change when the t
 
 ## The rule
 
-There are two kinds of rewrite: the rule below, within one context, and laws that move computation between
-contexts ("Laws between contexts").
+There are at least two kinds of rewrite: the cut-based rule below, within one context, and rewrites that need no
+cuts. Those can be domain-free, like the laws that move computation between contexts ("Laws between contexts"), or
+domain-specific.
 
 > **A cut `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring `w` of `t`'s inputs to `j`'s input
 > edges such that `(t ∘ w)` produces, on every tuple in `I_j`, the output `j` produced there.
@@ -63,8 +64,8 @@ contexts ("Laws between contexts").
 
 A cut never crosses a context, so the rule only rewrites within one. Some rewrites change which context a node lives
 in: inlining a body, lifting a subterm that reads only captured variables out of a body, floating a `let`, fusing two
-`map`s into one body. These are laws: they hold on every input, so they need no cuts and no seen inputs. They are a
-second kind of rewrite, not an instance of the rule. They are domain-free; whether they live in the core or in a
+`map`s into one body. These are laws: they hold on every input, so they need no cuts and no seen inputs. They are
+rewrites of a kind other than the rule. They are domain-free; whether they live in the core or in a
 module off the core is not decided.
 
 ### Extension: the case read from the trace

@@ -13,7 +13,8 @@ work, and `docs/open-questions.md` for what is not decided. In short:
 - **The one rule.** A cut `t` can replace a cut `j` iff `t ≡ j (mod I_j)`, where `I_j` is the set of input tuples seen
   at `j` while the root is evaluated on the data (under a wiring of `t`'s inputs to `j`'s input edges). `t` is checked
   by evaluating it on demand. Laws within one context are the same rule, holding on every input.
-  Laws that move computation between contexts (inlining, lifting, floating a `let`) are a second kind of rewrite.
+  There are other kinds of rewrite that need no cuts, domain-free (laws that move computation between contexts:
+  inlining, lifting, floating a `let`) or domain-specific.
 - **Extension** (`I_B ⊇ I_A` and equal outputs on `I_A`) implies the rule, is read off the trace with no evaluation,
   and is transitive.
 - **Detectors are eager**: they resolve unknowns internally and emit a finished term, or nothing.
