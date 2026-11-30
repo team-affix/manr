@@ -12,8 +12,8 @@ that chooses it is smallness.
 
 - **Smallest** means the fewest nodes over a fixed vocabulary of functors. A model is better when it is shorter, so a
   model earns its size by explaining more.
-- **Inputs and outputs are values of any domain**: numbers, tuples, lists, trees, graphs; never functions.
-  An output can be a different kind of value than its input.
+- **Inputs and outputs are values of any domain**: numbers, tuples, lists, trees, graphs. An output can be a
+  different kind of value than its input. Data never contains functions.
 
 ## Semantics, not syntax
 
