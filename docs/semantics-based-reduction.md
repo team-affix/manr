@@ -42,7 +42,8 @@ inputs belong to its position: they depend on the context, and change when the t
 
 ## The rule
 
-There is one kind of rewrite.
+There are two kinds of rewrite: the rule below, within one context, and laws that move computation between
+contexts ("Laws between contexts").
 
 > **A cut `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring `w` of `t`'s inputs to `j`'s input
 > edges such that `(t ∘ w)` produces, on every tuple in `I_j`, the output `j` produced there.
@@ -54,9 +55,17 @@ There is one kind of rewrite.
   another cut of the same expression, finding the wiring is part of the check.
 - **Why it is sound.** `t` reproduces `j`'s outputs on everything that reaches `j`, so every value outside `j` is
   unchanged, and the root still fits `D`.
-- **Laws are the same rule.** A law (`x + 0 → x`, map fusion, reverses cancelling) is a replacement that agrees on
-  every input, so it agrees on `I_j` whatever `I_j` is. A law may skip the check; that is an optimization, not a
-  second kind of rule.
+- **Laws within one context are the same rule.** A law (`x + 0 → x`, reverses cancelling) is a replacement that
+  agrees on every input, so it agrees on `I_j` whatever `I_j` is. A law may skip the check; that is an optimization,
+  not a second kind of rule.
+
+### Laws between contexts
+
+A cut never crosses a context, so the rule only rewrites within one. Some rewrites change which context a node lives
+in: inlining a body, lifting a subterm that reads only captured variables out of a body, floating a `let`, fusing two
+`map`s into one body. These are laws: they hold on every input, so they need no cuts and no seen inputs. They are a
+second kind of rewrite, not an instance of the rule. They are domain-free; whether they live in the core or in a
+module off the core is not decided.
 
 ### Extension: the case read from the trace
 

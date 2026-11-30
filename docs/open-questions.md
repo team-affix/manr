@@ -31,8 +31,8 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Moving between contexts
 
-- **Laws that move computation between contexts**: inlining a body, lifting a capture out, floating a `let`. Which
-  belong to the core?
+- **Laws that move computation between contexts**: inlining a body, lifting a capture out, floating a `let`, map
+  fusion. Do they live in the core or in a module off the core?
 
 ## Search
 
