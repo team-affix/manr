@@ -4,6 +4,10 @@ description: Overarching code philosophy — simplicity, symmetry, organization
 
 # Code Philosophy
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 - PREFER SIMPLER CODE above all. Reach for the least abstraction that works.
 - DRY is a tool, not a goal. Sometimes de-duplicate; other times (e.g. tests)
   choose less abstraction and accept some repetition for clarity.

@@ -4,6 +4,10 @@ description: Dependency injection, template collaborators, and strategy interfac
 
 # Dependency Injection & Behavior Swapping
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 - Swap behavior with templates, not inheritance. The ONLY allowed use of
   inheritance is the manifest naming trick (`struct x_t : y<...> { using y<...>::y; };`).
 - Inject collaborators through TEMPLATE parameters, never as concrete types. A

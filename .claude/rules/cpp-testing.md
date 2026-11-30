@@ -4,6 +4,9 @@ description: Unit vs integration testing — definitions, rules, and how to choo
 
 # Testing: Unit vs Integration
 
+**Test code has its own rules**: this file, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md` and
+`cpp-testing-policy.md`. The other rules in `.claude/rules/` cover non-test source only and do not apply to tests.
+
 Uses Google Test + Google Mock. For timely local dev prefer the `_fast` debug
 variant (e.g. `make core_debug_fast`).
 

@@ -4,11 +4,15 @@ description: Struct and member design conventions for C++ types
 
 # Type & Member Design
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 - Use `struct`, never `class`.
 - One outermost type per file (source code). Nested subtypes of that type are
   fine; do not define unrelated types in the same file. The ONLY exception is a
   genuine circular dependency between two types that cannot otherwise be broken —
-  then they may share a file. Test code is exempt from this rule.
+  then they may share a file.
 - No public member variables, EXCEPT value objects (plain data + `operator<=>`).
   Value objects may only have member functions that assist construction.
 - No default member initializers. Do NOT set member values in the class/struct

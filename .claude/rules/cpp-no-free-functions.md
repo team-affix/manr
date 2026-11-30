@@ -4,6 +4,10 @@ description: Ban namespace-scope functions; shared logic becomes an injected doe
 
 # No Free Functions
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 Every function is a member of a type. Never define a function at namespace or global scope: not an `inline` helper
 in a header, not a `static` or anonymous-namespace helper in a `.cpp`, not a template function.
 
@@ -37,5 +41,5 @@ private:
 
 ## Scope
 
-These rules apply to all source in `core/`, `modules/`, `solvers/` and `bench/`. Bench programs are held to them as
-non-test source. Test code follows them too, apart from the exemptions the testing rules name.
+These rules apply to all non-test source in `core/`, `modules/`, `solvers/` and `bench/`. Bench programs are held to
+them as non-test source. Test code is not: it follows the testing rules only.

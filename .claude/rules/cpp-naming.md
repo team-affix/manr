@@ -4,6 +4,10 @@ description: Naming conventions for files, types, members, and template paramete
 
 # Naming Conventions
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 - Files, types, and functions are `snake_case`. One outermost type per file; the
   file name matches the type (`dbuct_goal_exprs` → `dbuct_goal_exprs.hpp`).
 - Private and injected member variables end in a trailing `_` (`exprs_`,

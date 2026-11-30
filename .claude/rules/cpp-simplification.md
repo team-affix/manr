@@ -4,6 +4,10 @@ description: Rules for simplifying and cleaning up code — naming, helpers, ind
 
 # Code Simplification
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 ## Name by action, not by precondition or mechanism
 
 A function's name answers *what does calling this do*, not *when should this be called*.

@@ -4,6 +4,10 @@ description: Header/implementation split for templated vs non-templated types
 
 # Headers, Templates & Implementation Hiding
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 Do not expose implementation unless necessary.
 
 ## Include guards & file layout

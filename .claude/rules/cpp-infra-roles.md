@@ -1,5 +1,9 @@
 # Infrastructure Roles: Active and Passive
 
+**Scope: non-test source only** (`core/`, `modules/`, `solvers/` and `bench/`, outside every `test/` directory). Tests
+do not follow this rule. They have their own rules: `cpp-testing.md`, `cpp-testing-fixtures.md`, `cpp-testing-mocks.md`
+and `cpp-testing-policy.md`.
+
 Every infrastructure type has ONE job. It is either **active** or **passive**, never both.
 
 **Scope.** This applies to every infrastructure type, wherever it lives: `core/hpp/infrastructure/`, every module's
