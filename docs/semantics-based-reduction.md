@@ -133,6 +133,73 @@ What this gives up: expression-level existentials (`(?0 + 1)^2 - ?0^2` reducing 
 unknown inputs, and unknowns coupled across distant positions handled by different rules. Unknown outputs cost
 nothing: a point with an unknown output constrains nothing, so it is dropped.
 
+## Representation
+
+### Values
+
+- Values are `expr`: closed, interned, canonical. Value equality is pointer equality.
+- Values are never functions. Function values would never appear in data as canonical.
+
+### The model: `node`
+
+The model is a separate, nested tree type, `node`. `expr` is left alone and used for values.
+
+- Every `node` has a **head** and **arguments**. The arguments are its children.
+- The head is either a **functor id** (the base case) or **another `node`, a body**. A body head is implicitly a
+  lambda binder: it brings one more variable into scope.
+- Nested binders are a chain in the head slot, each link bringing in one variable.
+- Application is implicit: a node's children are what its head is applied to. There is no apply node.
+- A node with a body head and no arguments is a function, e.g. `fold`'s function argument. `fold` binds two variables
+  (accumulator and current element), so its function goes in two levels.
+- A node with a body head and arguments is allowed. Compression will produce it. Which part of the system produces it
+  is not decided; possibly the core, since it is not domain-specific.
+- `lam` goes away: it is only syntax. A `lam` node in an `expr` tree has no evaluative inputs.
+- Variables are, probably, a reserved functor id carrying a de Bruijn index.
+
+### Contexts
+
+- A **context** is one tree: the nodes reached without ever descending into a head.
+- A body in a head is a **child context**.
+- The same subterm in a different context is a different node, with a different seen input set.
+
+### Columns
+
+- Every node has a column: one row each time it is evaluated.
+- Within a context, every node has the same number of rows, one per activation of that context. This includes nodes
+  that read a parameter bound by an outer binder.
+- A child context has its own row count, unrelated to its parent's: more (a body run per element by `map` or `fold`),
+  fewer, or none.
+- The seen inputs of any cut are recovered from the columns, since columns are aligned within a context.
+- The model is evaluated one data point at a time. At any moment there is a current value for every node in the
+  current context and its ancestor contexts. When a child activation reads a captured parameter, a row is added to
+  that node's column with its current value. No links between contexts and no column copying.
+- Leaning towards storing columns inside `node`, with values (`expr`) never having columns.
+
+### Branches
+
+Two ways to write if-then-else are both available:
+
+- **Eager**: both arms are evaluated and one result is taken. Both arms have the same rows.
+- **Lazy**: the condition chooses which arm, a child function, is run. Each arm is a child context.
+
+An arm that is never run has no rows: its seen set is empty.
+
+### Cuts and contexts
+
+- A cut never spans contexts. All of its frontier must be seen simultaneously, in one activation.
+- A cut never descends into a head. With the nested tree, a cut crossing contexts cannot be formed.
+- A cut may contain a body-headed node whole. So a whole body can be removed, e.g. a `fold` replaced with something
+  else.
+- A finer rewrite inside a body is a cut in the child context.
+- The arguments of an application stay in the parent context. To keep them, leave them alone, and rewrite the head
+  whole or step inside it.
+
+### Evaluation
+
+- The core provides `evaluate()`. A domain's evaluator uses it to activate and evaluate a body, which records the
+  columns.
+- The core expects every function to terminate. It has no concept of budgets.
+
 ## Core and domains
 
 **The core is domain-free.** It owns:
