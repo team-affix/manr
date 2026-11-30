@@ -1,0 +1,53 @@
+# Open questions
+
+What `docs/semantics-based-reduction.md` does not yet decide.
+
+## Representation
+
+- **The start state.** Is the data a lookup-table functor inside the expression (`table(case(in, out), ...)`), or is
+  the expression only the model, with `D` held beside it as the root's seen inputs? The second keeps the expression
+  free of data; the first makes the start state an ordinary expression the rule can shrink.
+- **Inputs at the root.** How a model refers to its inputs: one de Bruijn index per input under `lams(k, ...)`, as
+  before, or something else.
+- **Multi-output cuts.** In a tree a connected fragment has one output. With shared subterms (a DAG) a fragment can
+  have several. Are those cuts, or only single-output ones?
+
+## Tracing
+
+- **Cost of tracing.** Seen inputs at every position, including under binders, after every replacement. Only the
+  replaced interior needs tracing again, but the data structure for an incremental trace is not designed.
+- **Function values.** A value that is a function (a `lam` handed to `map`) is observed by its applications. Which
+  applications: those made during evaluation on `D`, presumably, but this needs a precise definition.
+
+## Cuts
+
+- **Which cuts to try.** All bounded cuts is too many. Candidate priors: cuts whose seen inputs collapse far below
+  their size suggests, cuts that recur across the tree, cuts reached by few tuples. This is likely where detectors
+  earn their keep.
+- **Bounds.** The cut width (number of inputs) and fragment size, as limit parameters.
+- **Finding the wiring** when the replacement is another cut of the same expression: permutations and subsets of the
+  input edges, matched by type.
+- **Indexing.** Extension is transitive and can be indexed over positions. The general rule is not, so each
+  replacement is checked directly. Which index serves both?
+
+## Search
+
+- **Strategy.** Best-first, MCTS, or something new built around cuts. The old searches were removed with the old
+  rules.
+- **Shrinking only, or not.** A replacement that grows the expression (writing a hard shape as a combinator over a
+  lookup table of its step, then fitting the step later) is sound but not shrinking. Do we allow it, or require
+  detectors to be eager and emit finished terms?
+
+## Freedom beyond seen inputs
+
+- **Observability don't-cares.** Tuples a cut does see, but whose output never reaches the root (multiplied by 0, in
+  a branch not taken). Using them gives more freedom, but changes values downstream, so other cuts' seen inputs go
+  stale. Not used yet.
+
+## Domains
+
+- **Primitives as definitions.** A primitive as a named definition over a small kernel, with an optional native
+  evaluator. What is the kernel?
+- **How a domain is packaged**, and whether domains stay in this repository (yes, while the core changes).
+- **The regression gate.** The old benchmarks were removed with the old system. A new corpus and gate come back with
+  the first domain.

@@ -1,0 +1,177 @@
+# Semantics-based reduction
+
+MANR finds the smallest expression that reproduces a data set. This note defines how it reduces: every rewrite is
+judged by what the expression computes on the data, not by its syntax. It replaces the earlier, syntax-based design
+(free variables `?n` as holes, a piecewise with an open catch-all, binders that resolve holes), which is removed.
+
+## The problem
+
+A data set `D` is a finite set of input/output pairs. A model `M` fits `D` when `M(in) = out` for every pair. The
+goal is the fitting model with the fewest nodes over a fixed vocabulary. Off `D`, a model may do anything: what it
+does there is its generalization, chosen only by smallness.
+
+## The invariant
+
+**Every state the search holds is a closed expression that fits `D`.**
+
+- There are no free variables and no holes. A state never contains an unknown.
+- There are no residual goals. Nothing in a state is an obligation still to be discharged, so the search never works
+  in a region whose validity it cannot yet confirm.
+- The start state is the data itself as a lookup table: a closed expression that fits `D` by construction, and is
+  large. Reduction shrinks it.
+
+Soundness is preserved by induction: the start state fits `D`, and every rewrite keeps the outputs on `D` unchanged.
+
+## Cuts and seen inputs
+
+An expression is a computation graph. Evaluating it on every input in `D` sends values along its edges.
+
+- A **cut** is a connected fragment of that graph. The edges entering it are its **inputs**; the edge leaving it is
+  its output. In a tree, a cut is a node together with a frontier of descendant positions where it stops: a subterm
+  with some of its own subterms taken out as inputs. Variables bound outside the fragment and used inside it (de
+  Bruijn indices `#k`) are inputs too.
+- The **seen inputs** `I_j` of a cut `j` are the distinct tuples of values that arrive on `j`'s inputs while the root
+  is evaluated on `D`. With each tuple comes the output `j` produced for it. Under a binder a cut can see more tuples
+  than `D` has rows: a cut inside the function a `map` applies sees one tuple per element.
+- The **root** is a cut whose seen inputs are the inputs of `D`, and whose outputs are the labels. Fitting the data is
+  the rule below applied at the root.
+
+A cut's term (its symbolic definition) is a function of its inputs and is the same wherever it appears. Its seen
+inputs belong to its position: they depend on the context, and change when the tree around it is rewritten.
+
+## The rule
+
+There is one kind of rewrite.
+
+> **A cut `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring `w` of `t`'s inputs to `j`'s input
+> edges such that `(t ∘ w)` produces, on every tuple in `I_j`, the output `j` produced there.
+
+- **`t` is checked by evaluating it on demand**, on the tuples of `I_j`. Nothing about `t` is stored in advance.
+- **The wiring** maps each of `t`'s inputs to one of `j`'s input edges. `t` may ignore edges, and may read one edge
+  twice. It may not read anything that is not one of `j`'s inputs: that would be a different, larger cut. When `t` is
+  proposed for `j` (by a synthesizer, or by enumerating over `j`'s input types) the wiring is given. When `t` is
+  another cut of the same expression, finding the wiring is part of the check.
+- **Why it is sound.** `t` reproduces `j`'s outputs on everything that reaches `j`, so every value outside `j` is
+  unchanged, and the root still fits `D`.
+- **Laws are the same rule.** A law (`x + 0 → x`, map fusion, reverses cancelling) is a replacement that agrees on
+  every input, so it agrees on `I_j` whatever `I_j` is. A law may skip the check; that is an optimization, not a
+  second kind of rule.
+
+### Extension: the case read from the trace
+
+Cut `B` **extends** cut `A` when `I_B ⊇ I_A` (under a fixed wiring) and `B` produced the same outputs as `A` on
+`I_A`. Extension implies `B ≡ A (mod I_A)`, so `B` can replace `A`. It is worth naming because of how it is decided:
+
+- Extension is read off the trace with no evaluation: both cuts' input/output pairs on `I_A` are already recorded.
+  The general rule needs evaluation for the tuples in `I_A \ I_B`, the ones `B` never saw.
+- Extension is a proof, not a heuristic, so it may accept. (A cheap filter that is only a necessary condition may
+  only reject.)
+- Extension is transitive, so it is a preorder over cuts: it can be indexed, and its maximal elements are natural
+  representatives to share as helpers.
+
+The general rule reaches further than extension: a term can cover inputs it was never shown, which is where
+generalization comes from. A cut `B` that sees nothing at all may still replace `A`, if its term happens to agree on
+`I_A`. That is not an unknown: `B` is closed, and one evaluation settles it.
+
+### Sizes and overlap
+
+The rule does not care about size; the objective does.
+
+- **Node count.** The cost of a replacement is `|t| − |j|`. A strictly shrinking search takes only negative changes.
+  When `t` is an existing cut shared as a helper, the call and the `let` are paid once and the duplicated body is
+  saved.
+- **Input count.** `t` may have fewer inputs than `j` has edges. Using fewer inputs is often exactly the
+  simplification.
+- **Disjoint cuts commute.** A replacement at `j` leaves every value outside `j` unchanged, so every other cut's seen
+  inputs and outputs stay as they were. Replacements at disjoint cuts can be checked against one trace and applied
+  together.
+- **Nested cuts.** Replacing an inner cut leaves the outer cut's function on its seen inputs unchanged.
+- **Overlapping cuts** that are not nested share nodes. Replacing one changes the other's interior, so the other must
+  be checked again. Its seen inputs are still valid; its term and its cost are not.
+- **Incremental tracing.** After a replacement at `j`, only `j`'s interior needs tracing again.
+
+## Where replacements come from
+
+Checking is domain-free. Finding a `t` that passes is search, and that is where knowledge enters. Every candidate
+comes from one of three sources, all feeding the same check:
+
+1. **The expression itself.** Another cut of the same expression, as with extension. This compresses: it shares,
+   deduplicates and extracts helpers. It cannot invent computation the expression does not already contain.
+2. **Enumeration.** Small terms over the cut's input types, bottom up, with observational equivalence on the seen
+   inputs. This is the floor that always works, slowly.
+3. **Synthesizers.** Terms computed directly from a cut's seen inputs and outputs: interpolation, a linear solve,
+   parity by solving mod 2, a recurrence read off consecutive terms. They are essential above all for **constants**:
+   no enumerator finds `37#0^2 - 1205`, and interpolation finds it at once. Beyond constants a synthesizer is a speedup
+   for a shape enumeration would eventually reach.
+
+### Eager detectors
+
+A detector that recognizes a hard shape resolves its unknowns **internally** and emits only a finished term, or
+nothing. To propose `fold(lam(lam(BODY)), 0, #0)`, it derives the step's input/output pairs and fits `BODY` on them as
+an ordinary call (to a synthesizer, the enumerator, or the same fitting service recursively, under a budget). If no
+body comes back, it does not fire.
+
+- An unknown lives only inside the detector's own computation and never enters a search state.
+- A detector decomposes only where the inverse is deterministic: one concrete sub-data set per point. When an operator
+  cannot be inverted to concrete values, no detector decomposes through it.
+- Coupled unknowns are solved jointly by one detector (a linear fit solves every coefficient at once), never by
+  constraints passed between rules.
+
+### Why holes are not needed
+
+Free variables existed to put off a choice: a rule that produced a subterm could not know that a later rule needed a
+specific value somewhere inside it, so it left a hole for the later rule to fill. With matching modulo the seen
+inputs, the later rule does not need the value to be there syntactically. It asks whether the position behaves like
+the value it needs on what reaches it, and if so replaces it and fires. The choice is verified, not deferred.
+
+The freedom holes gave comes back as semantics: a position no data reaches agrees with anything, and a position
+reached by few tuples is weakly constrained. "Don't care" is measured by what reaches a position, not declared.
+
+What this gives up: expression-level existentials (`(?0 + 1)^2 - ?0^2` reducing to `1` by choosing `?0`), data with
+unknown inputs, and unknowns coupled across distant positions handled by different rules. Unknown outputs cost
+nothing: a point with an unknown output constrains nothing, so it is dropped.
+
+## Core and domains
+
+**The core is domain-free.** It owns:
+
+- expressions (hash-consed, closed), symbols, the printer and the cost measure;
+- evaluation, and tracing: the seen inputs and outputs at each position, including under binders;
+- cuts: enumerating bounded cuts and reading their seen inputs;
+- the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
+- the enumerator (the floor), and the search over replacements.
+
+**A domain supplies:**
+
+- **Primitives**: functors and what they compute. A primitive is a named definition over a small kernel (`lam`,
+  `fold`, `rec`, literals) with an optional native evaluator for speed. Primitives exist only for very common
+  concepts (`reverse` on lists); everything else is built from them.
+- **Canonical values.** Value equality is only domain-free when values are canonical: `2/4` and `1/2` must compare
+  equal, sets need an order. Values that are not finite data need a finite observation: an infinite sequence is
+  compared on a prefix, a function flowing through a cut by its applications to the arguments it is actually applied
+  to.
+- **Laws** of its primitives, including the definitional ones (unfold a primitive into its definition, fold a
+  definition back into the primitive), and normal forms, which make syntactically different but equal terms one term
+  so interning finds more matches.
+- **Synthesizers**, registered by the type signature of the cuts they fit (`int → int`, `bool^k → bool`,
+  `(list, int) → int`), and **deterministic inverses** for eager decomposition.
+- **Cheap filters**: necessary conditions (a modular fingerprint, a degree from finite differences) that reject a
+  candidate before evaluation.
+
+Domains never name each other. They meet through types and through the one fitting service: a fold synthesizer for
+`list → int` derives the step's `(int, int) → int` seen inputs and asks the service, which may hand them to
+interpolation.
+
+## Vocabulary
+
+The setting is the one logic synthesis works in (cut-based resynthesis), and its terms carry over:
+
+| Here | Logic synthesis | Meaning |
+|---|---|---|
+| cut | cut, window | a connected fragment, its input edges its inputs |
+| seen inputs `I_j` | care set | the input tuples that reach the cut |
+| `t ≡ j (mod I_j)` | equivalence up to satisfiability don't-cares | agreement on the care set |
+| — | observability don't-cares | tuples whose output never reaches the root; not used yet |
+| bounded cuts | k-feasible cuts | at most k inputs |
+
+See `docs/open-questions.md` for what is not decided.
