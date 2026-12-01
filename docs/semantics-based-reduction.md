@@ -46,9 +46,12 @@ There are at least two kinds of rewrite: the cut-based rule below, within one co
 cuts. Those can be domain-free, like the laws that move computation between contexts ("Laws between contexts"), or
 domain-specific.
 
-> **A cut `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring `w` of `t`'s inputs to `j`'s input
+> **A term `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring `w` of `t`'s inputs to `j`'s input
 > edges such that `(t ∘ w)` produces, on every tuple in `I_j`, the output `j` produced there.
 
+- **`t` need not be a cut.** It is any term: a cut taken from this expression or another, a primitive, or a term a
+  synthesizer builds from `j`'s seen inputs and the outputs it must produce on them. It does not have to appear
+  anywhere already.
 - **`t` is checked by evaluating it on demand**, on the tuples of `I_j`. Nothing about `t` is stored in advance.
 - **The wiring** maps each of `t`'s inputs to one of `j`'s input edges. `t` may ignore edges, and may read one edge
   twice. It may not read anything that is not one of `j`'s inputs: that would be a different, larger cut. When `t` is
