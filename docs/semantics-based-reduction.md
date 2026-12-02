@@ -66,10 +66,9 @@ domain-specific.
 ### Laws between contexts
 
 A cut never crosses a context, so the rule only rewrites within one. Some rewrites change which context a node lives
-in: inlining a body, lifting a subterm that reads only captured variables out of a body, floating a `let`, fusing two
-`map`s into one body. These are laws: they hold on every input, so they need no cuts and no seen inputs. They are
-rewrites of a kind other than the rule. They are domain-free; whether they live in the core or in a
-module off the core is not decided.
+in: inlining a body, floating a `let`, fusing two `map`s into one body. These are laws: they hold on every input, so
+they need no cuts and no seen inputs. They are rewrites of a kind other than the rule. They are domain-free; whether
+they live in the core or in a module off the core is not decided.
 
 ### Extension: the case read from the trace
 
@@ -151,20 +150,18 @@ nothing: a point with an unknown output constrains nothing, so it is dropped.
 
 Syntax and values are kept separate.
 
-- **Values** are `expr`: closed, interned, canonical. Value equality is pointer equality.
+- **Canonical values** (data) are `expr`: closed, interned, canonical. Their equality is pointer equality.
 - **Nothing converts syntax to a value.** There is no `quote`. Quoting several nodes as data is not supported: those
   nodes would sit in a context without being evaluated there, and break the row context property.
-- **Function values exist, and start in value space.** A function value is a tag: an `expr` whose head is a body's id
-  and whose children are the values it already holds. It never contains the body itself.
+- **Function values exist, and start in value space.** They are made at runtime and never contain the body itself.
   - Each body has a nullary constant whose value is that body's function value. It is evaluated like any constant.
-  - Partial application is an ordinary primitive on values: it takes a function value and a value, and returns a larger
-    function value. Captured values can enter a function value this way.
+  - **Partial application** is an ordinary primitive on values: it takes a function value and a value, and returns a
+    new function value that holds that value. This is how a function captures at runtime (see "Capturing at
+    runtime").
   - **`eval`**, in the core, is the one bridge, from value to syntax: it takes a function value and arguments and runs
-    the body its tag names. A primitive that receives a function value (`map`, `fold`) runs it through `eval`.
-- **Equality of function values is conservative**: structural, on the tag. Equal tags are the same function. Different
-  tags may still be the same function, and that is missed. A miss only costs freedom: duplicate seen tuples (a
-  superset) or a rejected replacement. Cuts over function values get little freedom; cuts over canonical data get the
-  most.
+    the body it names. A primitive that receives a function value (`map`, `fold`) runs it through `eval`.
+- **Function values are not canonical.** Two function values are never compared directly, and never count as the same.
+  A function can only be compared by what it does when it is used: the canonical values it produces.
 - Data never contains functions: they are not canonical.
 
 ### The model: `expr` and the function store
@@ -188,13 +185,42 @@ Syntax and values are kept separate.
 - A body used from several places is one context; its rows come from every activation, whoever calls it.
 - The same subterm in a different context has a different column.
 
-### Captures (not decided)
+### Capturing at runtime
 
-Capturing a value from an outer context is wanted, as in lambda calculus. With contraction, a body that reads an outer
-variable could mean different things where it is used, so a capture must not be ambiguous. One proposal: a captured
-reference names its context explicitly, `(context id, parameter index)`, each body links back to the innermost context
-it captures from, and it may only be used within that context. Whether to do this, or require bodies to be pure, is not
-decided.
+A body reads only its own parameters. A value it needs from outside is passed in, at runtime, by partial application:
+
+```
+model(k, xs) = fold(partial(&B, k), 0, xs)
+B(k, acc, x) = acc + x * k
+```
+
+`partial(&B, k)` returns a function value holding `k`. `fold` calls it with `(acc, x)`, and `B` runs on `(k, acc, x)`.
+
+- A function value made at runtime holds only what it received as inputs, and it reaches the place it is used only by
+  being passed along edges. So it occupies a column wherever it goes, and every cut sees it: nothing it depends on is
+  hidden from a cut.
+- Each activation makes its own function value, and function values never count as the same, so values made from
+  different `k` never collide in a seen tuple.
+
+**A cut may take functions as inputs.** Its replacement calls them, and its outputs are compared as canonical values.
+Take a cut between the producer of a function value `f` (the `partial` above) and its consumer:
+
+```
+fold(f, 0, xs)
+```
+
+with inputs `f` and `xs`. Suppose every `xs` that reaches it has exactly one element. Then it can be replaced by:
+
+```
+apply(f, 0, head(xs))
+```
+
+The check runs the replacement on each seen tuple: it calls that tuple's recorded `f` once and compares the result with
+what `fold` produced. Both are integers, so they can be compared. The replacement is not true in general, only on what
+reaches the cut, which is all the rule asks. The check never compares two functions: it only uses them.
+
+**A cut that produces a function may never be replaced.** Its outputs are function values, and checking a replacement
+would mean comparing functions, which cannot be done.
 
 ### Columns
 
@@ -270,7 +296,7 @@ The generic rule, in the core:
   concepts (`reverse` on lists); everything else is built from them.
 - **Canonical values.** Value equality is only domain-free when values are canonical: `2/4` and `1/2` must compare
   equal, sets need an order. Values that are not finite data need a finite observation: an infinite sequence is
-  compared on a prefix. Function values are compared structurally, conservatively.
+  compared on a prefix. Function values are not canonical and are never compared.
 - **Laws** of its primitives, including the definitional ones (unfold a primitive into its definition, fold a
   definition back into the primitive), and normal forms, which make syntactically different but equal terms one term
   so more matches are found.

@@ -30,9 +30,7 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Moving between contexts
 
-- **Captures.** Explicit context references, or pure bodies only (see "Captures" in the design note).
-- **Laws that move computation between contexts**: inlining a body, lifting a capture out, floating a `let`, map
-  fusion. Do they live in the core or in a module off the core?
+- **Laws that move computation between contexts**: inlining a body, floating a `let`, map fusion. Do they live in the core or in a module off the core?
 
 ## Search
 
