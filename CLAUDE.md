@@ -35,12 +35,11 @@ was removed. Its last state is `d416c62` on `master`.
 ## Layout
 
 Three layers, each depending only on those above it. Today only `core/` exists; the other two are the layout the repo
-grows into. The code in `core/` predates the representation above (`expr` with `uint32_t` ids and a symbol table) and
-is to be replaced by it.
+grows into.
 
 ```
-core/hpp/{infrastructure,value_objects}   domain-free: expr, expr_pool, expr_hasher, symbol_table, expr_printer,
-core/cpp/...                              expr_cost_measurer, integer; next: evaluation, tracing, cuts, the rule,
+core/hpp/{infrastructure,value_objects}   domain-free: value_type, value, function_signature, function_definition,
+core/cpp/...                              integer; next: syntax nodes, bodies, evaluation, tracing, cuts, the rule,
 core/test/{unit,integration}              the enumerator, search. core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      vocabulary (<prefix>_symbols) and the domain's values

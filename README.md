@@ -8,8 +8,8 @@ computes the same outputs on the inputs that fragment actually sees while the ex
 Every state is a closed expression that fits the data; there are no free variables and no residual goals. A solver
 built this way is a **Richter solver**. See `docs/semantics-based-reduction.md`.
 
-The repository is being rebuilt around this design. Today it holds only the domain-free foundation: hash-consed
-expressions, symbols, a printer and the cost measure.
+The repository is being rebuilt around this design. Today it holds only the first domain-free value objects: values,
+their types, and function definitions.
 
 ## Build
 

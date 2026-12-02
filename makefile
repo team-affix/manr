@@ -25,7 +25,7 @@ GTEST_SRC = googletest/googletest/src/gtest-all.cc googletest/googlemock/src/gmo
 # Sources  (discovered, so a new file never needs registering here)
 # ==============================================================================
 
-CORE_SRC      = $(shell find core/cpp -name '*.cpp' | sort)
+CORE_SRC      = $(shell find core/cpp -name '*.cpp' 2>/dev/null | sort)
 CORE_TEST_SRC = $(shell find core/test -name '*.cpp' | sort)
 
 # $(call objs,<variant>,<sources>) -> build/obj/<variant>/<source path>.o
