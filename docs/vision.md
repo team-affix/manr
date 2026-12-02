@@ -10,7 +10,7 @@ Given a data set `D` of input/output pairs, find the smallest expression `M` suc
 `D`. Nothing else is required of `M`. What it does on inputs outside `D` is its generalization, and the only thing
 that chooses it is smallness.
 
-- **Smallest** means the fewest nodes over a fixed vocabulary of functors. A model is better when it is shorter, so a
+- **Smallest** means the fewest nodes over a fixed vocabulary of primitives. A model is better when it is shorter, so a
   model earns its size by explaining more.
 - **Inputs and outputs are values of any domain**: numbers, tuples, lists, trees, graphs. An output can be a
   different kind of value than its input. Data never contains functions.
@@ -20,7 +20,7 @@ that chooses it is smallness.
 MANR reduces by **semantics-based reduction** (`docs/semantics-based-reduction.md`). Every rewrite is judged by what
 the expression computes on the data, never by its syntax alone:
 
-> A cut `t` can replace a cut `j` iff `t ≡ j (mod I_j)`, where `I_j` is the set of inputs seen at `j`.
+> A term `t` can replace a cut `j` iff `t ≡ j (mod I_j)`, where `I_j` is the set of inputs seen at `j`.
 
 There are no free variables, no holes and no residual goals. Every state the search holds is a closed expression that
 already agrees with `D`, so the search never works in a region whose validity is still unknown.

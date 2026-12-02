@@ -5,22 +5,29 @@
 MANR is a symbolic expression reduction engine in C++20 for AML (abstractive machine learning): find the smallest
 symbolic expression that reproduces a data set.
 
-It is being rebuilt around **semantics-based reduction**; a solver of this class is a **Richter solver**. Read `docs/semantics-based-reduction.md` before any design
-work, and `docs/open-questions.md` for what is not decided. In short:
+It is being rebuilt around **semantics-based reduction**; a solver of this class is a **Richter solver**. Read
+`docs/semantics-based-reduction.md` before any design work, and `docs/open-questions.md` for what is not decided. In
+short:
 
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no
   residual goals. The start state is the data as a lookup table.
 - **The one rule.** A term `t` (any term, not necessarily a cut) can replace a cut `j` iff `t ≡ j (mod I_j)`, where
   `I_j` is the set of input tuples seen at `j` while the root is evaluated on the data (under a wiring of `t`'s inputs
-  to `j`'s input edges). `t` is checked by evaluating it on demand. Laws within one context are the same rule, holding on every input.
-  There are other kinds of rewrite that need no cuts, domain-free (laws that move computation between contexts:
-  inlining, lifting, floating a `let`) or domain-specific.
+  to `j`'s input edges). `t` is checked by evaluating it on demand. Laws within one context are the same rule,
+  holding on every input. There are other kinds of rewrite that need no cuts, domain-free (laws that move computation
+  between contexts: inlining, floating a `let`) or domain-specific.
 - **Extension** (`I_B ⊇ I_A` and equal outputs on `I_A`) implies the rule, is read off the trace with no evaluation,
   and is transitive.
 - **Detectors are eager**: they resolve unknowns internally and emit a finished term, or nothing.
-- **Objective.** Smallest node count (`expr_cost_measurer`) over a fixed functor set.
-- **The core is domain-free**: expressions, evaluation and tracing, cuts, the rule, enumeration, search. A domain adds
-  primitives, canonical values, laws, synthesizers (above all for constants) and cheap filters.
+- **Objective.** Smallest node count over a fixed set of primitives.
+- **Representation.** Syntax and values are separate. A **value** is a C++ payload plus its type's descriptor
+  (equality, hash, printer). A syntax node is a **param** (an index into its body's arguments) or a **call** (a
+  pointer to a function definition, plus children). A **function definition** is a primitive (name, signature, erased
+  callable) or a body (name, signature, syntax). Bodies sit in a **flat pool** and are **pure**: no captures in
+  syntax; capturing happens at runtime by partial application. Function values are not canonical and never compared.
+- **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
+- **The core is domain-free**: values, definitions, syntax, evaluation and tracing, cuts, the rule, enumeration,
+  search. A domain adds primitives, value types, laws, synthesizers (above all for constants) and cheap filters.
 
 The earlier syntax-based system (holes `?n`, piecewise catch-alls, binders, modules per domain, solvers, benchmarks)
 was removed. Its last state is `d416c62` on `master`.
@@ -28,7 +35,8 @@ was removed. Its last state is `d416c62` on `master`.
 ## Layout
 
 Three layers, each depending only on those above it. Today only `core/` exists; the other two are the layout the repo
-grows into.
+grows into. The code in `core/` predates the representation above (`expr` with `uint32_t` ids and a symbol table) and
+is to be replaced by it.
 
 ```
 core/hpp/{infrastructure,value_objects}   domain-free: expr, expr_pool, expr_hasher, symbol_table, expr_printer,
@@ -52,11 +60,12 @@ docs/                                     design notes
 The shapes inside `rules/` and `synthesizers/` (their one public function) are not fixed yet; decide them with the
 first domain.
 
-- Expressions are closed and hash-consed by `expr_pool`: pointer equality is structural equality.
+- Syntax nodes are hash-consed: pointer equality is structural equality. Bodies are not contracted.
 - Integers are `integer` (`core/hpp/value_objects/integer.hpp`, Boost's `cpp_int`): exact, never overflows. Don't use
   built-in integer types for literal values.
-- **No named variables**: a bound variable is a de Bruijn index (`#k`). Don't add a named variable, and don't add a
-  free variable.
+- **No named variables**: a param is an index into its body's arguments (`0 … n−1`). Don't add a named variable,
+  and don't add a free variable.
+- **No inheritance** beyond the manifest naming trick, unless the user explicitly approves it.
 
 ## Build & test
 

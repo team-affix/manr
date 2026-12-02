@@ -4,17 +4,19 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Representation
 
-- **The start state.** Is the data a lookup-table functor inside the expression (`table(case(in, out), ...)`), or is
-  the expression only the model, with `D` held beside it as the root's seen inputs? The second keeps the expression
-  free of data; the first makes the start state an ordinary expression the rule can shrink.
-- **Inputs at the root.** How a model refers to its inputs.
+- **The start state.** Is the data a lookup-table primitive inside the model (`table(case(in, out), ...)`), or is
+  the model only the formula, with `D` held beside it as the model's seen inputs? The second keeps the model free of
+  data; the first makes the start state an ordinary model the rule can shrink.
+- **Removing abandoned bodies.** A body no call or reference reaches any more must go. Reference counting was
+  proposed; it is not decided.
+- **Recursion.** Whether a body may call itself, and how rows stay aligned when an activation of a context starts
+  before another of the same context has finished.
 - **Multi-output cuts.** In a tree a connected fragment has one output. With shared subterms (a DAG) a fragment can
   have several. Are those cuts, or only single-output ones?
 
-
 ## Tracing
 
-- **Cost of tracing.** Seen inputs at every position, including in child contexts, after every replacement. Only the
+- **Cost of tracing.** Seen inputs at every position, including inside every body, after every replacement. Only the
   replaced interior needs tracing again, but the data structure for an incremental trace is not designed.
 
 ## Cuts
@@ -30,7 +32,8 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Moving between contexts
 
-- **Laws that move computation between contexts**: inlining a body, floating a `let`, map fusion. Do they live in the core or in a module off the core?
+- **Laws that move computation between contexts**: inlining a body, floating a `let`, map fusion. Do they live in
+  the core or in a module off the core?
 
 ## Search
 
@@ -48,8 +51,6 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Domains
 
-- **Primitives as definitions.** A primitive as a named definition over a small kernel, with an optional native
-  evaluator. What is the kernel?
 - **How a domain is packaged**, and whether domains stay in this repository (yes, while the core changes).
 - **The regression gate.** The old benchmarks were removed with the old system. A new corpus and gate come back with
   the first domain.

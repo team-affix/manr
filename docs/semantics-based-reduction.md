@@ -26,13 +26,13 @@ Soundness is preserved by induction: the start state fits `D`, and every rewrite
 
 ## Cuts and seen inputs
 
-The model is an `expr` with a function store of bodies (see "Representation"). Evaluating it on every input in `D`
+The model is a body in a flat pool of pure function bodies (see "Representation"). Evaluating it on every input in `D`
 sends values along its edges.
 
 - A **cut** is a connected fragment within one context. The edges entering it are its **inputs**; the edge leaving it
   is its output: a node together with a frontier of descendants where it stops, those descendants taken out as inputs.
 - The **seen inputs** `I_j` of a cut `j` are the distinct tuples of values that arrive on `j`'s inputs while the root
-  is evaluated on `D`. With each tuple comes the output `j` produced for it. A cut in a child context can see more
+  is evaluated on `D`. With each tuple comes the output `j` produced for it. A cut in another body can see more
   tuples than `D` has rows: a cut inside the body a `map` runs sees one tuple per element.
 - The **root** is a cut whose seen inputs are the inputs of `D`, and whose outputs are the labels. Fitting the data is
   the rule below applied at the root.
@@ -114,8 +114,14 @@ comes from one of three sources, all feeding the same check:
    inputs. This is the floor that always works, slowly.
 3. **Synthesizers.** Terms computed directly from a cut's seen inputs and outputs: interpolation, a linear solve,
    parity by solving mod 2, a recurrence read off consecutive terms. They are essential above all for **constants**:
-   no enumerator finds `37#0^2 - 1205`, and interpolation finds it at once. Beyond constants a synthesizer is a speedup
+   no enumerator finds `37x^2 - 1205`, and interpolation finds it at once. Beyond constants a synthesizer is a speedup
    for a shape enumeration would eventually reach.
+
+**Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it
+with needs no cuts. The seam between them is a small data set: rows of input values with the output each must give.
+Reduction produces it from a cut's seen inputs and outputs; every source above consumes it and returns a term that
+reproduces it, or nothing. `D` itself has the same shape, so a synthesizer cannot tell whether it is fitting the root
+or a cut deep inside a body. Each synthesizer is tested in isolation: given rows, assert the term it returns.
 
 ### Eager detectors
 
@@ -146,48 +152,93 @@ nothing: a point with an unknown output constrains nothing, so it is dropped.
 
 ## Representation
 
-### Syntax space and value space
+There are two spaces, kept separate:
 
-Syntax and values are kept separate.
+- **Syntax**: the model, written as trees of nodes. It is static while the model is evaluated.
+- **Values**: what flows along the edges at runtime, and what columns record.
 
-- **Canonical values** (data) are `expr`: closed, interned, canonical. Their equality is pointer equality.
-- **Nothing converts syntax to a value.** There is no `quote`. Quoting several nodes as data is not supported: those
-  nodes would sit in a context without being evaluated there, and break the row context property.
-- **Function values exist, and start in value space.** They are made at runtime and never contain the body itself.
-  - Each body has a nullary constant whose value is that body's function value. It is evaluated like any constant.
-  - **Partial application** is an ordinary primitive on values: it takes a function value and a value, and returns a
-    new function value that holds that value. This is how a function captures at runtime (see "Capturing at
-    runtime").
-  - **`eval`**, in the core, is the one bridge, from value to syntax: it takes a function value and arguments and runs
-    the body it names. A primitive that receives a function value (`map`, `fold`) runs it through `eval`.
+Nothing converts syntax to a value. There is no `quote`: quoted nodes would sit in a context without being evaluated
+there, and break the row context property. Data never contains functions.
+
+### Values
+
+- A **value** is a payload of any C++ type, plus a pointer to its type's **descriptor**.
+- A descriptor exists once per type, not per value. A domain registers it with the type, and it holds the type's
+  equality, its hash and its printer.
+- Two values are equal when they have the same descriptor and the descriptor's equality says so. The core only ever
+  calls that equality.
+- Canonical forms are the type's own business: a rational type stores itself normalized, so `2/4` equals `1/2`.
+  Interning, for pointer-fast equality (strings, trees), is an efficiency choice left to the domain's type.
+- Columns record values without comparing them. Equality and hashing are needed when a cut's rows are deduplicated,
+  and when the check compares a candidate's outputs with the recorded ones.
+
+### Function values
+
+- Function values are values made at runtime. They never contain a body's syntax.
+- Each body has a **reference**: a nullary definition whose value is that body's function value. It is evaluated like
+  any constant.
+- **Partial application** is an ordinary primitive on values: it takes a function value and a value, and returns a new
+  function value that holds that value. This is how a function captures at runtime (see "Capturing at runtime").
+- **`eval`**, in the core, is the one bridge from a value to syntax: it takes a function value and arguments and runs
+  the body it names. A primitive that receives a function value (`map`, `fold`) runs it through `eval`.
 - **Function values are not canonical.** Two function values are never compared directly, and never count as the same.
   A function can only be compared by what it does when it is used: the canonical values it produces.
-- Data never contains functions: they are not canonical.
 
-### The model: `expr` and the function store
+### Definitions
 
-- The model is `expr`. A head is always an id.
-- An id names either a **primitive** (opaque, defined by a domain) or a **body**: an `expr` tree kept in the
-  **function store**, keyed by its id.
-- A body has parameters `0 … n−1`, filled by the arguments at the call site: the 0th argument goes in for parameter 0,
-  and so on. Calls are not curried: `fold` runs its function on two inputs at once.
-- Calling a body directly is a node whose head is the body's id, with all its arguments. The body's function-value
-  constant is a different id.
-- The model and the store are hash-consed, so identical bodies are contracted into one.
-- A body with arguments is a `let`. Compression will produce it. Which part of the system produces it is not decided;
-  possibly the core, since it is not domain-specific.
-- **Bodies are reference counted**, and removed when abandoned.
+Everything a node can call is a **function definition**. There are two kinds:
 
-### Contexts
+- A **primitive**: a name, a signature (the parameter types and the return type), and a callable that takes the
+  argument values and returns a value. A typed C++ function is wrapped by type erasure: the wrapper unwraps the argument
+  values into C++ types, calls the function, and wraps the result back into a value with its type's descriptor. The
+  signature comes from the C++ types.
+- A **body**: a name, a signature, and a syntax tree. The evaluator runs its syntax.
 
-- A **context** is one tree: the root, or one body in the function store. A body's id is its context id.
-- Contexts are flat: iterating over every context is iterating over the root and the store.
+- A definition is created once, by the module that defines it, and lives as long as that module. Its address is its
+  identity: there are no ids and no central registry, so modules cannot collide.
+- A **literal** is a nullary primitive that holds its value: `37` is a definition named `37` that returns 37.
+  Synthesizers create literals on demand.
+- No definition uses inheritance. Primitives and bodies differ only in their data.
+
+### Syntax
+
+A syntax node is one of two things:
+
+- A **param**: an index, no children. In a body with `n` parameters, params are `0 … n−1`, filled by the arguments at
+  the call site: the 0th argument goes in for param 0, and so on.
+- A **call**: a pointer to a function definition, and the argument nodes as children.
+
+- Printing reads the definition's name. A law matches a primitive by comparing the definition pointer with the one its
+  module holds.
+- Calls are not curried: `fold` runs its function on two inputs at once.
+- Syntax nodes are hash-consed: within the syntax, pointer equality is structural equality.
+- Bodies are not contracted. Two bodies with the same syntax stay two definitions, and one body can be used from many
+  places. Swapping one body for an identical one is a rewrite like any other.
+- A call to a body with arguments is a `let`. Compression will produce it. Which part of the system produces it is not
+  decided; possibly the core, since it is not domain-specific.
+
+### The function pool and contexts
+
+- Bodies live in a **flat function pool**. There is no nesting: no body is defined inside another.
+- **Every body is pure**: it reads only its own params. Syntax has no captures.
+- The **model** is a body. Its params are the inputs of `D`.
+- A **context** is one body. Contexts are flat: iterating over every context is iterating over the pool.
 - A body used from several places is one context; its rows come from every activation, whoever calls it.
 - The same subterm in a different context has a different column.
 
+### Params in cuts
+
+A param is a source: its value enters the context from the call, like an edge from outside.
+
+- In the cut being replaced, a param is always on the frontier: an input, never interior.
+- A replacement never contains the host's params literally. It has its own inputs, and the wiring connects them to the
+  host's edges, params included. A cut taken from elsewhere brings its params along as inputs and is rewired where it
+  lands.
+
 ### Capturing at runtime
 
-A body reads only its own parameters. A value it needs from outside is passed in, at runtime, by partial application:
+Capturing is not done in the syntax. A value a body needs from outside is passed in, at runtime, by partial
+application:
 
 ```
 model(k, xs) = fold(partial(&B, k), 0, xs)
@@ -225,21 +276,17 @@ would mean comparing functions, which cannot be done.
 ### Columns
 
 - Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
-- Columns are stored apart from the model, keyed by `(context id, expr*)`.
+- Columns are stored apart from the syntax, keyed by context and node.
 - There are no input columns. A node's inputs on a row are its children's outputs on that row.
-- A nullary node (a variable, a constant such as `true`) has no inputs, but still gains a row each time it is
-  evaluated. A constant's rows all hold the same value; since values are interned, that costs one pointer per row.
-- A subterm that appears twice in one context is one `expr*`, so one column, and gets one row per activation.
-- A child context has its own row count, unrelated to its parent's: more (a body run per element by `map` or `fold`),
-  fewer, or none.
-- The model is evaluated one data point at a time. When a child activation reads a value from an outer context, a row
-  is added to that node's column with its current value. No links between contexts and no column copying.
+- A nullary node (a param, a literal such as `true`) has no inputs, but still gains a row each time it is evaluated.
+- A subterm that appears twice in one context is one node, so one column, and gets one row per activation.
+- A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
+  or none.
 - A column holds as many entries as its node was evaluated, so memory grows linearly with evaluation work. If that work
   were intractable, evaluation would fail before columns did.
 - **Row deduplication (not decided).** After an activation, a row identical across every node of the context could be
-  left out, since it adds no seen tuple to any cut; child activations from it repeat their rows too. It is weaker than
-  the per-cut deduplication done when reading seen inputs, and changes no semantics, so it can come later or not at
-  all.
+  left out, since it adds no seen tuple to any cut; activations it makes repeat their rows too. It is weaker than the
+  per-cut deduplication done when reading seen inputs, and changes no semantics, so it can come later or not at all.
 
 ### The row context property
 
@@ -254,36 +301,38 @@ same activation, and every index forms a valid row.
 Two ways to write if-then-else are both available:
 
 - **Eager**: both arms are evaluated and one result is taken. Both arms have the same rows.
-- **Lazy**: the condition chooses which arm, a body, is run. Each arm is its own context.
+- **Lazy**: the arms are function values, and the condition chooses which one is run. Each arm is its own context.
 
 An arm that is never run has no rows: its seen set is empty.
 
 ### Cuts and contexts
 
 - A cut never spans contexts. All of its frontier must be seen simultaneously, in one activation.
-- A cut lies within one tree. An id is an atom: a cut never descends into the body it names.
+- A cut lies within one body's syntax. A call is an atom: a cut never descends into the body it calls.
 - A cut may contain a call to a body. So a whole body's use can be removed, e.g. a `fold` replaced with something else.
 - A finer rewrite inside a body is a cut in that body's context.
-- The arguments of an application stay in the caller's context. To keep them, leave them alone, and rewrite the call
-  whole or step inside the body.
+- The arguments of a call stay in the caller's context. To keep them, leave them alone, and rewrite the call whole or
+  step inside the body.
 
 ### Evaluation
 
 The generic rule, in the core:
 
 1. Evaluate the children (the arguments), recursively, on the C++ stack.
-2. Evaluate the current node on the results. A primitive's definition is looked up and is opaque. A body is run on the
-   argument values.
+2. Evaluate the current node on the results. A param reads the current call's argument. A primitive's callable is run,
+   and is opaque. A body is run on the argument values.
 3. Append the node's output to its column, as a new row.
 
 - Nothing is cached or memoized during evaluation. Columns are a record, not a cache.
 - The core expects every function to terminate. It has no concept of budgets.
+- Checking a candidate is not tracing: it evaluates without adding rows to any column.
 
 ## Core and domains
 
 **The core is domain-free.** It owns:
 
-- values and the model (`expr`: closed, hash-consed), the function store, `eval`, symbols, the printer and the cost measure;
+- values and descriptors, function definitions, syntax nodes, the function pool, `eval`, the printer and the cost
+  measure;
 - evaluation, and tracing: a column at every node, one row per activation of its context;
 - cuts: enumerating bounded cuts and reading their seen inputs;
 - the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
@@ -291,12 +340,11 @@ The generic rule, in the core:
 
 **A domain supplies:**
 
-- **Primitives**: functors and what they compute. A primitive is a named definition over a small kernel (`fold`,
-  `rec`, literals) with an optional native evaluator for speed. Primitives exist only for very common
-  concepts (`reverse` on lists); everything else is built from them.
-- **Canonical values.** Value equality is only domain-free when values are canonical: `2/4` and `1/2` must compare
-  equal, sets need an order. Values that are not finite data need a finite observation: an infinite sequence is
-  compared on a prefix. Function values are not canonical and are never compared.
+- **Primitives**: function definitions, usually typed C++ functions erased to the value signature. Primitives exist
+  only for very common concepts (`reverse` on lists); everything else is built from them.
+- **Value types**, each with its descriptor: equality, hash, printer. Value equality is only meaningful when values are
+  canonical: `2/4` and `1/2` must compare equal, sets need an order. Values that are not finite data need a finite
+  observation: an infinite sequence is compared on a prefix. Function values are not canonical and are never compared.
 - **Laws** of its primitives, including the definitional ones (unfold a primitive into its definition, fold a
   definition back into the primitive), and normal forms, which make syntactically different but equal terms one term
   so more matches are found.
