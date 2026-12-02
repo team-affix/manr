@@ -163,10 +163,14 @@ there, and break the row context property. Data never contains functions.
 ### Values
 
 - A **value** is a payload of any C++ type, and nothing else. It does not carry its type.
-- Each type has one **descriptor**, made by the domain that defines the type. It holds the type's equality, its hash
-  and its printer.
-- A value's type is known from where it was produced: the return type in its producer's signature, or a param's type in
-  its body's signature. So every column has one type, and the descriptor is looked up once per column, not per value.
+- A **type** is a C++ type, named by its `std::type_index`. A domain that wants a type of its own (a multiset beside a
+  list) makes a C++ type of its own, so two types never share a key.
+- Signatures hold only these keys, so fitting functions together compares keys and nothing else.
+- Each type has one **descriptor**, made by the domain that defines the type: its equality, its hash and its printer.
+  Descriptors live in one **value type table**, keyed by `std::type_index`, and are only ever found there. A type is
+  inserted once.
+- Every column has one type, the return type of its producer (or, for a param, the type at that position in its body's
+  signature), so the descriptor is looked up once per column, not per value.
 - Two values of the same type are equal when the descriptor's equality says so. The core only ever calls that
   equality.
 - Canonical forms are the type's own business: a rational type stores itself normalized, so `2/4` equals `1/2`.
@@ -336,7 +340,7 @@ The generic rule, in the core:
 
 **The core is domain-free.** It owns:
 
-- values and descriptors, function definitions, syntax nodes, the function pool, `eval`, the printer and the cost
+- values, the value type table, function definitions, syntax nodes, the function pool, `eval`, the printer and the cost
   measure;
 - evaluation, and tracing: a column at every node, one row per activation of its context;
 - cuts: enumerating bounded cuts and reading their seen inputs;
