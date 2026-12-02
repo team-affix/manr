@@ -20,11 +20,11 @@ short:
   and is transitive.
 - **Detectors are eager**: they resolve unknowns internally and emit a finished term, or nothing.
 - **Objective.** Smallest node count over a fixed set of primitives.
-- **Representation.** Syntax and values are separate. A **value** is a C++ payload plus its type's descriptor
-  (equality, hash, printer). A syntax node is a **param** (an index into its body's arguments) or a **call** (a
-  pointer to a function definition, plus children). A **function definition** is a primitive (name, signature, erased
-  callable) or a body (name, signature, syntax). Bodies sit in a **flat pool** and are **pure**: no captures in
-  syntax; capturing happens at runtime by partial application. Function values are not canonical and never compared.
+- **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`); its type's
+  descriptor (equality, hash, printer) is known from the signature that produced it. A syntax node is a **param** (an
+  index into its body's arguments) or a **call** (a pointer to a function definition, plus children). A **function
+  definition** is a primitive (name, signature, erased callable) or a body (name, signature, syntax). Bodies sit in a
+  **flat pool** and are **pure**: no captures in syntax; capturing happens at runtime by partial application. Function values are not canonical and never compared.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: values, definitions, syntax, evaluation and tracing, cuts, the rule, enumeration,
   search. A domain adds primitives, value types, laws, synthesizers (above all for constants) and cheap filters.
@@ -38,7 +38,7 @@ Three layers, each depending only on those above it. Today only `core/` exists; 
 grows into.
 
 ```
-core/hpp/{infrastructure,value_objects}   domain-free: value_type, value, function_signature, function_definition,
+core/hpp/{infrastructure,value_objects}   domain-free: value_type, function_signature, function_definition,
 core/cpp/...                              integer; next: syntax nodes, bodies, evaluation, tracing, cuts, the rule,
 core/test/{unit,integration}              the enumerator, search. core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix

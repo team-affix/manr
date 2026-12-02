@@ -162,11 +162,13 @@ there, and break the row context property. Data never contains functions.
 
 ### Values
 
-- A **value** is a payload of any C++ type, plus a pointer to its type's **descriptor**.
-- A descriptor exists once per type, not per value. A domain registers it with the type, and it holds the type's
-  equality, its hash and its printer.
-- Two values are equal when they have the same descriptor and the descriptor's equality says so. The core only ever
-  calls that equality.
+- A **value** is a payload of any C++ type, and nothing else. It does not carry its type.
+- Each type has one **descriptor**, made by the domain that defines the type. It holds the type's equality, its hash
+  and its printer.
+- A value's type is known from where it was produced: the return type in its producer's signature, or a param's type in
+  its body's signature. So every column has one type, and the descriptor is looked up once per column, not per value.
+- Two values of the same type are equal when the descriptor's equality says so. The core only ever calls that
+  equality.
 - Canonical forms are the type's own business: a rational type stores itself normalized, so `2/4` equals `1/2`.
   Interning, for pointer-fast equality (strings, trees), is an efficiency choice left to the domain's type.
 - Columns record values without comparing them. Equality and hashing are needed when a cut's rows are deduplicated,
@@ -190,8 +192,8 @@ Everything a node can call is a **function definition**. There are two kinds:
 
 - A **primitive**: a name, a signature (the parameter types and the return type), and a callable that takes the
   argument values and returns a value. A typed C++ function is wrapped by type erasure: the wrapper unwraps the argument
-  values into C++ types, calls the function, and wraps the result back into a value with its type's descriptor. The
-  signature comes from the C++ types.
+  values into C++ types, calls the function, and wraps the result back into a value. The signature comes from the C++
+  types.
 - A **body**: a name, a signature, and a syntax tree. The evaluator runs its syntax.
 
 - A definition is created once, by the module that defines it, and lives as long as that module. Its address is its
