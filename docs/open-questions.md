@@ -11,9 +11,6 @@ What `docs/semantics-based-reduction.md` does not yet decide.
   proposed; it is not decided.
 - **Recursion.** Whether a body may call itself, and how rows stay aligned when an activation of a context starts
   before another of the same context has finished.
-- **Polymorphic primitives.** A column's type comes from its producer's signature, which works while every
-  signature is monomorphic. `if`, `apply`, `fold` and `partial` are naturally polymorphic. Either a module makes one
-  definition per type it needs (`if` over integers, `if` over lists), or a call node carries its instantiated type.
 - **Multi-output cuts.** In a tree a connected fragment has one output. With shared subterms (a DAG) a fragment can
   have several. Are those cuts, or only single-output ones?
 

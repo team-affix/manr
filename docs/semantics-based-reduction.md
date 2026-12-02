@@ -198,6 +198,9 @@ Everything a node can call is a **function definition**. There are two kinds:
 
 - A definition is created once, by the module that defines it, and lives as long as that module. Its address is its
   identity: there are no ids and no central registry, so modules cannot collide.
+- **Signatures are monomorphic.** Every type is an exact type, so fitting functions together is an equality test,
+  never type inference. A primitive that works over many types (`if`, `apply`, `fold`, `partial`) is written once as a
+  C++ template and expanded at compile time into one definition per type. The runtime stays simple; the binary grows.
 - A **literal** is a nullary primitive that holds its value: `37` is a definition named `37` that returns 37.
   Synthesizers create literals on demand.
 - No definition uses inheritance. Primitives and bodies differ only in their data.
