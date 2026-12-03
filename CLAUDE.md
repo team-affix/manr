@@ -24,8 +24,9 @@ short:
   type, keyed by `std::type_index`; its descriptor (equality, hash, printer) is found only in the value type table. A
   syntax node is a **param** (an index into its body's arguments) or a **call** (a pointer to a function definition,
   plus children). A **function definition** is a primitive (name, signature, erased callable) or a body (name,
-  signature, syntax). Bodies sit in a **flat pool** and are **pure**: no captures in syntax; capturing happens at
-  runtime by partial application. Function values are not canonical and never compared.
+  signature, an ID into the pool, which maps it to the body's syntax). Bodies sit in a **flat pool** and are **pure**:
+  no captures in syntax; capturing happens at runtime by partial application. Function values are not canonical and
+  never compared.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: values, definitions, syntax, evaluation and tracing, cuts, the rule, enumeration,
   search. A domain adds primitives, value types, laws, synthesizers (above all for constants) and cheap filters.

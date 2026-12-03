@@ -198,10 +198,13 @@ Everything a node can call is a **function definition**. There are two kinds:
   argument values and returns a value. A typed C++ function is wrapped by type erasure: the wrapper unwraps the argument
   values into C++ types, calls the function, and wraps the result back into a value. The signature comes from the C++
   types.
-- A **body**: a name, a signature, and a syntax tree. The evaluator runs its syntax.
+- A **body**: a name, a signature, and an **ID** into the function pool. The pool maps the ID to the body's syntax,
+  and the evaluator runs that syntax. The definition never holds the syntax itself: a body's syntax changes as it is
+  rewritten, and each search state has its own pool, while the definition is shared by all of them and never changes.
 
-- A definition is created once, by the module that defines it, and lives as long as that module. Its address is its
-  identity: there are no ids and no central registry, so modules cannot collide.
+- A primitive is created once, by the module that defines it, and lives as long as that module. Its address is its
+  identity: primitives have no ids and no central registry, so modules cannot collide. Body IDs are handed out by the
+  pool.
 - **Signatures are monomorphic.** Every type is an exact type, so fitting functions together is an equality test,
   never type inference. A primitive that works over many types (`if`, `apply`, `fold`, `partial`) is written once as a
   C++ template and expanded at compile time into one definition per type. The runtime stays simple; the binary grows.
@@ -228,7 +231,9 @@ A syntax node is one of two things:
 
 ### The function pool and contexts
 
-- Bodies live in a **flat function pool**. There is no nesting: no body is defined inside another.
+- Bodies live in a **flat function pool**, indexed by body ID. There is no nesting: no body is defined inside another.
+- Each search state has its own pool. Rewriting a body changes only that state's entry for its ID, so every call node
+  that points to the body's definition stays valid in every state.
 - **Every body is pure**: it reads only its own params. Syntax has no captures.
 - The **model** is a body. Its params are the inputs of `D`.
 - A **context** is one body. Contexts are flat: iterating over every context is iterating over the pool.
@@ -285,7 +290,7 @@ would mean comparing functions, which cannot be done.
 ### Columns
 
 - Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
-- Columns are stored apart from the syntax, keyed by context and node.
+- Columns are stored apart from the syntax, keyed by context (a body ID) and node.
 - There are no input columns. A node's inputs on a row are its children's outputs on that row.
 - A nullary node (a param, a literal such as `true`) has no inputs, but still gains a row each time it is evaluated.
 - A subterm that appears twice in one context is one node, so one column, and gets one row per activation.
