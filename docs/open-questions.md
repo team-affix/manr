@@ -30,6 +30,9 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 - **Indexing.** Extension is transitive and can be indexed over positions. The general rule is not, so each
   replacement is checked directly. Which index serves both?
 
+- **Which features to offer.** A replacement may read any node of the cut's context that does not depend on the cut.
+  Offering only the params keeps the data set small; offering every such node gives synthesis more to work with.
+
 ## Moving between contexts
 
 - **Laws that move computation between contexts**: inlining a body, floating a `let`, map fusion. Do they live in

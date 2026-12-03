@@ -53,10 +53,14 @@ domain-specific.
   synthesizer builds from `j`'s seen inputs and the outputs it must produce on them. It does not have to appear
   anywhere already.
 - **`t` is checked by evaluating it on demand**, on the tuples of `I_j`. Nothing about `t` is stored in advance.
-- **The wiring** maps each of `t`'s inputs to one of `j`'s input edges. `t` may ignore edges, and may read one edge
-  twice. It may not read anything that is not one of `j`'s inputs: that would be a different, larger cut. When `t` is
-  proposed for `j` (by a synthesizer, or by enumerating over `j`'s input types) the wiring is given. When `t` is
-  another cut of the same expression, finding the wiring is part of the check.
+- **The wiring** maps each of `t`'s inputs to one of `j`'s input edges or to a **feature** available at `j`. `t` may
+  ignore some, and may read one twice. When `t` is proposed for `j` (by a synthesizer, or by enumerating over the
+  input and feature types) the wiring is given. When `t` is another cut of the same expression, finding the wiring is
+  part of the check.
+- **Features** are the nodes of `j`'s context that do not depend on `j`'s output, so reading them makes no cycle.
+  Above all they are the context's params: a constant `4` in a body with param `x` has no inputs, yet may be replaced
+  by `x * x`. By the row context property a feature's column lines up row for row with `j`'s, so the check reads its
+  value on each row where `j` ran.
 - **Why it is sound.** `t` reproduces `j`'s outputs on everything that reaches `j`, so every value outside `j` is
   unchanged, and the root still fits `D`.
 - **Laws within one context are the same rule.** A law (`x + 0 → x`, reverses cancelling) is a replacement that
@@ -119,7 +123,8 @@ comes from one of three sources, all feeding the same check:
 
 **Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it
 with needs no cuts. The seam between them is a small data set: rows of input values with the output each must give.
-Reduction produces it from a cut's seen inputs and outputs; every source above consumes it and returns a term that
+Each row carries the cut's inputs and the features available at the cut, read on the same row. Reduction produces it
+from the trace; every source above consumes it and returns a term that
 reproduces it, or nothing. `D` itself has the same shape, so a synthesizer cannot tell whether it is fitting the root
 or a cut deep inside a body. Each synthesizer is tested in isolation: given rows, assert the term it returns.
 
@@ -245,9 +250,9 @@ A syntax node is one of two things:
 A param is a source: its value enters the context from the call, like an edge from outside.
 
 - In the cut being replaced, a param is always on the frontier: an input, never interior.
-- A replacement never contains the host's params literally. It has its own inputs, and the wiring connects them to the
-  host's edges, params included. A cut taken from elsewhere brings its params along as inputs and is rewired where it
-  lands.
+- A cut taken from elsewhere and used as a substitute never contains its host's params literally. It brings them along
+  as inputs and is rewired where it lands.
+- A term that replaces a cut may read the params of the context it lands in, as features (see "The rule").
 
 ### Capturing at runtime
 
