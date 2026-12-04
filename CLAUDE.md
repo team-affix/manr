@@ -64,7 +64,8 @@ docs/                                     design notes
 The shapes inside `rules/` and `synthesizers/` (their one public function) are not fixed yet; decide them with the
 first domain.
 
-- Syntax nodes are hash-consed: pointer equality is structural equality. Bodies are not contracted.
+- Syntax nodes are hash-consed: pointer equality is structural equality. This is for memory only; nothing may rely on
+  it. Bodies are not contracted.
 - Integers are `integer` (`core/hpp/value_objects/integer.hpp`, Boost's `cpp_int`): exact, never overflows. Don't use
   built-in integer types for literal values.
 - **No named variables**: a param is an index into its body's arguments (`0 … n−1`). Don't add a named variable,

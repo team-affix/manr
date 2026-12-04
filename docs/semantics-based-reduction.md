@@ -236,7 +236,8 @@ A syntax node is one of two things:
 - Printing reads the definition's name. A law matches a primitive by comparing the definition pointer with the one its
   module holds.
 - Calls are not curried: `fold` runs its function on two inputs at once.
-- Syntax nodes are hash-consed: within the syntax, pointer equality is structural equality.
+- Syntax nodes are hash-consed: within the syntax, pointer equality is structural equality. This is for memory only.
+  Nothing may rely on it: a pool that does not intern must give the same results.
 - Bodies are not contracted. Two bodies with the same syntax stay two definitions, and one body can be used from many
   places. Swapping one body for an identical one is a rewrite like any other.
 - A call to a body with arguments is a `let`. Compression will produce it. Which part of the system produces it is not
@@ -304,7 +305,8 @@ The trace records outputs only.
   the model, which has no caller, they are the inputs of `D`, and are recorded nowhere else.
 - A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is
   evaluated.
-- A subterm that appears twice in one context is one node, so one column, and gets one row per activation.
+- A subterm that appears twice in one context is one node, so one column, and gets one row per activation (see
+  "Evaluation"). Without interning it would be two nodes with equal columns.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
 - A column holds as many entries as its node was evaluated, so memory grows linearly with evaluation work. If that work
@@ -341,16 +343,23 @@ An arm that is never run has no rows: its seen set is empty.
 
 ### Evaluation
 
-The generic rule, in the core:
+The generic rule, in the core. Running a body is one activation: it logs the body's arguments, then evaluates its
+root with a fresh cache from node to value, local to that call.
 
-1. Evaluate the children (the arguments), recursively, on the C++ stack.
-2. Evaluate the current node on the results. A param reads the current call's argument. A primitive's callable is run,
-   and is opaque. A body is run on the argument values, which are first appended to its argument rows.
-3. Append the node's output to its column, as a new row.
+1. If the node is in the activation's cache, return its value. A shared node is computed and logged once per
+   activation.
+2. Evaluate the children (the arguments), recursively, on the C++ stack.
+3. Evaluate the current node on the results. A param reads the current call's argument. A primitive's callable is run,
+   and is opaque. A body is run on the argument values, as a new activation.
+4. Store the output in the cache, and log it.
 
-- Nothing is cached or memoized during evaluation. Columns are a record, not a cache.
+- Values are cached within an activation and never across one. Each activation's cache is dropped when its call
+  returns, so all of them are gone when the outermost call does.
+- **The evaluator only logs.** It calls an injected logger with each node and its output, and with each body's
+  arguments, and does not know where they go. Tracing injects a logger that appends to columns and argument rows;
+  checking a candidate injects one that does nothing, so a check adds no rows.
+- Columns are the logger's record, not a cache.
 - The core expects every function to terminate. It has no concept of budgets.
-- Checking a candidate is not tracing: it evaluates without adding rows to any column.
 
 ## Core and domains
 
