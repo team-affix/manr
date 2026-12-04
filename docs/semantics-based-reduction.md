@@ -179,9 +179,9 @@ there, and break the row context property. Data never contains functions.
 - A **type** is a C++ type, named by its `std::type_index`. A domain that wants a type of its own (a multiset beside a
   list) makes a C++ type of its own, so two types never share a key.
 - Signatures hold only these keys, so fitting functions together compares keys and nothing else.
-- Each type has one **descriptor**, made by the domain that defines the type: its equality, its hash and its printer.
-  Descriptors live in one **value type table**, keyed by `std::type_index`, and are only ever found there. A type is
-  inserted once.
+- Each type has one descriptor, the struct **`type`**, made by the domain that defines the type: its equality, its
+  hash and its printer. They live in one **type table**, keyed by `std::type_index`, and are only ever found there. A
+  type is inserted once.
 - Every column has one type, the return type of its producer (or, for a param, the type at that position in its body's
   signature), so the descriptor is looked up once per column, not per value.
 - Two values of the same type are equal when the descriptor's equality says so. The core only ever calls that
@@ -367,7 +367,7 @@ root with a fresh cache from node to value, local to that call.
 
 **The core is domain-free.** It owns:
 
-- values, the value type table, function definitions, nodes, the function pool, `eval`, the printer and the cost
+- values, the type table, function definitions, nodes, the function pool, `eval`, the printer and the cost
   measure;
 - evaluation, and tracing: a column at every node and argument rows at every body, one row per activation;
 - cuts: enumerating bounded cuts and reading their seen inputs;
@@ -378,7 +378,7 @@ root with a fresh cache from node to value, local to that call.
 
 - **Primitives**: function definitions, usually typed C++ functions erased to the value signature. Primitives exist
   only for very common concepts (`reverse` on lists); everything else is built from them.
-- **Value types**, each with its descriptor: equality, hash, printer. Value equality is only meaningful when values are
+- **Types**, each with its `type`: equality, hash, printer. Value equality is only meaningful when values are
   canonical: `2/4` and `1/2` must compare equal, sets need an order. Values that are not finite data need a finite
   observation: an infinite sequence is compared on a prefix. Function values are not canonical and are never compared.
 - **Laws** of its primitives, including the definitional ones (unfold a primitive into its definition, fold a

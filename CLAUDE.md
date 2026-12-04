@@ -23,15 +23,15 @@ short:
 - **Detectors are eager**: they resolve unknowns internally and emit a finished term, or nothing.
 - **Objective.** Smallest node count over a fixed set of primitives.
 - **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`). A type is a C++
-  type, keyed by `std::type_index`; its descriptor (equality, hash, printer) is found only in the value type table. A
-  **node** (syntax) is a **param** (an index into its body's arguments) or a **call** (a pointer to a function
+  type, keyed by `std::type_index`; its descriptor, a `type` (equality, hash, printer), is found only in the type table.
+  A **node** (syntax) is a **param** (an index into its body's arguments) or a **call** (a pointer to a function
   definition, plus children). A **function definition** is a primitive (name, signature, erased callable) or a body
   (name, signature, an ID into the pool, which maps it to the body's syntax). Bodies sit in a **flat pool** and are
   **pure**: no captures in syntax; capturing happens at runtime by partial application. Function values are not
   canonical and never compared.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: values, definitions, syntax, evaluation and tracing, cuts, the rule, enumeration,
-  search. A domain adds primitives, value types, laws, synthesizers (above all for constants) and cheap filters.
+  search. A domain adds primitives, types, laws, synthesizers (above all for constants) and cheap filters.
 
 The earlier syntax-based system (holes `?n`, piecewise catch-alls, binders, modules per domain, solvers, benchmarks)
 was removed. Its last state is `d416c62` on `master`.
@@ -42,7 +42,7 @@ Three layers, each depending only on those above it. Today only `core/` exists; 
 grows into.
 
 ```
-core/hpp/{infrastructure,value_objects}   domain-free: value_type, value_type_table, function_signature,
+core/hpp/{infrastructure,value_objects}   domain-free: type, type_table, function_signature,
 core/cpp/...                              function_definition, integer; next: nodes, bodies, evaluation,
 core/test/{unit,integration}              tracing, cuts, the rule, the enumerator, search. core/test/main.cpp is the
                                           GTest entry
