@@ -1,0 +1,119 @@
+#include <any>
+#include <string>
+#include <typeindex>
+#include <vector>
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+#include "infrastructure/seen_input_reader.hpp"
+
+using ::testing::Return;
+using ::testing::ReturnRef;
+
+namespace {
+
+struct MockFindInputs {
+    MOCK_METHOD(cut_inputs, find_inputs, (const cut&));
+};
+
+struct MockGetColumn {
+    MOCK_METHOD(const std::vector<std::any>&, get_column, (body_id, const node*), (const));
+};
+
+struct MockGetArguments {
+    MOCK_METHOD(const std::vector<std::vector<std::any>>&, get_arguments, (body_id), (const));
+};
+
+struct SeenInputReaderTest : public ::testing::Test {
+    MockFindInputs find_inputs;
+    MockGetColumn get_column;
+    MockGetArguments get_arguments;
+    seen_input_reader<MockFindInputs, MockGetColumn, MockGetArguments> sut{find_inputs, get_column, get_arguments};
+
+    function_definition length{
+        .name = "length",
+        .signature = {.parameter_types = {typeid(std::string)}, .return_type = typeid(int)},
+        .implementation = function_definition::primitive(),
+    };
+    function_definition add{
+        .name = "add",
+        .signature = {.parameter_types = {typeid(int), typeid(int)}, .return_type = typeid(int)},
+        .implementation = function_definition::primitive(),
+    };
+    function_definition model{
+        .name = "model",
+        .signature = {.parameter_types = {typeid(int), typeid(std::string)}, .return_type = typeid(int)},
+        .implementation = body_id{4},
+    };
+
+    node x{.content = node::param{.index = 0}};
+    node s{.content = node::param{.index = 1}};
+    node length_s{.content = node::call{.definition = &length, .children = {&s}}};
+    node top{.content = node::call{.definition = &add, .children = {&x, &length_s}}};
+    cut whole{.body = &model, .top = &top, .frontier = {&length_s}};
+
+    const std::vector<std::any> top_column{std::any(7), std::any(9)};
+    const std::vector<std::any> length_column{std::any(2), std::any(5)};
+    const std::vector<std::vector<std::any>> argument_rows{
+        {std::any(5), std::any(std::string("ab"))},
+        {std::any(4), std::any(std::string("abcde"))},
+    };
+};
+
+}
+
+TEST_F(SeenInputReaderTest, OutputsAreTheTopsColumn) {
+    EXPECT_CALL(find_inputs, find_inputs(whole)).WillOnce(Return(cut_inputs{.edges = {}, .reads_arguments = false}));
+    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
+    const data_set found = sut.read_seen_inputs(whole);
+    ASSERT_EQ(found.outputs.size(), 2u);
+    EXPECT_EQ(std::any_cast<int>(found.outputs[1]), 9);
+    EXPECT_EQ(found.output_type, std::type_index(typeid(int)));
+}
+
+TEST_F(SeenInputReaderTest, EachRowHoldsTheEdgeOutputsThenTheArguments) {
+    EXPECT_CALL(find_inputs, find_inputs(whole))
+        .WillOnce(Return(cut_inputs{.edges = {&length_s}, .reads_arguments = true}));
+    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_column, get_column(4, &length_s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_arguments, get_arguments(4)).WillOnce(ReturnRef(argument_rows));
+    const data_set found = sut.read_seen_inputs(whole);
+    ASSERT_EQ(found.inputs.size(), 2u);
+    ASSERT_EQ(found.inputs[1].size(), 3u);
+    EXPECT_EQ(std::any_cast<int>(found.inputs[1][0]), 5);
+    EXPECT_EQ(std::any_cast<int>(found.inputs[1][1]), 4);
+    EXPECT_EQ(std::any_cast<std::string>(found.inputs[1][2]), "abcde");
+}
+
+TEST_F(SeenInputReaderTest, InputTypesFollowTheProducersAndTheBodySignature) {
+    EXPECT_CALL(find_inputs, find_inputs(whole))
+        .WillOnce(Return(cut_inputs{.edges = {&length_s, &s}, .reads_arguments = true}));
+    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_column, get_column(4, &length_s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_column, get_column(4, &s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_arguments, get_arguments(4)).WillOnce(ReturnRef(argument_rows));
+    const data_set found = sut.read_seen_inputs(whole);
+    EXPECT_EQ(found.input_types, (std::vector<std::type_index>{
+        typeid(int), typeid(std::string), typeid(int), typeid(std::string)}));
+}
+
+TEST_F(SeenInputReaderTest, ACutThatReadsNoArgumentsNeverAsksForThem) {
+    EXPECT_CALL(find_inputs, find_inputs(whole))
+        .WillOnce(Return(cut_inputs{.edges = {&length_s}, .reads_arguments = false}));
+    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_column, get_column(4, &length_s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_arguments, get_arguments(::testing::_)).Times(0);
+    const data_set found = sut.read_seen_inputs(whole);
+    ASSERT_EQ(found.inputs.size(), 2u);
+    ASSERT_EQ(found.inputs[0].size(), 1u);
+    EXPECT_EQ(std::any_cast<int>(found.inputs[0][0]), 2);
+    EXPECT_EQ(found.input_types, (std::vector<std::type_index>{typeid(int)}));
+}
+
+TEST_F(SeenInputReaderTest, ACutWithNoInputsGetsOneEmptyRowPerOutput) {
+    EXPECT_CALL(find_inputs, find_inputs(whole)).WillOnce(Return(cut_inputs{.edges = {}, .reads_arguments = false}));
+    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
+    const data_set found = sut.read_seen_inputs(whole);
+    ASSERT_EQ(found.inputs.size(), 2u);
+    EXPECT_TRUE(found.inputs[0].empty());
+    EXPECT_TRUE(found.input_types.empty());
+}
