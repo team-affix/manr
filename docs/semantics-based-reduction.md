@@ -300,8 +300,9 @@ would mean comparing functions, which cannot be done.
 - Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
 - Columns are stored apart from the syntax, keyed by context (a body ID) and node.
 - There are no input columns. A node's inputs on a row are its children's outputs on that row.
-- Each context also has one **argument column** per param, one row per activation, kept whether or not any param node
-  reads it. These are the implicit inputs of every leaf.
+- Each body records its **invocations**: the argument list it was called with, one row per activation, kept with the
+  body in the pool (keyed by its ID), whether or not any param reads them. They are the implicit inputs of every leaf
+  in the body. For the model they are the inputs of `D`.
 - A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is
   evaluated.
 - A subterm that appears twice in one context is one node, so one column, and gets one row per activation.
@@ -319,7 +320,7 @@ would mean comparing functions, which cannot be done.
 same activation, and every index forms a valid row.
 
 - The seen inputs of any cut are the output columns of the nodes just beneath it, across its cut edges, and, if it
-  contains a leaf, the context's argument columns, read row by row; its outputs are its root's output column.
+  contains a leaf, the body's invocations, read row by row; its outputs are its root's output column.
 
 ### Branches
 
