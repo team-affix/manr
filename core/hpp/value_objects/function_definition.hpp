@@ -4,15 +4,20 @@
 #include <any>
 #include <functional>
 #include <string>
+#include <variant>
+#include "value_objects/body_id.hpp"
 #include "value_objects/function_signature.hpp"
 
-// A primitive a call node can point to: the name it prints as, its signature, and the callable that computes its
-// result from the argument values (`signature.parameter_types.size()` of them). Made once by the module that defines
-// it; its address is its identity, so it is never compared itself and has no `operator<=>`.
+// What a call node can point to: the name it prints as, its signature, and how it runs. A primitive runs a callable
+// that computes the result from the argument values (`signature.parameter_types.size()` of them); a body runs the
+// syntax the function pool holds under its ID. A definition never changes and its address is its identity, so it is
+// never compared itself and has no `operator<=>`.
 struct function_definition {
+    using primitive = std::function<std::any(const std::any* args)>;
+
     std::string name;
     function_signature signature;
-    std::function<std::any(const std::any* args)> call;
+    std::variant<primitive, body_id> implementation;
 };
 
 #endif

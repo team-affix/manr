@@ -6,9 +6,9 @@ namespace {
 struct NodePoolTest : public ::testing::Test {
     node_pool pool;
     function_definition add{
-        .name = "add", .signature = {.parameter_types = {}, .return_type = typeid(int)}, .call = nullptr};
+        .name = "add", .signature = {.parameter_types = {}, .return_type = typeid(int)}, .implementation = body_id{0}};
     function_definition sub{
-        .name = "sub", .signature = {.parameter_types = {}, .return_type = typeid(int)}, .call = nullptr};
+        .name = "sub", .signature = {.parameter_types = {}, .return_type = typeid(int)}, .implementation = body_id{0}};
 };
 
 }
