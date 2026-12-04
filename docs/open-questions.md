@@ -4,15 +4,10 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Representation
 
-- **The start state.** Is the data a lookup-table primitive inside the model (`table(case(in, out), ...)`), or is
-  the model only the formula, with `D` held beside it as the model's seen inputs? The second keeps the model free of
-  data; the first makes the start state an ordinary model the rule can shrink.
 - **Removing abandoned bodies.** A body no call or reference reaches any more must go. Reference counting was
   proposed; it is not decided.
 - **Recursion.** Whether a body may call itself, and how rows stay aligned when an activation of a context starts
   before another of the same context has finished.
-- **Multi-output cuts.** In a tree a connected fragment has one output. With shared subterms (a DAG) a fragment can
-  have several. Are those cuts, or only single-output ones?
 
 ## Tracing
 

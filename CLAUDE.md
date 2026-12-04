@@ -10,7 +10,7 @@ It is being rebuilt around **semantics-based reduction**; a solver of this class
 short:
 
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no
-  residual goals. The start state is the data as a lookup table.
+  residual goals. The start state is synthesis on the data at the root, falling back to a lookup table.
 - **The one rule.** A term `t` (any term, not necessarily a cut) can replace a cut `j` iff `t ≡ j (mod I_j)`, where
   `I_j` is the set of input tuples seen at `j` while the root is evaluated on the data (under a wiring of `t`'s inputs
   to `j`'s inputs). A cut's inputs are the edges it severs; every leaf takes all of the context's arguments as implicit

@@ -19,8 +19,10 @@ does there is its generalization, chosen only by smallness.
 - There are no free variables and no holes. A state never contains an unknown.
 - There are no residual goals. Nothing in a state is an obligation still to be discharged, so the search never works
   in a region whose validity it cannot yet confirm.
-- The start state is the data itself as a lookup table: a closed expression that fits `D` by construction, and is
-  large. Reduction shrinks it.
+- The start state is synthesis at the root: `D` is the root cut's data set, handed to the synthesizers like any
+  other. A domain synthesizer may fit it outright (a polynomial, a Boolean function). If none does, the **lookup
+  synthesizer**, which always succeeds, writes `D` as a lookup table: closed, fitting `D` by construction, and large.
+  Reduction shrinks it.
 
 Soundness is preserved by induction: the start state fits `D`, and every rewrite keeps the outputs on `D` unchanged.
 
@@ -39,8 +41,10 @@ sends values along its edges.
 - The **seen inputs** `I_j` of a cut `j` are the distinct tuples of values that arrive on `j`'s inputs while the root
   is evaluated on `D`. With each tuple comes the output `j` produced for it. A cut in another body can see more
   tuples than `D` has rows: a cut inside the body a `map` runs sees one tuple per element.
-- The **root** is a cut whose seen inputs are the inputs of `D`, and whose outputs are the labels. Fitting the data is
-  the rule below applied at the root.
+- The **root** is the cut of the whole model. It contains leaves, so its inputs are the model's arguments: its seen
+  inputs are the inputs of `D`, and its outputs are the labels. Fitting the data is the rule below applied at the root.
+- Cuts are drawn in the uncontracted tree, where every node has one parent, so a cut has one output. Hash-consing
+  shares storage; it does not share parents.
 
 A cut's term (its symbolic definition) is a function of its inputs and is the same wherever it appears. Its seen
 inputs belong to its position: they depend on the context, and change when the tree around it is rewritten.
@@ -51,8 +55,8 @@ There are at least two kinds of rewrite: the cut-based rule below, within one co
 cuts. Those can be domain-free, like the laws that move computation between contexts ("Laws between contexts"), or
 domain-specific.
 
-> **A term `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring `w` of `t`'s inputs to `j`'s input
-> edges such that `(t ∘ w)` produces, on every tuple in `I_j`, the output `j` produced there.
+> **A term `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring `w` of `t`'s inputs to `j`'s inputs
+> such that `(t ∘ w)` produces, on every tuple in `I_j`, the output `j` produced there.
 
 - **`t` need not be a cut.** It is any term: a cut taken from this expression or another, a primitive, or a term a
   synthesizer builds from `j`'s seen inputs and the outputs it must produce on them. It does not have to appear
@@ -249,14 +253,6 @@ A syntax node is one of two things:
 - A body used from several places is one context; its rows come from every activation, whoever calls it.
 - The same subterm in a different context has a different column.
 
-### Params in cuts
-
-A param is a leaf, so it takes the context's arguments as implicit inputs and picks one (see "Cuts and seen inputs").
-
-- A cut may contain params. A cut that contains any leaf has all of the context's arguments as inputs.
-- A cut taken from elsewhere and used as a substitute is a function of its own inputs. Where it lands, each of those is
-  wired to an input of the cut it replaces.
-
 ### Capturing at runtime
 
 Capturing is not done in the syntax. A value a body needs from outside is passed in, at runtime, by partial
@@ -297,12 +293,15 @@ would mean comparing functions, which cannot be done.
 
 ### Columns
 
+The trace records outputs only.
+
 - Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
 - Columns are stored apart from the syntax, keyed by context (a body ID) and node.
 - There are no input columns. A node's inputs on a row are its children's outputs on that row.
-- Each body records its **invocations**: the argument list it was called with, one row per activation, kept with the
-  body in the pool (keyed by its ID), whether or not any param reads them. They are the implicit inputs of every leaf
-  in the body. For the model they are the inputs of `D`.
+- A body's call boundary has outputs too: its **arguments**, one row per activation, recorded at the body's entry in
+  the pool (keyed by its ID), whether or not any param reads them. They are the implicit inputs of every leaf in the
+  body. For a body called from another, they copy values the caller already holds, in the body's own row order. For
+  the model, which has no caller, they are the inputs of `D`, and are recorded nowhere else.
 - A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is
   evaluated.
 - A subterm that appears twice in one context is one node, so one column, and gets one row per activation.
@@ -320,7 +319,7 @@ would mean comparing functions, which cannot be done.
 same activation, and every index forms a valid row.
 
 - The seen inputs of any cut are the output columns of the nodes just beneath it, across its cut edges, and, if it
-  contains a leaf, the body's invocations, read row by row; its outputs are its root's output column.
+  contains a leaf, the body's argument rows, read row by row; its outputs are its root's output column.
 
 ### Branches
 
@@ -346,7 +345,7 @@ The generic rule, in the core:
 
 1. Evaluate the children (the arguments), recursively, on the C++ stack.
 2. Evaluate the current node on the results. A param reads the current call's argument. A primitive's callable is run,
-   and is opaque. A body is run on the argument values.
+   and is opaque. A body is run on the argument values, which are first appended to its argument rows.
 3. Append the node's output to its column, as a new row.
 
 - Nothing is cached or memoized during evaluation. Columns are a record, not a cache.
@@ -359,10 +358,10 @@ The generic rule, in the core:
 
 - values, the value type table, function definitions, syntax nodes, the function pool, `eval`, the printer and the cost
   measure;
-- evaluation, and tracing: a column at every node, one row per activation of its context;
+- evaluation, and tracing: a column at every node and argument rows at every body, one row per activation;
 - cuts: enumerating bounded cuts and reading their seen inputs;
 - the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
-- the enumerator (the floor), and the search over replacements.
+- the lookup synthesizer, the enumerator (the floor), and the search over replacements.
 
 **A domain supplies:**
 
@@ -389,7 +388,7 @@ The setting is the one logic synthesis works in (cut-based resynthesis), and its
 
 | Here | Logic synthesis | Meaning |
 |---|---|---|
-| cut | cut, window | a connected fragment, its input edges its inputs |
+| cut | cut, window | a connected set of nodes, the edges it severs its inputs |
 | seen inputs `I_j` | care set | the input tuples that reach the cut |
 | `t ≡ j (mod I_j)` | equivalence up to satisfiability don't-cares | agreement on the care set |
 | — | observability don't-cares | tuples whose output never reaches the root; not used yet |
