@@ -5,8 +5,16 @@
 namespace {
 
 struct NodeTest : public ::testing::Test {
-    function_definition add{.name = "add", .signature = {.parameter_types = {}, .return_type = typeid(int)}, .implementation = body_id{0}};
-    function_definition sub{.name = "sub", .signature = {.parameter_types = {}, .return_type = typeid(int)}, .implementation = body_id{0}};
+    function_definition add{
+        .name = "add",
+        .signature = {.parameter_types = {}, .return_type = typeid(int)},
+        .implementation = function_definition::primitive(),
+    };
+    function_definition sub{
+        .name = "sub",
+        .signature = {.parameter_types = {}, .return_type = typeid(int)},
+        .implementation = function_definition::primitive(),
+    };
     node x{.content = node::param{.index = 0}};
     node y{.content = node::param{.index = 1}};
 };

@@ -8,8 +8,8 @@
 #include "value_objects/node.hpp"
 
 // The record of evaluation: outputs only. Each node of each body has an output column, one row each time it was
-// computed; each body has its argument rows, the outputs of its call boundary, one per activation. Within one body every
-// column and the argument rows line up row for row.
+// computed; each body has its argument rows, the outputs of its call boundary, one per activation. Within one body
+// every column and the argument rows line up row for row.
 struct trace {
     trace();
     void log_output(body_id body, const node* e, const std::any& value);

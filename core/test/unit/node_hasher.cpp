@@ -6,7 +6,10 @@ namespace {
 struct NodeHasherTest : public ::testing::Test {
     node_hasher hasher;
     function_definition add{
-        .name = "add", .signature = {.parameter_types = {}, .return_type = typeid(int)}, .implementation = body_id{0}};
+        .name = "add",
+        .signature = {.parameter_types = {}, .return_type = typeid(int)},
+        .implementation = function_definition::primitive(),
+    };
     node x{.content = node::param{.index = 0}};
     node y{.content = node::param{.index = 1}};
 };
