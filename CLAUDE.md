@@ -42,10 +42,10 @@ Three layers, each depending only on those above it. Today only `core/` exists; 
 grows into.
 
 ```
-core/hpp/{infrastructure,value_objects}   domain-free: type, type_table, function_signature,
-core/cpp/...                              function_definition, integer; next: nodes, bodies, evaluation,
-core/test/{unit,integration}              tracing, cuts, the rule, the enumerator, search. core/test/main.cpp is the
-                                          GTest entry
+core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, nodes and their pool, the function pool,
+core/cpp/...                              the evaluator and trace, cuts and their seen inputs, the check, and
+core/test/{unit,integration}              replacing a cut; next: the lookup synthesizer, the enumerator, search.
+                                          core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      vocabulary (<prefix>_symbols) and the domain's values
   hpp/rules/                              laws and detectors, one per file
