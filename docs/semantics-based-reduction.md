@@ -302,7 +302,8 @@ would mean comparing functions, which cannot be done.
 - There are no input columns. A node's inputs on a row are its children's outputs on that row.
 - Each context also has one **argument column** per param, one row per activation, kept whether or not any param node
   reads it. These are the implicit inputs of every leaf.
-- A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is evaluated.
+- A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is
+  evaluated.
 - A subterm that appears twice in one context is one node, so one column, and gets one row per activation.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
