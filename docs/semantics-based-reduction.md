@@ -29,8 +29,13 @@ Soundness is preserved by induction: the start state fits `D`, and every rewrite
 The model is a body in a flat pool of pure function bodies (see "Representation"). Evaluating it on every input in `D`
 sends values along its edges.
 
-- A **cut** is a connected fragment within one context. The edges entering it are its **inputs**; the edge leaving it
-  is its output: a node together with a frontier of descendants where it stops, those descendants taken out as inputs.
+- A **cut** is a connected set of nodes within one context. The edge leaving it is its output. Its **inputs** are the
+  edges it severs, and only those: the edges from its nodes to children outside it, and the implicit edges below.
+- **Every leaf takes all of the context's arguments as implicit inputs.** A param picks one of them; a constant
+  ignores them all. Arguments are external to the context, so these edges are not written in the syntax, but a cut
+  that contains a leaf severs them. Its inputs then include every argument of the context, each once however many
+  leaves it contains. So the cut `4` in a body with param `x` has input `x`, and may be replaced by `x * x`; the cut
+  `x` may be replaced by another param.
 - The **seen inputs** `I_j` of a cut `j` are the distinct tuples of values that arrive on `j`'s inputs while the root
   is evaluated on `D`. With each tuple comes the output `j` produced for it. A cut in another body can see more
   tuples than `D` has rows: a cut inside the body a `map` runs sees one tuple per element.
@@ -53,14 +58,13 @@ domain-specific.
   synthesizer builds from `j`'s seen inputs and the outputs it must produce on them. It does not have to appear
   anywhere already.
 - **`t` is checked by evaluating it on demand**, on the tuples of `I_j`. Nothing about `t` is stored in advance.
-- **The wiring** maps each of `t`'s inputs to one of `j`'s input edges or to a **feature** available at `j`. `t` may
-  ignore some, and may read one twice. When `t` is proposed for `j` (by a synthesizer, or by enumerating over the
-  input and feature types) the wiring is given. When `t` is another cut of the same expression, finding the wiring is
-  part of the check.
-- **Features** are the nodes of `j`'s context that do not depend on `j`'s output, so reading them makes no cycle.
-  Above all they are the context's params: a constant `4` in a body with param `x` has no inputs, yet may be replaced
-  by `x * x`. By the row context property a feature's column lines up row for row with `j`'s, so the check reads its
-  value on each row where `j` ran.
+- **The replacement.** The nodes of `j` are replaced by `t`, and `t` reads only `j`'s inputs, explicit or implicit.
+  It need not read all of them.
+- **The wiring** maps each of `t`'s inputs to one of `j`'s inputs. `t` may ignore some, and may read one twice. When
+  `t` is proposed for `j` (by a synthesizer, or by enumerating over the input types) the wiring is given. When `t` is
+  another cut of the same expression, finding the wiring is part of the check.
+- **Cleanup.** A subtree whose edge `t` does not read is left with no parent, and is removed. This is not part of the
+  rule: each subtree has one owner, it fed only `j`, and it is pure, so removing it changes no other value.
 - **Why it is sound.** `t` reproduces `j`'s outputs on everything that reaches `j`, so every value outside `j` is
   unchanged, and the root still fits `D`.
 - **Laws within one context are the same rule.** A law (`x + 0 → x`, reverses cancelling) is a replacement that
@@ -97,8 +101,8 @@ The rule does not care about size; the objective does.
 - **Node count.** The cost of a replacement is `|t| − |j|`. A strictly shrinking search takes only negative changes.
   When `t` is an existing cut shared as a helper, the call and the `let` are paid once and the duplicated body is
   saved.
-- **Input count.** `t` may have fewer inputs than `j` has edges. Using fewer inputs is often exactly the
-  simplification.
+- **Input count.** `t` may read fewer inputs than `j` has. Dropping an input, and with it the subtree that fed it, is
+  often exactly the simplification.
 - **Disjoint cuts commute.** A replacement at `j` leaves every value outside `j` unchanged, so every other cut's seen
   inputs and outputs stay as they were. Replacements at disjoint cuts can be checked against one trace and applied
   together.
@@ -121,19 +125,19 @@ comes from one of three sources, all feeding the same check:
    no enumerator finds `37x^2 - 1205`, and interpolation finds it at once. Beyond constants a synthesizer is a speedup
    for a shape enumeration would eventually reach.
 
-**Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it
-with needs no cuts. The seam between them is a small data set: rows of input values with the output each must give.
-Each row carries the cut's inputs and the features available at the cut, read on the same row. Reduction produces it
-from the trace; every source above consumes it and returns a term that
-reproduces it, or nothing. `D` itself has the same shape, so a synthesizer cannot tell whether it is fitting the root
-or a cut deep inside a body. Each synthesizer is tested in isolation: given rows, assert the term it returns.
+**Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it with
+needs no cuts. The seam between them is a small data set: rows of input values with the output each must give. Each row
+carries the cut's inputs, explicit and implicit, read on the same row. Reduction produces it from the trace; every
+source above consumes it and returns a term that reproduces it, or nothing. `D` itself has the same shape, so a
+synthesizer cannot tell whether it is fitting the root or a cut deep inside a body. Each synthesizer is tested in
+isolation: given rows, assert the term it returns.
 
 ### Eager detectors
 
-A detector that recognizes a hard shape resolves its unknowns **internally** and emits only a finished term, or
-nothing. To propose a `fold` whose function is a body `BODY`, it derives the step's input/output pairs and fits `BODY` on them as
-an ordinary call (to a synthesizer, the enumerator, or the same fitting service recursively, under a budget). If no
-body comes back, it does not fire.
+A detector that recognizes a hard shape resolves its unknowns **internally** and emits only a finished term, or nothing.
+To propose a `fold` whose function is a body `BODY`, it derives the step's input/output pairs and fits `BODY` on them as
+an ordinary call (to a synthesizer, the enumerator, or the same fitting service recursively, under a budget). If no body
+comes back, it does not fire.
 
 - An unknown lives only inside the detector's own computation and never enters a search state.
 - A detector decomposes only where the inverse is deterministic: one concrete sub-data set per point. When an operator
@@ -247,12 +251,11 @@ A syntax node is one of two things:
 
 ### Params in cuts
 
-A param is a source: its value enters the context from the call, like an edge from outside.
+A param is a leaf, so it takes the context's arguments as implicit inputs and picks one (see "Cuts and seen inputs").
 
-- In the cut being replaced, a param is always on the frontier: an input, never interior.
-- A cut taken from elsewhere and used as a substitute never contains its host's params literally. It brings them along
-  as inputs and is rewired where it lands.
-- A term that replaces a cut may read the params of the context it lands in, as features (see "The rule").
+- A cut may contain params. A cut that contains any leaf has all of the context's arguments as inputs.
+- A cut taken from elsewhere and used as a substitute is a function of its own inputs. Where it lands, each of those is
+  wired to an input of the cut it replaces.
 
 ### Capturing at runtime
 
@@ -297,7 +300,9 @@ would mean comparing functions, which cannot be done.
 - Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
 - Columns are stored apart from the syntax, keyed by context (a body ID) and node.
 - There are no input columns. A node's inputs on a row are its children's outputs on that row.
-- A nullary node (a param, a literal such as `true`) has no inputs, but still gains a row each time it is evaluated.
+- Each context also has one **argument column** per param, one row per activation, kept whether or not any param node
+  reads it. These are the implicit inputs of every leaf.
+- A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is evaluated.
 - A subterm that appears twice in one context is one node, so one column, and gets one row per activation.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
@@ -312,8 +317,8 @@ would mean comparing functions, which cannot be done.
 **Within a given context, every column has the same number of entries.** So entry `i` of every column comes from the
 same activation, and every index forms a valid row.
 
-- The seen inputs of any cut are the output columns of the nodes just beneath it, across its cut edges, read row by
-  row; its outputs are its root's output column.
+- The seen inputs of any cut are the output columns of the nodes just beneath it, across its cut edges, and, if it
+  contains a leaf, the context's argument columns, read row by row; its outputs are its root's output column.
 
 ### Branches
 

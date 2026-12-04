@@ -13,9 +13,11 @@ short:
   residual goals. The start state is the data as a lookup table.
 - **The one rule.** A term `t` (any term, not necessarily a cut) can replace a cut `j` iff `t ≡ j (mod I_j)`, where
   `I_j` is the set of input tuples seen at `j` while the root is evaluated on the data (under a wiring of `t`'s inputs
-  to `j`'s input edges). `t` is checked by evaluating it on demand. Laws within one context are the same rule,
-  holding on every input. There are other kinds of rewrite that need no cuts, domain-free (laws that move computation
-  between contexts: inlining, floating a `let`) or domain-specific.
+  to `j`'s inputs). A cut's inputs are the edges it severs; every leaf takes all of the context's arguments as implicit
+  inputs, so a cut containing a leaf has them all. `t` may ignore inputs; subtrees left unread are removed. `t` is
+  checked by evaluating it on demand. Laws within one context are the same rule, holding on every input. There are other
+  kinds of rewrite that need no cuts, domain-free (laws that move computation between contexts: inlining, floating a
+  `let`) or domain-specific.
 - **Extension** (`I_B ⊇ I_A` and equal outputs on `I_A`) implies the rule, is read off the trace with no evaluation,
   and is transitive.
 - **Detectors are eager**: they resolve unknowns internally and emit a finished term, or nothing.
