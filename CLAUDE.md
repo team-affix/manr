@@ -24,11 +24,11 @@ short:
 - **Objective.** Smallest node count over a fixed set of primitives.
 - **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`). A type is a C++
   type, keyed by `std::type_index`; its descriptor (equality, hash, printer) is found only in the value type table. A
-  syntax node is a **param** (an index into its body's arguments) or a **call** (a pointer to a function definition,
-  plus children). A **function definition** is a primitive (name, signature, erased callable) or a body (name,
-  signature, an ID into the pool, which maps it to the body's syntax). Bodies sit in a **flat pool** and are **pure**:
-  no captures in syntax; capturing happens at runtime by partial application. Function values are not canonical and
-  never compared.
+  **node** (syntax) is a **param** (an index into its body's arguments) or a **call** (a pointer to a function
+  definition, plus children). A **function definition** is a primitive (name, signature, erased callable) or a body
+  (name, signature, an ID into the pool, which maps it to the body's syntax). Bodies sit in a **flat pool** and are
+  **pure**: no captures in syntax; capturing happens at runtime by partial application. Function values are not
+  canonical and never compared.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: values, definitions, syntax, evaluation and tracing, cuts, the rule, enumeration,
   search. A domain adds primitives, value types, laws, synthesizers (above all for constants) and cheap filters.
@@ -43,7 +43,7 @@ grows into.
 
 ```
 core/hpp/{infrastructure,value_objects}   domain-free: value_type, value_type_table, function_signature,
-core/cpp/...                              function_definition, integer; next: syntax nodes, bodies, evaluation,
+core/cpp/...                              function_definition, integer; next: nodes, bodies, evaluation,
 core/test/{unit,integration}              tracing, cuts, the rule, the enumerator, search. core/test/main.cpp is the
                                           GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
@@ -64,7 +64,7 @@ docs/                                     design notes
 The shapes inside `rules/` and `synthesizers/` (their one public function) are not fixed yet; decide them with the
 first domain.
 
-- Syntax nodes are hash-consed: pointer equality is structural equality. This is for memory only; nothing may rely on
+- Nodes are hash-consed: pointer equality is structural equality. This is for memory only; nothing may rely on
   it. Bodies are not contracted.
 - Integers are `integer` (`core/hpp/value_objects/integer.hpp`, Boost's `cpp_int`): exact, never overflows. Don't use
   built-in integer types for literal values.

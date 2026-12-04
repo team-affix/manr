@@ -227,7 +227,7 @@ Everything a node can call is a **function definition**. There are two kinds:
 
 ### Syntax
 
-A syntax node is one of two things:
+A **node** (the C++ type `node`) is one piece of syntax, one of two things:
 
 - A **param**: an index, no children. In a body with `n` parameters, params are `0 … n−1`, filled by the arguments at
   the call site: the 0th argument goes in for param 0, and so on.
@@ -236,7 +236,7 @@ A syntax node is one of two things:
 - Printing reads the definition's name. A law matches a primitive by comparing the definition pointer with the one its
   module holds.
 - Calls are not curried: `fold` runs its function on two inputs at once.
-- Syntax nodes are hash-consed: within the syntax, pointer equality is structural equality. This is for memory only.
+- Nodes are hash-consed: within the syntax, pointer equality is structural equality. This is for memory only.
   Nothing may rely on it: a pool that does not intern must give the same results.
 - Bodies are not contracted. Two bodies with the same syntax stay two definitions, and one body can be used from many
   places. Swapping one body for an identical one is a rewrite like any other.
@@ -355,8 +355,10 @@ root with a fresh cache from node to value, local to that call.
 
 - Values are cached within an activation and never across one. Each activation's cache is dropped when its call
   returns, so all of them are gone when the outermost call does.
-- **The evaluator only logs.** It calls an injected logger with each node and its output, and with each body's
-  arguments, and does not know where they go. Tracing injects a logger that appends to columns and argument rows;
+- **The evaluator only logs.** It always knows the current body's ID: that is how it finds the root to evaluate. It
+  logs each node's output as `(body ID, node, value)`, and each activation's arguments as `(body ID, argument values)`,
+  to injected loggers, and does not know where they go. The body ID is needed because one interned node can appear in
+  several bodies, each with its own column. Tracing injects a logger that appends to columns and argument rows;
   checking a candidate injects one that does nothing, so a check adds no rows.
 - Columns are the logger's record, not a cache.
 - The core expects every function to terminate. It has no concept of budgets.
@@ -365,7 +367,7 @@ root with a fresh cache from node to value, local to that call.
 
 **The core is domain-free.** It owns:
 
-- values, the value type table, function definitions, syntax nodes, the function pool, `eval`, the printer and the cost
+- values, the value type table, function definitions, nodes, the function pool, `eval`, the printer and the cost
   measure;
 - evaluation, and tracing: a column at every node and argument rows at every body, one row per activation;
 - cuts: enumerating bounded cuts and reading their seen inputs;
