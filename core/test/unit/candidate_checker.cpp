@@ -7,6 +7,7 @@
 #include "value_objects/type.hpp"
 
 using ::testing::_;
+using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::ReturnRef;
 
@@ -26,7 +27,7 @@ MATCHER_P(HoldsOneInt, expected, "") {
 
 struct CandidateCheckerTest : public ::testing::Test {
     MockEvaluate evaluate;
-    MockGetType get_type;
+    NiceMock<MockGetType> get_type;
     candidate_checker<MockEvaluate, MockGetType> sut{evaluate, get_type};
 
     type int_type{
