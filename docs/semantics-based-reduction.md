@@ -183,12 +183,16 @@ there, and every position of a context must have an output in each of its invoca
 ### Values
 
 - A **value** is a payload of any C++ type, and nothing else. It does not carry its type.
-- A **type** is a C++ type, named by its `std::type_index`. A domain that wants a type of its own (a multiset beside a
-  list) makes a C++ type of its own, so two types never share a key.
-- Signatures hold only these keys, so fitting functions together compares keys and nothing else.
-- Each type has one descriptor, the struct **`type`**, made by the domain that defines the type: its equality, its
-  hash and its printer. They live in one **type table**, keyed by `std::type_index`, and are only ever found there. A
-  type is inserted once.
+- A **type** is an interned value of our own, one of two things:
+  - a **base type**: a C++ type, named by its `std::type_index`. A domain that wants a type of its own (a multiset
+    beside a list) makes a C++ type of its own, so two types never share a key.
+  - a **function type**: parameter types and a return type, themselves types. A function value is typed by the
+    signature of what it references, never by its C++ type, which every function value shares.
+- Types are built bottom-up from types that already exist, so no type contains itself: there are no recursive types.
+- Signatures hold only interned types, so fitting functions together compares pointers and nothing else.
+- Each base type has one descriptor, the struct **`type`**, made by the domain that defines the type: its equality,
+  its hash and its printer. They live in one **type table**, keyed by `std::type_index`, and are only ever found there.
+  A type is inserted once. Function types have none, since function values are never compared.
 - Every column has one type, the return type of its producer (or, for a param, the type at that position in its body's
   signature), so the descriptor is looked up once per column, not per value.
 - Two values of the same type are equal when the descriptor's equality says so. The core only ever calls that
