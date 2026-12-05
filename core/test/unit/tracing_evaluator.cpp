@@ -4,7 +4,7 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include "infrastructure/evaluator.hpp"
+#include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/invocation_registry.hpp"
 #include "infrastructure/node_position_pool.hpp"
 
@@ -39,14 +39,14 @@ MATCHER_P2(HoldsInts, first, second, "") {
     return arg.size() == 2 && std::any_cast<int>(arg[0]) == first && std::any_cast<int>(arg[1]) == second;
 }
 
-struct EvaluatorTest : public ::testing::Test {
+struct TracingEvaluatorTest : public ::testing::Test {
     // Real stores build the inputs the mocks hand back; the evaluator only ever sees the mocks.
     node_position_pool positions;
     invocation_registry invocations;
     NiceMock<MockGetBodyRoot> get_body_root;
     NiceMock<MockMakeInvocation> make_invocation;
     NiceMock<MockMakeNodePosition> make_node_position;
-    evaluator<MockGetBodyRoot, MockMakeInvocation, MockMakeNodePosition> sut{get_body_root, make_invocation,
+    tracing_evaluator<MockGetBodyRoot, MockMakeInvocation, MockMakeNodePosition> sut{get_body_root, make_invocation,
                                                                              make_node_position};
 
     int square_calls = 0;
@@ -109,7 +109,7 @@ struct EvaluatorTest : public ::testing::Test {
 
 }
 
-TEST_F(EvaluatorTest, TheInvocationIsMadeWithTheContextAndArgumentsAndReturned) {
+TEST_F(TracingEvaluatorTest, TheInvocationIsMadeWithTheContextAndArgumentsAndReturned) {
     owned_t prepared = invocations.make_invocation(5, {std::any(2), std::any(3)});
     const invocation* address = prepared.get();
     EXPECT_CALL(make_invocation, make_invocation(5, HoldsInts(2, 3))).WillOnce(Return(ByMove(std::move(prepared))));
@@ -117,21 +117,21 @@ TEST_F(EvaluatorTest, TheInvocationIsMadeWithTheContextAndArgumentsAndReturned) 
     EXPECT_EQ(made.get(), address);
 }
 
-TEST_F(EvaluatorTest, AParamReadsItsArgumentAndIsStoredAtTheRoot) {
+TEST_F(TracingEvaluatorTest, AParamReadsItsArgumentAndIsStoredAtTheRoot) {
     expect_invocation(0, {std::any(2), std::any(3)});
     const owned_t made = sut.evaluate(0, &y, {std::any(2), std::any(3)});
     EXPECT_EQ(output(*made, nullptr), 3);
     EXPECT_EQ(made->outputs.size(), 1u);
 }
 
-TEST_F(EvaluatorTest, APrimitiveRunsOnItsChildrensOutputs) {
+TEST_F(TracingEvaluatorTest, APrimitiveRunsOnItsChildrensOutputs) {
     const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
     expect_invocation(0, {std::any(2), std::any(3)});
     const owned_t made = sut.evaluate(0, &sum, {std::any(2), std::any(3)});
     EXPECT_EQ(output(*made, nullptr), 5);
 }
 
-TEST_F(EvaluatorTest, EveryPositionsOutputIsStoredUnderItsPosition) {
+TEST_F(TracingEvaluatorTest, EveryPositionsOutputIsStoredUnderItsPosition) {
     const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
     expect_invocation(0, {std::any(2), std::any(3)});
     const owned_t made = sut.evaluate(0, &sum, {std::any(2), std::any(3)});
@@ -140,14 +140,14 @@ TEST_F(EvaluatorTest, EveryPositionsOutputIsStoredUnderItsPosition) {
     EXPECT_EQ(output(*made, at({1})), 3);
 }
 
-TEST_F(EvaluatorTest, ANullaryPrimitiveRunsWithNoArguments) {
+TEST_F(TracingEvaluatorTest, ANullaryPrimitiveRunsWithNoArguments) {
     const node literal{.content = node::call{.definition = &four, .children = {}}};
     expect_invocation(0, {});
     const owned_t made = sut.evaluate(0, &literal, {});
     EXPECT_EQ(output(*made, nullptr), 4);
 }
 
-TEST_F(EvaluatorTest, EachChildPositionIsNamedByTheInjectedMaker) {
+TEST_F(TracingEvaluatorTest, EachChildPositionIsNamedByTheInjectedMaker) {
     const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
     expect_invocation(0, {std::any(2), std::any(3)});
     EXPECT_CALL(make_node_position, make_node_position(_, _)).Times(AnyNumber());
@@ -156,7 +156,7 @@ TEST_F(EvaluatorTest, EachChildPositionIsNamedByTheInjectedMaker) {
     sut.evaluate(0, &sum, {std::any(2), std::any(3)});
 }
 
-TEST_F(EvaluatorTest, ANodeAtTwoPositionsIsEvaluatedAtEachAndStoredAtEach) {
+TEST_F(TracingEvaluatorTest, ANodeAtTwoPositionsIsEvaluatedAtEachAndStoredAtEach) {
     const node squared{.content = node::call{.definition = &square, .children = {&y}}};
     const node doubled{.content = node::call{.definition = &add, .children = {&squared, &squared}}};
     expect_invocation(0, {std::any(2), std::any(3)});
@@ -169,7 +169,7 @@ TEST_F(EvaluatorTest, ANodeAtTwoPositionsIsEvaluatedAtEachAndStoredAtEach) {
     EXPECT_EQ(output(*made, nullptr), 18);
 }
 
-TEST_F(EvaluatorTest, ACallToABodyEvaluatesTheCalleesRootOnTheChildrensOutputs) {
+TEST_F(TracingEvaluatorTest, ACallToABodyEvaluatesTheCalleesRootOnTheChildrensOutputs) {
     const node squared{.content = node::call{.definition = &square, .children = {&x}}};
     const node call{.content = node::call{.definition = &square_body, .children = {&y}}};
     EXPECT_CALL(get_body_root, get(1)).WillOnce(Return(&squared));
@@ -180,7 +180,7 @@ TEST_F(EvaluatorTest, ACallToABodyEvaluatesTheCalleesRootOnTheChildrensOutputs) 
     EXPECT_EQ(output(*made, nullptr), 9);
 }
 
-TEST_F(EvaluatorTest, TheCalleesInvocationIsKeptAsASubcallAtTheCallsPosition) {
+TEST_F(TracingEvaluatorTest, TheCalleesInvocationIsKeptAsASubcallAtTheCallsPosition) {
     const node squared{.content = node::call{.definition = &square, .children = {&x}}};
     const node call{.content = node::call{.definition = &square_body, .children = {&y}}};
     const node sum{.content = node::call{.definition = &add, .children = {&call, &x}}};
@@ -198,7 +198,7 @@ TEST_F(EvaluatorTest, TheCalleesInvocationIsKeptAsASubcallAtTheCallsPosition) {
     EXPECT_EQ(output(*made, nullptr), 11);
 }
 
-TEST_F(EvaluatorTest, TwoCallsToOneBodyAreTwoSubcalls) {
+TEST_F(TracingEvaluatorTest, TwoCallsToOneBodyAreTwoSubcalls) {
     const node squared{.content = node::call{.definition = &square, .children = {&x}}};
     const node square_x{.content = node::call{.definition = &square_body, .children = {&x}}};
     const node square_y{.content = node::call{.definition = &square_body, .children = {&y}}};
@@ -214,14 +214,14 @@ TEST_F(EvaluatorTest, TwoCallsToOneBodyAreTwoSubcalls) {
     EXPECT_EQ(output(*made, nullptr), 13);
 }
 
-TEST_F(EvaluatorTest, APrimitiveCallIsNoSubcall) {
+TEST_F(TracingEvaluatorTest, APrimitiveCallIsNoSubcall) {
     const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
     expect_invocation(0, {std::any(2), std::any(3)});
     const owned_t made = sut.evaluate(0, &sum, {std::any(2), std::any(3)});
     EXPECT_TRUE(made->subcalls.empty());
 }
 
-TEST_F(EvaluatorTest, AParamPastTheArgumentsThrows) {
+TEST_F(TracingEvaluatorTest, AParamPastTheArgumentsThrows) {
     expect_invocation(0, {std::any(2)});
     EXPECT_THROW(sut.evaluate(0, &y, {std::any(2)}), std::out_of_range);
 }

@@ -1,5 +1,5 @@
-#ifndef EVALUATOR_HPP
-#define EVALUATOR_HPP
+#ifndef TRACING_EVALUATOR_HPP
+#define TRACING_EVALUATOR_HPP
 
 #include <any>
 #include <memory>
@@ -19,8 +19,9 @@
 // own, so a subterm at two positions is evaluated twice. `root` is explicit so that syntax outside the pool, a
 // candidate, is run the same way.
 template<typename IGetBodyRoot, typename IMakeInvocation, typename IMakeNodePosition>
-struct evaluator {
-    evaluator(IGetBodyRoot& get_body_root, IMakeInvocation& make_invocation, IMakeNodePosition& make_node_position);
+struct tracing_evaluator {
+    tracing_evaluator(IGetBodyRoot& get_body_root, IMakeInvocation& make_invocation,
+                      IMakeNodePosition& make_node_position);
     std::unique_ptr<invocation, invocation_releaser> evaluate(context_id context, const node* root,
                                                               std::vector<std::any> arguments);
 private:
@@ -32,18 +33,19 @@ private:
     IMakeNodePosition& make_node_position_;
 };
 
-#define EVALUATOR_TEMPLATE template<typename IGetBodyRoot, typename IMakeInvocation, typename IMakeNodePosition>
-#define EVALUATOR evaluator<IGetBodyRoot, IMakeInvocation, IMakeNodePosition>
+#define TRACING_EVALUATOR_TEMPLATE \
+    template<typename IGetBodyRoot, typename IMakeInvocation, typename IMakeNodePosition>
+#define TRACING_EVALUATOR tracing_evaluator<IGetBodyRoot, IMakeInvocation, IMakeNodePosition>
 
-EVALUATOR_TEMPLATE
-EVALUATOR::evaluator(IGetBodyRoot& get_body_root, IMakeInvocation& make_invocation,
-                     IMakeNodePosition& make_node_position)
+TRACING_EVALUATOR_TEMPLATE
+TRACING_EVALUATOR::tracing_evaluator(IGetBodyRoot& get_body_root, IMakeInvocation& make_invocation,
+                                     IMakeNodePosition& make_node_position)
     : get_body_root_(get_body_root)
     , make_invocation_(make_invocation)
     , make_node_position_(make_node_position) {}
 
-EVALUATOR_TEMPLATE
-std::unique_ptr<invocation, invocation_releaser> EVALUATOR::evaluate(context_id context, const node* root,
+TRACING_EVALUATOR_TEMPLATE
+std::unique_ptr<invocation, invocation_releaser> TRACING_EVALUATOR::evaluate(context_id context, const node* root,
                                                                      std::vector<std::any> arguments) {
     std::unique_ptr<invocation, invocation_releaser> made =
         make_invocation_.make_invocation(context, std::move(arguments));
@@ -51,15 +53,16 @@ std::unique_ptr<invocation, invocation_releaser> EVALUATOR::evaluate(context_id 
     return made;
 }
 
-EVALUATOR_TEMPLATE
-std::any EVALUATOR::evaluate_position(invocation& made, const node* e, const std::shared_ptr<const node_position>& at) {
+TRACING_EVALUATOR_TEMPLATE
+std::any TRACING_EVALUATOR::evaluate_position(invocation& made, const node* e,
+                                              const std::shared_ptr<const node_position>& at) {
     const std::any output = compute(made, e, at);
     made.outputs.emplace(at, output);
     return output;
 }
 
-EVALUATOR_TEMPLATE
-std::any EVALUATOR::compute(invocation& made, const node* e, const std::shared_ptr<const node_position>& at) {
+TRACING_EVALUATOR_TEMPLATE
+std::any TRACING_EVALUATOR::compute(invocation& made, const node* e, const std::shared_ptr<const node_position>& at) {
     if (const node::param* param = std::get_if<node::param>(&e->content))
         return made.arguments.at(param->index);
 
@@ -81,7 +84,7 @@ std::any EVALUATOR::compute(invocation& made, const node* e, const std::shared_p
     return output;
 }
 
-#undef EVALUATOR_TEMPLATE
-#undef EVALUATOR
+#undef TRACING_EVALUATOR_TEMPLATE
+#undef TRACING_EVALUATOR
 
 #endif

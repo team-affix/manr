@@ -2,7 +2,7 @@
 #include <memory>
 #include <vector>
 #include <gtest/gtest.h>
-#include "infrastructure/evaluator.hpp"
+#include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/invocation_registry.hpp"
 #include "infrastructure/node_pool.hpp"
@@ -11,11 +11,11 @@
 namespace {
 
 using owned_t = std::unique_ptr<invocation, invocation_releaser>;
-using evaluator_t = evaluator<function_pool, invocation_registry, node_position_pool>;
+using evaluator_t = tracing_evaluator<function_pool, invocation_registry, node_position_pool>;
 
 // model(x, y) = add(sq(x), sq(y)), where sq is a body, sq(a) = mul(a, a); the two calls to sq are evaluated on their
 // own, and every invocation lands in the registry.
-struct EvaluatorIntegrationTest : public ::testing::Test {
+struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     node_pool nodes;
     node_position_pool positions;
     function_pool bodies;
@@ -67,12 +67,12 @@ struct EvaluatorIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(EvaluatorIntegrationTest, TheModelGivesItsValueAtTheRoot) {
+TEST_F(TracingEvaluatorIntegrationTest, TheModelGivesItsValueAtTheRoot) {
     const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
     EXPECT_EQ(output(*row, nullptr), 9 + 16);
 }
 
-TEST_F(EvaluatorIntegrationTest, EachCallToABodyIsASubcallWithItsOwnRows) {
+TEST_F(TracingEvaluatorIntegrationTest, EachCallToABodyIsASubcallWithItsOwnRows) {
     const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
     ASSERT_EQ(row->subcalls.size(), 2u);
     const invocation& first = *row->subcalls.at(at({0}));
@@ -84,7 +84,7 @@ TEST_F(EvaluatorIntegrationTest, EachCallToABodyIsASubcallWithItsOwnRows) {
     EXPECT_EQ(output(second, nullptr), 16);
 }
 
-TEST_F(EvaluatorIntegrationTest, EveryInvocationOfEveryDataRowIsInTheRegistry) {
+TEST_F(TracingEvaluatorIntegrationTest, EveryInvocationOfEveryDataRowIsInTheRegistry) {
     std::vector<owned_t> rows;
     for (const int value : {1, 2, 3})
         rows.push_back(sut.evaluate(model_id, root, {std::any(value), std::any(10 * value)}));
@@ -96,7 +96,7 @@ TEST_F(EvaluatorIntegrationTest, EveryInvocationOfEveryDataRowIsInTheRegistry) {
     }
 }
 
-TEST_F(EvaluatorIntegrationTest, DroppingADataRowUnwindsEverythingItCalled) {
+TEST_F(TracingEvaluatorIntegrationTest, DroppingADataRowUnwindsEverythingItCalled) {
     owned_t first = sut.evaluate(model_id, root, {std::any(1), std::any(2)});
     const owned_t second = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
     first.reset();
@@ -104,7 +104,7 @@ TEST_F(EvaluatorIntegrationTest, DroppingADataRowUnwindsEverythingItCalled) {
     EXPECT_EQ(main.get_context_invocations(sq_id).size(), 2u);
 }
 
-TEST_F(EvaluatorIntegrationTest, PositionsAreSharedAcrossContextsAndRows) {
+TEST_F(TracingEvaluatorIntegrationTest, PositionsAreSharedAcrossContextsAndRows) {
     const owned_t first = sut.evaluate(model_id, root, {std::any(1), std::any(2)});
     const owned_t second = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
     const std::shared_ptr<const node_position> in_model = first->outputs.find(at({0, 0}))->first;
@@ -114,7 +114,7 @@ TEST_F(EvaluatorIntegrationTest, PositionsAreSharedAcrossContextsAndRows) {
     EXPECT_EQ(second->outputs.find(at({0, 0}))->first, in_model);
 }
 
-TEST_F(EvaluatorIntegrationTest, AnInternedCallAtTwoPositionsMakesTwoSubcalls) {
+TEST_F(TracingEvaluatorIntegrationTest, AnInternedCallAtTwoPositionsMakesTwoSubcalls) {
     const node* twice = nodes.intern(node{.content = node::call{.definition = &add, .children = {sq_x, sq_x}}});
     const owned_t row = sut.evaluate(model_id, twice, {std::any(5), std::any(0)});
     ASSERT_EQ(row->subcalls.size(), 2u);
@@ -123,7 +123,7 @@ TEST_F(EvaluatorIntegrationTest, AnInternedCallAtTwoPositionsMakesTwoSubcalls) {
     EXPECT_EQ(output(*row, nullptr), 50);
 }
 
-TEST_F(EvaluatorIntegrationTest, ACandidateCheckedAgainstTheScratchRegistryLeavesMainUntouched) {
+TEST_F(TracingEvaluatorIntegrationTest, ACandidateCheckedAgainstTheScratchRegistryLeavesMainUntouched) {
     const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
     const node* candidate = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p0}}});
     {
@@ -136,7 +136,7 @@ TEST_F(EvaluatorIntegrationTest, ACandidateCheckedAgainstTheScratchRegistryLeave
     EXPECT_TRUE(scratch.get_context_invocations(model_id).empty());
 }
 
-TEST_F(EvaluatorIntegrationTest, AnAcceptedCandidatesSubcallIsImportedUnderItsRow) {
+TEST_F(TracingEvaluatorIntegrationTest, AnAcceptedCandidatesSubcallIsImportedUnderItsRow) {
     const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
     const node* candidate = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p0}}});
     owned_t checked = checking.evaluate(model_id, candidate, {std::any(3)});
