@@ -143,3 +143,7 @@ TEST_F(CutInputFinderTest, AFrontierPositionOutsideTheRootThrowsInDebug) {
 TEST_F(CutInputFinderTest, AFrontierPositionUnderAnotherThrowsInDebug) {
     EXPECT_THROW(find(at({}), &root, {at({0}), at({0, 0})}), std::logic_error);
 }
+
+TEST_F(CutInputFinderTest, AFrontierPositionListedTwiceThrowsInDebug) {
+    EXPECT_THROW(find(at({}), &root, {at({0}), at({0})}), std::logic_error);
+}

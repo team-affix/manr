@@ -102,3 +102,67 @@ TEST_F(SeenInputReaderIntegrationTest, SeveringOneOccurrenceReadsItsColumnThenTh
     EXPECT_EQ(std::any_cast<int>(found.inputs[1][2]), 20);
     EXPECT_EQ(std::any_cast<int>(found.outputs[1]), 4);
 }
+
+TEST_F(SeenInputReaderIntegrationTest, UninternedSyntaxSeesTheSameInputsAsInterned) {
+    const node first_x{.content = node::param{.index = 0}};
+    const node second_x{.content = node::param{.index = 0}};
+    const node own_literal{.content = node::call{.definition = &four, .children = {}}};
+    const node own_square{.content = node::call{.definition = &mul, .children = {&first_x, &second_x}}};
+    const node own_root{.content = node::call{.definition = &add, .children = {&own_square, &own_literal}}};
+    const body_id copy_id = bodies.insert(&own_root);
+    const function_definition copy{.name = "copy", .signature = model.signature, .implementation = copy_id};
+    for (const int value : {1, 2, 3})
+        evaluate.evaluate(copy_id, &own_root, {std::any(value), std::any(10 * value)});
+
+    const std::vector<cut> cuts{
+        cut{.body = &model, .root = {.steps = {0}}, .frontier = {{.steps = {0, 1}}}},
+        cut{.body = &model, .root = {.steps = {0, 0}}, .frontier = {}},
+        cut{.body = &model, .root = {.steps = {}}, .frontier = {{.steps = {0, 0}}, {.steps = {0, 1}}}},
+        internal,
+    };
+    for (const cut& interned : cuts) {
+        cut uninterned = interned;
+        uninterned.body = &copy;
+        const data_set expected = sut.read_seen_inputs(interned);
+        const data_set found = sut.read_seen_inputs(uninterned);
+        EXPECT_EQ(found.input_types, expected.input_types);
+        ASSERT_EQ(found.inputs.size(), expected.inputs.size());
+        for (size_t row = 0; row < found.inputs.size(); ++row) {
+            ASSERT_EQ(found.inputs[row].size(), expected.inputs[row].size());
+            for (size_t column = 0; column < found.inputs[row].size(); ++column)
+                EXPECT_EQ(std::any_cast<int>(found.inputs[row][column]),
+                          std::any_cast<int>(expected.inputs[row][column]));
+            EXPECT_EQ(std::any_cast<int>(found.outputs[row]), std::any_cast<int>(expected.outputs[row]));
+        }
+    }
+}
+
+TEST_F(SeenInputReaderIntegrationTest, ACutInABodyCalledTwicePerRowSeesOneRowPerCall) {
+    const node* a = nodes.intern(node{.content = node::param{.index = 0}});
+    const body_id helper_id = bodies.insert(nodes.intern(node{.content = node::call{.definition = &mul,
+                                                                                    .children = {a, a}}}));
+    const function_definition helper{
+        .name = "helper",
+        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
+        .implementation = helper_id,
+    };
+    const node* y = nodes.intern(node{.content = node::param{.index = 1}});
+    const node* caller_root = nodes.intern(node{.content = node::call{.definition = &add, .children = {
+        nodes.intern(node{.content = node::call{.definition = &helper, .children = {x}}}),
+        nodes.intern(node{.content = node::call{.definition = &helper, .children = {y}}}),
+    }}});
+    const body_id caller_id = bodies.insert(caller_root);
+    for (const int value : {1, 2, 3})
+        evaluate.evaluate(caller_id, caller_root, {std::any(value), std::any(10 * value)});
+
+    const cut both_edges{.body = &helper, .root = {.steps = {}}, .frontier = {{.steps = {0}}, {.steps = {1}}}};
+    const data_set found = sut.read_seen_inputs(both_edges);
+    const std::vector<int> expected{1, 10, 2, 20, 3, 30};
+    ASSERT_EQ(found.inputs.size(), expected.size());
+    for (size_t row = 0; row < expected.size(); ++row) {
+        ASSERT_EQ(found.inputs[row].size(), 2u);
+        EXPECT_EQ(std::any_cast<int>(found.inputs[row][0]), expected[row]);
+        EXPECT_EQ(std::any_cast<int>(found.inputs[row][1]), expected[row]);
+        EXPECT_EQ(std::any_cast<int>(found.outputs[row]), expected[row] * expected[row]);
+    }
+}

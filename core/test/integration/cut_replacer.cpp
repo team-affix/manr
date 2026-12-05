@@ -200,3 +200,34 @@ TEST_F(CutReplacerIntegrationTest, ACutCanSeverOneOccurrenceAndKeepTheOther) {
     EXPECT_EQ(bodies.get(model_id), root);
     EXPECT_EQ(outputs_now(), labels);
 }
+
+TEST_F(CutReplacerIntegrationTest, ReplacingACutInACalledBodyLeavesTheCallerAsItIs) {
+    rows = {{std::any(0), std::any(1)}, {std::any(2), std::any(5)}};
+    const node* helper_root = call(&add, {p0, p0});
+    const body_id helper_id = bodies.insert(helper_root);
+    const function_definition helper{
+        .name = "helper",
+        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
+        .implementation = helper_id,
+    };
+    const node* root = call(&add, {call(&helper, {p0}), p1});
+    const std::vector<int> labels = trace_outputs(root);
+    const cut doubling{.body = &helper, .root = {.steps = {}}, .frontier = {}};
+    const node* square = call(&mul, {param(0), param(0)});
+    ASSERT_TRUE(checker.check(square, reader.read_seen_inputs(doubling)));
+    sut.replace_cut(doubling, square);
+    EXPECT_EQ(bodies.get(helper_id), square);
+    EXPECT_EQ(bodies.get(model_id), root);
+    EXPECT_EQ(outputs_now(), labels);
+}
+
+TEST_F(CutReplacerIntegrationTest, ACandidateThatFailsTheCheckWouldChangeTheOutputs) {
+    rows = {{std::any(1), std::any(5)}, {std::any(3), std::any(7)}};
+    const node* square = call(&mul, {p0, p0});
+    const node* root = call(&add, {square, p1});
+    const std::vector<int> labels = trace_outputs(root);
+    const cut squaring{.body = &model, .root = {.steps = {0}}, .frontier = {}};
+    ASSERT_FALSE(checker.check(param(0), reader.read_seen_inputs(squaring)));
+    sut.replace_cut(squaring, param(0));
+    EXPECT_NE(outputs_now(), labels);
+}
