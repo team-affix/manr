@@ -9,8 +9,8 @@ Every state is a closed expression that fits the data; there are no free variabl
 built this way is a **Richter solver**. See `docs/semantics-based-reduction.md`.
 
 The repository is being rebuilt around this design. Today it holds the syntax side of the domain-free core: nodes,
-bodies, positions, cuts and their inputs, and replacing a cut. Evaluation is being redesigned around the activation
-graph. There is no search and no domain yet.
+bodies, positions, cuts and their inputs, replacing a cut, and the invocation tree that evaluation will fill. There is
+no evaluation, search or domain yet.
 
 ## Build
 

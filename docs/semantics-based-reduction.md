@@ -175,10 +175,10 @@ nothing: a point with an unknown output constrains nothing, so it is dropped.
 There are two spaces, kept separate:
 
 - **Syntax**: the model, written as trees of nodes. It is static while the model is evaluated.
-- **Values**: what flows along the edges at runtime, and what activations hold.
+- **Values**: what flows along the edges at runtime, and what invocations hold.
 
 Nothing converts syntax to a value. There is no `quote`: quoted nodes would sit in a context without being evaluated
-there, and every node of a context must have an output in each of its activations. Data never contains functions.
+there, and every position of a context must have an output in each of its invocations. Data never contains functions.
 
 ### Values
 
@@ -195,8 +195,8 @@ there, and every node of a context must have an output in each of its activation
   equality.
 - Canonical forms are the type's own business: a rational type stores itself normalized, so `2/4` equals `1/2`.
   Interning, for pointer-fast equality (strings, trees), is an efficiency choice left to the domain's type.
-- Equality and hashing are needed when an invocation looks up its context's activation by its arguments, when a
-  cut's rows are deduplicated, and when the check compares a candidate's outputs with the recorded ones.
+- Equality and hashing are needed when a cut's rows are deduplicated, and when the check compares a candidate's
+  outputs with the recorded ones.
 
 ### Function values
 
@@ -260,7 +260,7 @@ A **node** (the C++ type `node`) is one piece of syntax, one of two things:
 - **Every body is pure**: it reads only its own params. Syntax has no captures.
 - The **model** is a body. Its params are the inputs of `D`.
 - A **context** is one body. Contexts are flat: iterating over every context is iterating over the pool.
-- A body used from several places is one context; its rows come from every activation, whoever calls it.
+- A body used from several places is one context; its rows come from every invocation, whoever calls it.
 - The same subterm in a different context has a different column.
 
 ### Capturing at runtime
@@ -278,7 +278,7 @@ B(k, acc, x) = acc + x * k
 - A function value made at runtime holds only what it received as inputs, and it reaches the place it is used only by
   being passed along edges. So it occupies a column wherever it goes, and every cut sees it: nothing it depends on is
   hidden from a cut.
-- Each activation makes its own function value, and function values never count as the same, so values made from
+- Each invocation makes its own function value, and function values never count as the same, so values made from
   different `k` never collide in a seen tuple.
 
 **A cut may take functions as inputs.** Its replacement calls them, and its outputs are compared as canonical values.
@@ -301,28 +301,31 @@ reaches the cut, which is all the rule asks. The check never compares two functi
 **A cut that produces a function may never be replaced.** Its outputs are function values, and checking a replacement
 would mean comparing functions, which cannot be done.
 
-### Activations
+### Invocations
 
-What evaluation leaves behind is the **activation graph**.
+What evaluation leaves behind is the **invocation tree**.
 
-- An **activation** is a context (a body) run on one row of arguments. Bodies are pure, so two invocations with equal
-  arguments are the same activation. A context's **rows** are its activations, each distinct.
-- An activation holds the output of every node of its body on its row. A node's inputs on that row are its children's
-  outputs on that row. There are no separate columns: a node's column is its output across its context's activations.
-- The edges are **invocations**: a call position in a caller activation, pointing to the activation it produced.
-- An activation is owned by the invocations that reach it, and is destroyed when the last one goes. The rows of `D` are
-  the roots, owned by the data. There are no cycles: an activation that reached itself would never terminate.
-- **Argument unwinding.** A replacement that removes a call position removes that position's invocations from every
-  activation of its context. An activation no invocation reaches any more is destroyed, and its own invocations go with
-  it. Its context loses that row, so its cuts see fewer tuples: always sound.
-- Call positions are positions, not nodes: an interned call at two positions is evaluated once per activation, so both
-  positions reach the same activation, and replacing one must keep it.
-- A context's activations are found by their arguments, so an invocation with arguments seen before reaches the
-  existing activation.
+- An **invocation** is one call of a context (a body) on one row of arguments. It holds those arguments, the output
+  of every position of the body on that row, and, for each call position, the invocation that call made: its
+  **subcalls**. A context's **rows** are its invocations.
+- Everything in an invocation is keyed by position, never by node, so an interned node at two positions has two
+  outputs and, if it calls a body, two subcalls. Interning saves memory and changes nothing here.
+- An invocation owns its subcalls, so the invocations form a tree. Its roots are the model's invocations, one per row
+  of `D`.
+- There are no separate columns: a position's column is its output across its context's invocations. A position's
+  inputs on a row are its children's outputs in the same invocation, so every row is complete on its own and nothing
+  has to line up across invocations.
+- Invocations are not deduplicated: two calls with equal arguments are two invocations. Deduplication would save work
+  in small domains, and may come later as an optimization; it changes no row.
+- **Argument unwinding.** A replacement removes the outputs and subcalls of the positions it replaces, in every
+  invocation of its context. Destroying a subcall destroys everything it called, and every invocation destroyed leaves
+  its context's rows, so its cuts see fewer tuples: always sound.
+- The **invocation registry** knows every live invocation of each context, wherever it sits in the tree: a body used
+  from many places has rows under all of them. An invocation leaves the registry when it is destroyed.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
-- The seen inputs of any cut are read activation by activation: on each, the outputs of the nodes just beneath it,
-  across its cut edges, and, if it contains a leaf, the activation's arguments; its output is its root's output there.
+- The seen inputs of any cut are read invocation by invocation: on each, the outputs at its frontier positions, and,
+  if it contains a leaf, the invocation's arguments; its output is the output at its root position there.
 
 ### Branches
 
@@ -335,7 +338,7 @@ An arm that is never run has no rows: its seen set is empty.
 
 ### Cuts and contexts
 
-- A cut never spans contexts. All of its frontier must be seen simultaneously, in one activation.
+- A cut never spans contexts. All of its frontier must be seen simultaneously, in one invocation.
 - A cut lies within one body's syntax. A call is an atom: a cut never descends into the body it calls.
 - A cut may contain a call to a body. So a whole body's use can be removed, e.g. a `fold` replaced with something else.
 - A finer rewrite inside a body is a cut in that body's context.
@@ -344,13 +347,15 @@ An arm that is never run has no rows: its seen set is empty.
 
 ### Evaluation
 
-The generic rule, in the core. Running a body on arguments evaluates its root:
+The generic rule, in the core. Running a body on arguments makes an invocation and evaluates its root position:
 
-1. If the node's output is already known in this activation, return it. A shared node is computed once per activation.
-2. Evaluate the children (the arguments), recursively, on the C++ stack.
-3. Evaluate the current node on the results. A param reads the current call's argument. A primitive's callable is run,
-   and is opaque. A body is run on the argument values, as an activation.
-4. Keep the output in the activation.
+1. Evaluate the children (the arguments), recursively, on the C++ stack.
+2. Evaluate the current node on the results. A param reads the invocation's argument. A primitive's callable is run,
+   and is opaque. A call to a body makes a new invocation of it on the argument values, kept as a subcall at this
+   position; its output is that invocation's root output.
+3. Keep the output in the invocation, at this position.
+
+- Each position is evaluated on its own, so a subterm repeated within one body is evaluated once per position.
 
 - The core expects every function to terminate. It has no concept of budgets.
 
@@ -360,7 +365,7 @@ The generic rule, in the core. Running a body on arguments evaluates its root:
 
 - values, the type table, function definitions, nodes, the function pool, `eval`, the printer and the cost
   measure;
-- evaluation, and the activation graph it leaves behind;
+- evaluation, and the invocation tree it leaves behind;
 - cuts: enumerating bounded cuts and reading their seen inputs;
 - the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
 - the lookup synthesizer, the enumerator (the floor), and the search over replacements.

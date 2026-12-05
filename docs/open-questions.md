@@ -6,17 +6,13 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 - **Removing abandoned bodies.** A body no call or reference reaches any more must go. Reference counting was
   proposed; it is not decided.
-- **Recursion.** Whether a body may call itself, and how rows stay aligned when an activation of a context starts
-  before another of the same context has finished.
+- **Recursion.** Whether a body may call itself.
 
 ## Tracing
 
-- **The activation graph in C++.** Ownership by `shared_ptr` from invocation to activation, so argument unwinding is
-  destruction. Each context maps arguments to its live activation, and an activation's destructor removes its own
-  entry. Whether an activation keeps its arguments itself, or only the context's map does, is not decided.
-- **Re-evaluating after a replacement.** Only the replaced syntax is evaluated again, on the activations of its
-  context; the rest of the graph is unchanged. Nodes rebuilt on the path to the root get the outputs of the nodes they
-  replace.
+- **Re-evaluating after a replacement.** Only the replaced syntax is evaluated again, on the invocations of its
+  context; the rest of the tree is unchanged. The subtrees under the frontier that the replacement keeps move to new
+  positions, and their outputs and subcalls must move with them.
 - **Cost of tracing.** Seen inputs at every position, including inside every body, after every replacement. Only the
   replaced interior needs tracing again, but the data structure for an incremental trace is not designed.
 
