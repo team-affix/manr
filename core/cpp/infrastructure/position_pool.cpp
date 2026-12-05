@@ -7,7 +7,7 @@
 position_pool::position_pool()
     : positions_() {}
 
-std::shared_ptr<const position> position_pool::make_child(const std::shared_ptr<const position>& parent,
+std::shared_ptr<const position> position_pool::make_position(const std::shared_ptr<const position>& parent,
                                                           size_t child_index) {
     return intern(position{.parent = parent, .child_index = child_index});
 }

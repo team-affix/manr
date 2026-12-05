@@ -11,7 +11,7 @@ struct PositionPoolTest : public ::testing::Test {
     std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = sut.make_child(built, index);
+            built = sut.make_position(built, index);
         return built;
     }
 };
@@ -19,17 +19,17 @@ struct PositionPoolTest : public ::testing::Test {
 }
 
 TEST_F(PositionPoolTest, APositionKeepsItsParentAndChildIndex) {
-    const std::shared_ptr<const position> parent = sut.make_child(nullptr, 3);
-    const std::shared_ptr<const position> child = sut.make_child(parent, 4);
+    const std::shared_ptr<const position> parent = sut.make_position(nullptr, 3);
+    const std::shared_ptr<const position> child = sut.make_position(parent, 4);
     EXPECT_EQ(child->parent, parent);
     EXPECT_EQ(child->child_index, 4u);
     EXPECT_EQ(parent->parent, nullptr);
 }
 
-TEST_F(PositionPoolTest, MakingTheSameChildTwiceGivesOnePosition) {
-    const std::shared_ptr<const position> parent = sut.make_child(nullptr, 0);
-    const std::shared_ptr<const position> first = sut.make_child(parent, 1);
-    const std::shared_ptr<const position> second = sut.make_child(parent, 1);
+TEST_F(PositionPoolTest, MakingTheSamePositionTwiceGivesOnePosition) {
+    const std::shared_ptr<const position> parent = sut.make_position(nullptr, 0);
+    const std::shared_ptr<const position> first = sut.make_position(parent, 1);
+    const std::shared_ptr<const position> second = sut.make_position(parent, 1);
     EXPECT_EQ(first, second);
     EXPECT_EQ(sut.size(), 2u);
 }
@@ -42,10 +42,10 @@ TEST_F(PositionPoolTest, PositionsBuiltSeparatelyWithTheSameStepsAreOneObject) {
 }
 
 TEST_F(PositionPoolTest, ADifferentIndexOrParentGivesADifferentPosition) {
-    const std::shared_ptr<const position> zero = sut.make_child(nullptr, 0);
-    const std::shared_ptr<const position> one = sut.make_child(nullptr, 1);
+    const std::shared_ptr<const position> zero = sut.make_position(nullptr, 0);
+    const std::shared_ptr<const position> one = sut.make_position(nullptr, 1);
     EXPECT_NE(zero, one);
-    EXPECT_NE(sut.make_child(zero, 0), sut.make_child(one, 0));
+    EXPECT_NE(sut.make_position(zero, 0), sut.make_position(one, 0));
 }
 
 TEST_F(PositionPoolTest, StepOrderMatters) {
@@ -61,7 +61,7 @@ TEST_F(PositionPoolTest, EqualPositionsCompareEqualAsValues) {
 
 TEST_F(PositionPoolTest, APositionLeavesThePoolWhenItsLastHolderLetsGo) {
     {
-        const std::shared_ptr<const position> only = sut.make_child(nullptr, 7);
+        const std::shared_ptr<const position> only = sut.make_position(nullptr, 7);
         EXPECT_EQ(sut.size(), 1u);
     }
     EXPECT_EQ(sut.size(), 0u);
@@ -70,20 +70,20 @@ TEST_F(PositionPoolTest, APositionLeavesThePoolWhenItsLastHolderLetsGo) {
 TEST_F(PositionPoolTest, ACopyKeepsAPositionInThePool) {
     std::shared_ptr<const position> copy;
     {
-        const std::shared_ptr<const position> original = sut.make_child(nullptr, 7);
+        const std::shared_ptr<const position> original = sut.make_position(nullptr, 7);
         copy = original;
     }
     EXPECT_EQ(sut.size(), 1u);
-    EXPECT_EQ(sut.make_child(nullptr, 7), copy);
+    EXPECT_EQ(sut.make_position(nullptr, 7), copy);
 }
 
 TEST_F(PositionPoolTest, AChildKeepsItsParentAlive) {
-    std::shared_ptr<const position> parent = sut.make_child(nullptr, 5);
-    const std::shared_ptr<const position> child = sut.make_child(parent, 6);
+    std::shared_ptr<const position> parent = sut.make_position(nullptr, 5);
+    const std::shared_ptr<const position> child = sut.make_position(parent, 6);
     const position* parent_address = parent.get();
     parent = nullptr;
     EXPECT_EQ(sut.size(), 2u);
-    EXPECT_EQ(sut.make_child(nullptr, 5).get(), parent_address);
+    EXPECT_EQ(sut.make_position(nullptr, 5).get(), parent_address);
 }
 
 TEST_F(PositionPoolTest, ReleasingTheDeepestPositionReleasesEveryPrefixOnlyItHeld) {
@@ -106,24 +106,24 @@ TEST_F(PositionPoolTest, AReleasedPrefixStillHeldElsewhereStays) {
 
 TEST_F(PositionPoolTest, SiblingsShareTheirParent) {
     const std::shared_ptr<const position> parent = at({3});
-    const std::shared_ptr<const position> left = sut.make_child(parent, 0);
-    const std::shared_ptr<const position> right = sut.make_child(parent, 1);
+    const std::shared_ptr<const position> left = sut.make_position(parent, 0);
+    const std::shared_ptr<const position> right = sut.make_position(parent, 1);
     EXPECT_EQ(left->parent, right->parent);
     EXPECT_EQ(sut.size(), 3u);
 }
 
 TEST_F(PositionPoolTest, APositionMadeAgainAfterReleaseIsANewEntry) {
-    sut.make_child(nullptr, 9);
+    sut.make_position(nullptr, 9);
     EXPECT_EQ(sut.size(), 0u);
-    const std::shared_ptr<const position> again = sut.make_child(nullptr, 9);
+    const std::shared_ptr<const position> again = sut.make_position(nullptr, 9);
     EXPECT_EQ(sut.size(), 1u);
     EXPECT_EQ(again->child_index, 9u);
 }
 
 TEST_F(PositionPoolTest, TwoPoolsDoNotShare) {
     position_pool other;
-    const std::shared_ptr<const position> mine = sut.make_child(nullptr, 1);
-    const std::shared_ptr<const position> theirs = other.make_child(nullptr, 1);
+    const std::shared_ptr<const position> mine = sut.make_position(nullptr, 1);
+    const std::shared_ptr<const position> theirs = other.make_position(nullptr, 1);
     EXPECT_NE(mine, theirs);
     EXPECT_EQ(sut.size(), 1u);
     EXPECT_EQ(other.size(), 1u);

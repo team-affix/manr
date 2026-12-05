@@ -12,7 +12,7 @@
 // must outlive its positions.
 struct position_pool {
     position_pool();
-    std::shared_ptr<const position> make_child(const std::shared_ptr<const position>& parent, size_t child_index);
+    std::shared_ptr<const position> make_position(const std::shared_ptr<const position>& parent, size_t child_index);
     size_t size() const;
 private:
     struct key {
