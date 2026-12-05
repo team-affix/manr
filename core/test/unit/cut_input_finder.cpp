@@ -1,5 +1,6 @@
 #include <stdexcept>
 #include <gmock/gmock.h>
+#include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/cut_input_finder.hpp"
 
@@ -19,6 +20,12 @@ struct MockLocateNode {
 // The body: add(add(x, y), add(x, 4)). Positions: {0} is add(x, y), {0, 0} and {1, 0} are both x, {0, 1} is y,
 // {1} is add(x, 4), {1, 1} is 4.
 struct CutInputFinderTest : public ::testing::Test {
+    static position at(const std::vector<size_t>& steps) {
+        position built{.last = nullptr};
+        for (const size_t index : steps)
+            built = built.child(index);
+        return built;
+    }
     NiceMock<MockGetBodyRoot> get_body_root;
     NiceMock<MockLocateNode> locate_node;
     cut_input_finder<MockGetBodyRoot, MockLocateNode> sut{get_body_root, locate_node};
@@ -55,7 +62,6 @@ struct CutInputFinderTest : public ::testing::Test {
         return sut.find_inputs(cut{.body = &body, .root = at, .frontier = frontier});
     }
 
-    static position at(std::vector<size_t> steps) { return position{.steps = steps}; }
 };
 
 }

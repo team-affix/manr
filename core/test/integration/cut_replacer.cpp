@@ -12,6 +12,12 @@ namespace {
 
 // Replacing a cut with real interning: which syntax the body holds afterwards.
 struct CutReplacerIntegrationTest : public ::testing::Test {
+    static position at(const std::vector<size_t>& steps) {
+        position built{.last = nullptr};
+        for (const size_t index : steps)
+            built = built.child(index);
+        return built;
+    }
     node_pool nodes;
     function_pool bodies;
     node_locator locator;
@@ -62,41 +68,41 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
 
 TEST_F(CutReplacerIntegrationTest, ReplacingTheWholeBodyMakesTheCandidateItsRoot) {
     bodies.set(model_id, call(&sub, {call(&add, {p0, p1}), p1}));
-    sut.replace_cut(cut{.body = &model, .root = {.steps = {}}, .frontier = {}}, p0);
+    sut.replace_cut(cut{.body = &model, .root = at({}), .frontier = {}}, p0);
     EXPECT_EQ(bodies.get(model_id), p0);
 }
 
 TEST_F(CutReplacerIntegrationTest, ADroppedInputsSubtreeLeavesTheBody) {
     const node* zero = call(&mul, {p1, call(&sub, {p0, p0})});
     bodies.set(model_id, call(&add, {p0, zero}));
-    sut.replace_cut(cut{.body = &model, .root = {.steps = {}}, .frontier = {{.steps = {0}}, {.steps = {1}}}}, param(0));
+    sut.replace_cut(cut{.body = &model, .root = at({}), .frontier = {at({0}), at({1})}}, param(0));
     EXPECT_EQ(bodies.get(model_id), p0);
 }
 
 TEST_F(CutReplacerIntegrationTest, AConstantCanStartReadingAParamNothingReadBefore) {
     bodies.set(model_id, call(&add, {call(&four, {}), p1}));
-    sut.replace_cut(cut{.body = &model, .root = {.steps = {0}}, .frontier = {}}, call(&mul, {param(0), param(0)}));
+    sut.replace_cut(cut{.body = &model, .root = at({0}), .frontier = {}}, call(&mul, {param(0), param(0)}));
     EXPECT_EQ(bodies.get(model_id), call(&add, {call(&mul, {p0, p0}), p1}));
 }
 
 TEST_F(CutReplacerIntegrationTest, AMixedCutWiresEdgesFirstThenArguments) {
     const node* product = call(&mul, {p0, p1});
     bodies.set(model_id, call(&add, {product, p1}));
-    sut.replace_cut(cut{.body = &model, .root = {.steps = {}}, .frontier = {{.steps = {0}}}},
+    sut.replace_cut(cut{.body = &model, .root = at({}), .frontier = {at({0})}},
                     call(&add, {param(2), param(0)}));
     EXPECT_EQ(bodies.get(model_id), call(&add, {p1, product}));
 }
 
 TEST_F(CutReplacerIntegrationTest, OneOccurrenceOfASharedNodeIsReplacedAlone) {
     bodies.set(model_id, call(&add, {call(&mul, {p0, p0}), call(&four, {})}));
-    sut.replace_cut(cut{.body = &model, .root = {.steps = {0, 0}}, .frontier = {}}, param(1));
+    sut.replace_cut(cut{.body = &model, .root = at({0, 0}), .frontier = {}}, param(1));
     EXPECT_EQ(bodies.get(model_id), call(&add, {call(&mul, {p1, p0}), call(&four, {})}));
 }
 
 TEST_F(CutReplacerIntegrationTest, ACutCanSeverOneOccurrenceAndKeepTheOther) {
     const node* root = call(&add, {call(&mul, {p0, p0}), p1});
     bodies.set(model_id, root);
-    sut.replace_cut(cut{.body = &model, .root = {.steps = {0}}, .frontier = {{.steps = {0, 1}}}},
+    sut.replace_cut(cut{.body = &model, .root = at({0}), .frontier = {at({0, 1})}},
                     call(&mul, {param(0), param(1)}));
     EXPECT_EQ(bodies.get(model_id), root);
 }
@@ -111,7 +117,7 @@ TEST_F(CutReplacerIntegrationTest, ReplacingACutInACalledBodyLeavesTheCallerAsIt
     const node* root = call(&add, {call(&helper, {p0}), p1});
     bodies.set(model_id, root);
     const node* square = call(&mul, {param(0), param(0)});
-    sut.replace_cut(cut{.body = &helper, .root = {.steps = {}}, .frontier = {}}, square);
+    sut.replace_cut(cut{.body = &helper, .root = at({}), .frontier = {}}, square);
     EXPECT_EQ(bodies.get(helper_id), square);
     EXPECT_EQ(bodies.get(model_id), root);
 }

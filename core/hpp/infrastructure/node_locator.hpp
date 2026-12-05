@@ -7,6 +7,8 @@
 // Finds the node at a position under `e`, following one child index per step.
 struct node_locator {
     const node* locate(const node* e, const position& at) const;
+private:
+    static const node* locate_step(const node* e, const position::step* step);
 };
 
 #endif

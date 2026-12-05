@@ -1,5 +1,6 @@
 #include <stdexcept>
 #include <gmock/gmock.h>
+#include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/node_replacer.hpp"
 
@@ -14,6 +15,12 @@ struct MockInternNode {
 };
 
 struct NodeReplacerTest : public ::testing::Test {
+    static position at(const std::vector<size_t>& steps) {
+        position built{.last = nullptr};
+        for (const size_t index : steps)
+            built = built.child(index);
+        return built;
+    }
     MockInternNode intern_node;
     node_replacer<MockInternNode> sut{intern_node};
 
@@ -34,21 +41,21 @@ struct NodeReplacerTest : public ::testing::Test {
 TEST_F(NodeReplacerTest, TheEmptyPositionReplacesTheWholeTree) {
     const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
     EXPECT_CALL(intern_node, intern(_)).Times(0);
-    EXPECT_EQ(sut.replace(&sum, position{.steps = {}}, &replacement), &replacement);
+    EXPECT_EQ(sut.replace(&sum, at({}), &replacement), &replacement);
 }
 
 TEST_F(NodeReplacerTest, TheCallAboveThePositionIsRebuilt) {
     const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
     const node expected{.content = node::call{.definition = &add, .children = {&x, &replacement}}};
     EXPECT_CALL(intern_node, intern(expected)).WillOnce(Return(&rebuilt));
-    EXPECT_EQ(sut.replace(&sum, position{.steps = {1}}, &replacement), &rebuilt);
+    EXPECT_EQ(sut.replace(&sum, at({1}), &replacement), &rebuilt);
 }
 
 TEST_F(NodeReplacerTest, OnlyTheOccurrenceAtThePositionIsReplaced) {
     const node twice{.content = node::call{.definition = &add, .children = {&x, &x}}};
     const node expected{.content = node::call{.definition = &add, .children = {&replacement, &x}}};
     EXPECT_CALL(intern_node, intern(expected)).WillOnce(Return(&rebuilt));
-    EXPECT_EQ(sut.replace(&twice, position{.steps = {0}}, &replacement), &rebuilt);
+    EXPECT_EQ(sut.replace(&twice, at({0}), &replacement), &rebuilt);
 }
 
 TEST_F(NodeReplacerTest, OnlyThePathIsRebuiltInnermostFirst) {
@@ -59,9 +66,9 @@ TEST_F(NodeReplacerTest, OnlyThePathIsRebuiltInnermostFirst) {
     InSequence in_order;
     EXPECT_CALL(intern_node, intern(expected_inner)).WillOnce(Return(&rebuilt));
     EXPECT_CALL(intern_node, intern(expected_outer)).WillOnce(Return(&rebuilt_outer));
-    EXPECT_EQ(sut.replace(&outer, position{.steps = {1, 0}}, &replacement), &rebuilt_outer);
+    EXPECT_EQ(sut.replace(&outer, at({1, 0}), &replacement), &rebuilt_outer);
 }
 
 TEST_F(NodeReplacerTest, APositionBelowAParamThrowsInDebug) {
-    EXPECT_THROW(sut.replace(&x, position{.steps = {0}}, &replacement), std::logic_error);
+    EXPECT_THROW(sut.replace(&x, at({0}), &replacement), std::logic_error);
 }

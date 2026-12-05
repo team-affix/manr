@@ -16,7 +16,7 @@ struct cut_input_finder {
     cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node);
     cut_inputs find_inputs(const cut& c);
 private:
-    static void visit(const cut& c, const node* e, position& at, cut_inputs& found);
+    static void visit(const cut& c, const node* e, const position& at, cut_inputs& found);
 
     IGetBodyRoot& get_body_root_;
     ILocateNode& locate_node_;
@@ -36,14 +36,13 @@ cut_inputs CUT_INPUT_FINDER::find_inputs(const cut& c) {
     DEBUG_ASSERT(!root_is_outside);
     const node* body_root = get_body_root_.get(std::get<body_id>(c.body->implementation));
     cut_inputs found{.edges = {}, .reads_arguments = false};
-    position at = c.root;
-    visit(c, locate_node_.locate(body_root, c.root), at, found);
+    visit(c, locate_node_.locate(body_root, c.root), c.root, found);
     DEBUG_ASSERT(found.edges.size() == c.frontier.size());
     return found;
 }
 
 CUT_INPUT_FINDER_TEMPLATE
-void CUT_INPUT_FINDER::visit(const cut& c, const node* e, position& at, cut_inputs& found) {
+void CUT_INPUT_FINDER::visit(const cut& c, const node* e, const position& at, cut_inputs& found) {
     const bool outside = std::find(c.frontier.begin(), c.frontier.end(), at) != c.frontier.end();
     if (outside) {
         found.edges.push_back(at);
@@ -57,11 +56,8 @@ void CUT_INPUT_FINDER::visit(const cut& c, const node* e, position& at, cut_inpu
         return;
     }
 
-    for (size_t index = 0; index < call->children.size(); ++index) {
-        at.steps.push_back(index);
-        visit(c, call->children[index], at, found);
-        at.steps.pop_back();
-    }
+    for (size_t index = 0; index < call->children.size(); ++index)
+        visit(c, call->children[index], at.child(index), found);
 }
 
 #undef CUT_INPUT_FINDER_TEMPLATE

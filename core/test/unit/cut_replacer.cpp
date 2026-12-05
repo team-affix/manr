@@ -38,6 +38,12 @@ struct MockSetBodyRoot {
 };
 
 struct CutReplacerTest : public ::testing::Test {
+    static position at(const std::vector<size_t>& steps) {
+        position built{.last = nullptr};
+        for (const size_t index : steps)
+            built = built.child(index);
+        return built;
+    }
     MockGetBodyRoot get_body_root;
     MockFindInputs find_inputs;
     MockLocateNode locate_node;
@@ -61,8 +67,8 @@ struct CutReplacerTest : public ::testing::Test {
     node new_root{.content = node::param{.index = 55}};
     node p0{.content = node::param{.index = 0}};
     node p1{.content = node::param{.index = 1}};
-    position at_root{.steps = {0}};
-    position at_edge{.steps = {0, 1}};
+    position at_root = at({0});
+    position at_edge = at({0, 1});
     cut target{.body = &model, .root = at_root, .frontier = {at_edge}};
 };
 
