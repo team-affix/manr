@@ -76,6 +76,8 @@ first domain.
 ## Build & test
 
 - `make core_debug_fast && ./build/core_debug_fast`, or `make run_tests`. `--gtest_filter=...` narrows a run.
+- `make run_valgrind` runs the tests under Valgrind and fails on any lost block or memory error. Run it after every
+  change that touches ownership: node positions and invocations are freed by custom deleters (`new`/`delete`).
 - The makefile `find`s every `.cpp` under `core/`: a new file is picked up automatically. The first module brings
   back the modules library, its test binary and include-path discovery (`modules/*/hpp`, `solvers/*/hpp`), so later
   modules need no registering.

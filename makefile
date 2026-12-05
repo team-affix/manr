@@ -35,7 +35,7 @@ objs = $(patsubst %,build/obj/$(1)/%.o,$(basename $(2)))
 # Targets
 # ==============================================================================
 
-.PHONY: all core core_debug core_debug_fast run_tests clean
+.PHONY: all core core_debug core_debug_fast run_tests run_valgrind clean
 
 all: core core_debug_fast
 
@@ -46,6 +46,11 @@ core_debug_fast: build/core_debug_fast
 
 run_tests: core_debug_fast
 	./build/core_debug_fast
+
+# Memory check: any lost block or memory error fails the run. Still-reachable blocks are Google Mock's own statics.
+run_valgrind: core_debug
+	valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=1 \
+	    ./build/core_debug
 
 clean:
 	rm -rf build
