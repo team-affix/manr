@@ -2,12 +2,12 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/cut_input_finder.hpp"
-#include "infrastructure/evaluator.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/node_locator.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/seen_input_reader.hpp"
 #include "infrastructure/trace.hpp"
+#include "runtime/tracing_evaluation_runtime.hpp"
 
 namespace {
 
@@ -16,7 +16,7 @@ struct SeenInputReaderIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
     trace record;
-    evaluator<function_pool, trace, trace> evaluate{bodies, record, record};
+    tracing_evaluation_runtime evaluate{bodies, record};
     node_locator locator;
     cut_input_finder<function_pool, node_locator> finder{bodies, locator};
     seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> sut{

@@ -12,8 +12,8 @@
 // every column and the argument rows line up row for row.
 struct trace {
     trace();
-    void log_output(body_id body, const node* e, const std::any& value);
-    void log_arguments(body_id body, const std::vector<std::any>& arguments);
+    void record_output(body_id body, const node* e, const std::any& value);
+    void record_arguments(body_id body, const std::vector<std::any>& arguments);
     const std::vector<std::any>& get_column(body_id body, const node* e) const;
     const std::vector<std::vector<std::any>>& get_arguments(body_id body) const;
 private:

@@ -5,8 +5,6 @@
 #include "infrastructure/candidate_checker.hpp"
 #include "infrastructure/cut_input_finder.hpp"
 #include "infrastructure/cut_replacer.hpp"
-#include "infrastructure/discarding_logger.hpp"
-#include "infrastructure/evaluator.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/node_locator.hpp"
 #include "infrastructure/node_pool.hpp"
@@ -14,11 +12,11 @@
 #include "infrastructure/node_substituter.hpp"
 #include "infrastructure/seen_input_reader.hpp"
 #include "infrastructure/trace.hpp"
+#include "runtime/evaluation_runtime.hpp"
+#include "runtime/tracing_evaluation_runtime.hpp"
 #include "infrastructure/type_table.hpp"
 
 namespace {
-
-using checking_evaluator_t = evaluator<function_pool, discarding_logger, discarding_logger>;
 
 // The whole rule, end to end: trace a model on the data, read a cut, check a candidate, replace the cut, and confirm
 // the rewritten model still gives the labels.
@@ -26,15 +24,14 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
     trace record;
-    discarding_logger discard;
     type_table types;
-    evaluator<function_pool, trace, trace> tracing{bodies, record, record};
-    checking_evaluator_t checking{bodies, discard, discard};
+    tracing_evaluation_runtime tracing{bodies, record};
+    evaluation_runtime checking{bodies};
     node_locator locator;
     cut_input_finder<function_pool, node_locator> finder{bodies, locator};
     seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> reader{
         finder, bodies, locator, record, record};
-    candidate_checker<checking_evaluator_t, type_table> checker{checking, types};
+    candidate_checker<evaluation_runtime, type_table> checker{checking, types};
     node_substituter<node_pool> substituter{nodes};
     node_replacer<node_pool> replacer{nodes};
     cut_replacer<function_pool, cut_input_finder<function_pool, node_locator>, node_locator, node_pool,
@@ -102,7 +99,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
 
     std::vector<int> outputs_now() {
         trace fresh;
-        evaluator<function_pool, trace, trace> again{bodies, fresh, fresh};
+        tracing_evaluation_runtime again{bodies, fresh};
         std::vector<int> outputs;
         for (const std::vector<std::any>& row : rows)
             outputs.push_back(std::any_cast<int>(again.evaluate(model_id, bodies.get(model_id), row)));

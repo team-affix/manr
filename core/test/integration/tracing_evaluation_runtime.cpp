@@ -1,19 +1,19 @@
 #include <any>
 #include <vector>
 #include <gtest/gtest.h>
-#include "infrastructure/evaluator.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/trace.hpp"
+#include "runtime/tracing_evaluation_runtime.hpp"
 
 namespace {
 
 // model(x, y) = add(add(sq(x), sq(y)), sq(x)), where sq is a body, sq(a) = mul(a, a); the two sq(x) intern to one node.
-struct EvaluatorTraceIntegrationTest : public ::testing::Test {
+struct TracingEvaluationRuntimeIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
     trace record;
-    evaluator<function_pool, trace, trace> sut{bodies, record, record};
+    tracing_evaluation_runtime sut{bodies, record};
 
     function_definition add{
         .name = "add",
@@ -62,24 +62,24 @@ struct EvaluatorTraceIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(EvaluatorTraceIntegrationTest, TheModelComputesItsValueOnEveryRow) {
+TEST_F(TracingEvaluationRuntimeIntegrationTest, TheModelComputesItsValueOnEveryRow) {
     EXPECT_EQ(std::any_cast<int>(sut.evaluate(model, bodies.get(model), rows[1])), 9 + 16 + 9);
 }
 
-TEST_F(EvaluatorTraceIntegrationTest, EveryColumnOfTheModelHasOneRowPerActivation) {
+TEST_F(TracingEvaluationRuntimeIntegrationTest, EveryColumnOfTheModelHasOneRowPerActivation) {
     evaluate_all();
     for (const node* e : {x, y, sq_x, sq_y, sum, root})
         EXPECT_EQ(record.get_column(model, e).size(), rows.size());
     EXPECT_EQ(record.get_arguments(model).size(), rows.size());
 }
 
-TEST_F(EvaluatorTraceIntegrationTest, AnInternedRepeatIsOneNodeWithOneRowPerActivation) {
+TEST_F(TracingEvaluationRuntimeIntegrationTest, AnInternedRepeatIsOneNodeWithOneRowPerActivation) {
     evaluate_all();
     EXPECT_EQ(sq_x, sq_x_again);
     EXPECT_EQ(record.get_column(model, sq_x).size(), rows.size());
 }
 
-TEST_F(EvaluatorTraceIntegrationTest, ACalledBodyHasOneRowPerCallAndItsColumnsLineUp) {
+TEST_F(TracingEvaluationRuntimeIntegrationTest, ACalledBodyHasOneRowPerCallAndItsColumnsLineUp) {
     evaluate_all();
     const size_t calls = 2 * rows.size();
     EXPECT_EQ(record.get_arguments(sq_id).size(), calls);
@@ -92,7 +92,7 @@ TEST_F(EvaluatorTraceIntegrationTest, ACalledBodyHasOneRowPerCallAndItsColumnsLi
     }
 }
 
-TEST_F(EvaluatorTraceIntegrationTest, TheModelsArgumentRowsAreTheData) {
+TEST_F(TracingEvaluationRuntimeIntegrationTest, TheModelsArgumentRowsAreTheData) {
     evaluate_all();
     for (size_t row = 0; row < rows.size(); ++row) {
         EXPECT_EQ(std::any_cast<int>(record.get_arguments(model)[row][0]), std::any_cast<int>(rows[row][0]));
@@ -100,7 +100,7 @@ TEST_F(EvaluatorTraceIntegrationTest, TheModelsArgumentRowsAreTheData) {
     }
 }
 
-TEST_F(EvaluatorTraceIntegrationTest, AParamNodeSharedAcrossBodiesHasAColumnInEach) {
+TEST_F(TracingEvaluationRuntimeIntegrationTest, AParamNodeSharedAcrossBodiesHasAColumnInEach) {
     evaluate_all();
     EXPECT_EQ(x, a);
     EXPECT_EQ(record.get_column(model, x).size(), rows.size());

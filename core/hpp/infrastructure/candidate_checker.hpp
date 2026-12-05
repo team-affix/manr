@@ -15,7 +15,8 @@ struct candidate_checker {
     candidate_checker(IEvaluate& evaluate, IGetType& get_type);
     bool check(const node* candidate, const data_set& data);
 private:
-    // The candidate is in no pool. Its activations go to a discarding logger, so the ID only has to be one no body has.
+    // The candidate is in no pool. It is evaluated by an evaluation that records nothing, so the ID only has to be one
+    // no body has.
     static constexpr body_id k_candidate_body = std::numeric_limits<body_id>::max();
 
     IEvaluate& evaluate_;

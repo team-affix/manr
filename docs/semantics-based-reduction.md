@@ -347,24 +347,24 @@ An arm that is never run has no rows: its seen set is empty.
 
 ### Evaluation
 
-The generic rule, in the core. Running a body is one activation: it logs the body's arguments, then evaluates its
-root with a fresh cache from node to value, local to that call.
+The generic rule, in the core. Running a body is one activation: it pushes a frame onto the node output cache stack,
+evaluates its root, then pops the frame.
 
-1. If the node is in the activation's cache, return its value. A shared node is computed and logged once per
-   activation.
+1. If the node's output is cached in the current frame, return it. A shared node is computed once per activation.
 2. Evaluate the children (the arguments), recursively, on the C++ stack.
 3. Evaluate the current node on the results. A param reads the current call's argument. A primitive's callable is run,
    and is opaque. A body is run on the argument values, as a new activation.
-4. Store the output in the cache, and log it.
+4. Cache the output in the current frame.
 
-- Values are cached within an activation and never across one. Each activation's cache is dropped when its call
-  returns, so all of them are gone when the outermost call does.
-- **The evaluator only logs.** It always knows the current body's ID: that is how it finds the root to evaluate. It
-  logs each node's output as `(body ID, node, value)`, and each activation's arguments as `(body ID, argument values)`,
-  to injected loggers, and does not know where they go. The body ID is needed because one interned node can appear in
-  several bodies, each with its own column. Tracing injects a logger that appends to columns and argument rows;
-  checking a candidate injects one that does nothing, so a check adds no rows.
-- Columns are the logger's record, not a cache.
+- Values are cached within an activation and never across one. A frame is dropped when its call returns, so all of
+  them are gone when the outermost call does.
+- **Recording is wrapping, not a step of the algorithm.** The evaluator is the only thing that recurses. Its two
+  non-recursive store calls, pushing a frame and caching a node's output, are injected. Plain evaluation (a candidate
+  check) injects the cache stack itself and records nothing. Tracing injects, in their place, wrappers with the same
+  signatures: one records the activation's arguments as its body's next argument row, then pushes; the other caches
+  the output, then records it as the next row of the node's column. Both receive the body ID, because one interned
+  node can appear in several bodies, each with its own column.
+- Columns are the trace's record, not a cache.
 - The core expects every function to terminate. It has no concept of budgets.
 
 ## Core and domains

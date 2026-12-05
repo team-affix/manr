@@ -4,11 +4,11 @@ trace::trace()
     : columns_()
     , arguments_() {}
 
-void trace::log_output(body_id body, const node* e, const std::any& value) {
+void trace::record_output(body_id body, const node* e, const std::any& value) {
     columns_[body][e].push_back(value);
 }
 
-void trace::log_arguments(body_id body, const std::vector<std::any>& arguments) {
+void trace::record_arguments(body_id body, const std::vector<std::any>& arguments) {
     arguments_[body].push_back(arguments);
 }
 

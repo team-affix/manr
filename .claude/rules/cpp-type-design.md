@@ -95,8 +95,8 @@ struct list_fit_rules_manifest {
 A runtime (`<name>_runtime`) is neither infrastructure nor a value object. It is the non-templated facade a caller
 drives: it may expose several public functions (`next()`, `best()`, `derivation()`, …) and it has NO public member
 variables. It owns its manifest privately and does no domain work itself: each function delegates to the
-manifest's constituents. Runtimes live in their own folder, `solvers/<name>/hpp/runtime/` and `cpp/runtime/`, apart
-from `composition/`.
+manifest's constituents. Manifests are value objects and live in `value_objects/`; runtimes live in their own folder,
+`hpp/runtime/` and `cpp/runtime/` (in the core, a module or a solver).
 
 ## Member initialization
 

@@ -15,8 +15,8 @@ struct TraceTest : public ::testing::Test {
 }
 
 TEST_F(TraceTest, OutputsAppendToTheNodesColumnInOrder) {
-    sut.log_output(0, &x, std::any(1));
-    sut.log_output(0, &x, std::any(2));
+    sut.record_output(0, &x, std::any(1));
+    sut.record_output(0, &x, std::any(2));
     const std::vector<std::any>& column = sut.get_column(0, &x);
     ASSERT_EQ(column.size(), 2u);
     EXPECT_EQ(std::any_cast<int>(column[0]), 1);
@@ -24,23 +24,23 @@ TEST_F(TraceTest, OutputsAppendToTheNodesColumnInOrder) {
 }
 
 TEST_F(TraceTest, EachNodeHasItsOwnColumn) {
-    sut.log_output(0, &x, std::any(1));
-    sut.log_output(0, &y, std::any(2));
+    sut.record_output(0, &x, std::any(1));
+    sut.record_output(0, &y, std::any(2));
     EXPECT_EQ(sut.get_column(0, &x).size(), 1u);
     EXPECT_EQ(std::any_cast<int>(sut.get_column(0, &y)[0]), 2);
 }
 
 TEST_F(TraceTest, TheSameNodeInTwoBodiesHasTwoColumns) {
-    sut.log_output(0, &x, std::any(1));
-    sut.log_output(1, &x, std::any(2));
-    sut.log_output(1, &x, std::any(3));
+    sut.record_output(0, &x, std::any(1));
+    sut.record_output(1, &x, std::any(2));
+    sut.record_output(1, &x, std::any(3));
     EXPECT_EQ(sut.get_column(0, &x).size(), 1u);
     EXPECT_EQ(sut.get_column(1, &x).size(), 2u);
 }
 
 TEST_F(TraceTest, ArgumentsAppendOneRowPerActivation) {
-    sut.log_arguments(0, {std::any(1), std::any(2)});
-    sut.log_arguments(0, {std::any(3), std::any(4)});
+    sut.record_arguments(0, {std::any(1), std::any(2)});
+    sut.record_arguments(0, {std::any(3), std::any(4)});
     const std::vector<std::vector<std::any>>& rows = sut.get_arguments(0);
     ASSERT_EQ(rows.size(), 2u);
     EXPECT_EQ(std::any_cast<int>(rows[1][0]), 3);
@@ -48,19 +48,19 @@ TEST_F(TraceTest, ArgumentsAppendOneRowPerActivation) {
 }
 
 TEST_F(TraceTest, ANullaryBodyStillGetsAnEmptyArgumentRow) {
-    sut.log_arguments(2, {});
+    sut.record_arguments(2, {});
     ASSERT_EQ(sut.get_arguments(2).size(), 1u);
     EXPECT_TRUE(sut.get_arguments(2)[0].empty());
 }
 
 TEST_F(TraceTest, ArgumentsAreKeptPerBody) {
-    sut.log_arguments(0, {std::any(1)});
-    sut.log_arguments(1, {std::any(2)});
+    sut.record_arguments(0, {std::any(1)});
+    sut.record_arguments(1, {std::any(2)});
     EXPECT_EQ(std::any_cast<int>(sut.get_arguments(1)[0][0]), 2);
     EXPECT_EQ(sut.get_arguments(0).size(), 1u);
 }
 
-TEST_F(TraceTest, ReadingWhatWasNeverLoggedThrows) {
+TEST_F(TraceTest, ReadingWhatWasNeverRecordedThrows) {
     EXPECT_THROW(sut.get_column(0, &x), std::out_of_range);
     EXPECT_THROW(sut.get_arguments(0), std::out_of_range);
 }

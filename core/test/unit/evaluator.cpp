@@ -17,12 +17,20 @@ struct MockGetBodyRoot {
     MOCK_METHOD(const node*, get, (body_id), (const));
 };
 
-struct MockLogOutput {
-    MOCK_METHOD(void, log_output, (body_id, const node*, const std::any&));
+struct MockPushFrame {
+    MOCK_METHOD(void, push_frame, (body_id, const std::vector<std::any>&));
 };
 
-struct MockLogArguments {
-    MOCK_METHOD(void, log_arguments, (body_id, const std::vector<std::any>&));
+struct MockPopFrame {
+    MOCK_METHOD(void, pop_frame, ());
+};
+
+struct MockFindNodeOutput {
+    MOCK_METHOD(const std::any*, find_node_output, (const node*), (const));
+};
+
+struct MockCacheNodeOutput {
+    MOCK_METHOD(void, cache_node_output, (body_id, const node*, const std::any&));
 };
 
 MATCHER_P(HoldsInt, expected, "") {
@@ -39,9 +47,12 @@ MATCHER_P(HoldsOneInt, expected, "") {
 
 struct EvaluatorTest : public ::testing::Test {
     NiceMock<MockGetBodyRoot> get_body_root;
-    NiceMock<MockLogOutput> log_output;
-    NiceMock<MockLogArguments> log_arguments;
-    evaluator<MockGetBodyRoot, MockLogOutput, MockLogArguments> sut{get_body_root, log_output, log_arguments};
+    NiceMock<MockPushFrame> push_frame;
+    NiceMock<MockPopFrame> pop_frame;
+    NiceMock<MockFindNodeOutput> find_node_output;
+    NiceMock<MockCacheNodeOutput> cache_node_output;
+    evaluator<MockGetBodyRoot, MockPushFrame, MockPopFrame, MockFindNodeOutput, MockCacheNodeOutput> sut{
+        get_body_root, push_frame, pop_frame, find_node_output, cache_node_output};
 
     int square_calls = 0;
     function_definition add{
@@ -92,39 +103,46 @@ TEST_F(EvaluatorTest, ANullaryPrimitiveRunsWithNoArguments) {
     EXPECT_EQ(std::any_cast<int>(sut.evaluate(0, &literal, {})), 4);
 }
 
-TEST_F(EvaluatorTest, TheArgumentsAreLoggedOnceUnderTheBody) {
-    StrictMock<MockLogArguments> strict_log_arguments;
-    evaluator<MockGetBodyRoot, MockLogOutput, StrictMock<MockLogArguments>> strict{
-        get_body_root, log_output, strict_log_arguments};
-    EXPECT_CALL(strict_log_arguments, log_arguments(5, HoldsInts(2, 3))).Times(1);
-    strict.evaluate(5, &x, two_and_three);
+TEST_F(EvaluatorTest, AFrameIsPushedWithTheBodyAndArgumentsAndPoppedAtTheEnd) {
+    InSequence in_order;
+    EXPECT_CALL(push_frame, push_frame(5, HoldsInts(2, 3)));
+    EXPECT_CALL(cache_node_output, cache_node_output(5, &x, HoldsInt(2)));
+    EXPECT_CALL(pop_frame, pop_frame());
+    sut.evaluate(5, &x, two_and_three);
 }
 
-TEST_F(EvaluatorTest, EveryNodeIsLoggedUnderTheBodyAfterItsChildren) {
-    StrictMock<MockLogOutput> strict_log_output;
-    evaluator<MockGetBodyRoot, StrictMock<MockLogOutput>, MockLogArguments> strict{
-        get_body_root, strict_log_output, log_arguments};
+TEST_F(EvaluatorTest, EveryNodesOutputIsCachedUnderItsBodyAfterItsChildren) {
+    StrictMock<MockCacheNodeOutput> strict_cache_node_output;
+    evaluator<MockGetBodyRoot, MockPushFrame, MockPopFrame, MockFindNodeOutput, StrictMock<MockCacheNodeOutput>>
+        strict{get_body_root, push_frame, pop_frame, find_node_output, strict_cache_node_output};
     const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
-    {
-        InSequence in_order;
-        EXPECT_CALL(strict_log_output, log_output(5, &x, HoldsInt(2)));
-        EXPECT_CALL(strict_log_output, log_output(5, &y, HoldsInt(3)));
-        EXPECT_CALL(strict_log_output, log_output(5, &sum, HoldsInt(5)));
-    }
+    InSequence in_order;
+    EXPECT_CALL(strict_cache_node_output, cache_node_output(5, &x, HoldsInt(2)));
+    EXPECT_CALL(strict_cache_node_output, cache_node_output(5, &y, HoldsInt(3)));
+    EXPECT_CALL(strict_cache_node_output, cache_node_output(5, &sum, HoldsInt(5)));
     strict.evaluate(5, &sum, two_and_three);
 }
 
-TEST_F(EvaluatorTest, ASharedNodeIsComputedAndLoggedOncePerActivation) {
-    StrictMock<MockLogOutput> strict_log_output;
-    evaluator<MockGetBodyRoot, StrictMock<MockLogOutput>, MockLogArguments> strict{
-        get_body_root, strict_log_output, log_arguments};
+TEST_F(EvaluatorTest, ANodeWhoseOutputIsFoundIsNeitherComputedNorCachedAgain) {
     const node squared{.content = node::call{.definition = &square, .children = {&y}}};
     const node doubled{.content = node::call{.definition = &add, .children = {&squared, &squared}}};
-    EXPECT_CALL(strict_log_output, log_output(0, &y, HoldsInt(3))).Times(1);
-    EXPECT_CALL(strict_log_output, log_output(0, &squared, HoldsInt(9))).Times(1);
-    EXPECT_CALL(strict_log_output, log_output(0, &doubled, HoldsInt(18))).Times(1);
-    EXPECT_EQ(std::any_cast<int>(strict.evaluate(0, &doubled, two_and_three)), 18);
+    const std::any nine(9);
+    EXPECT_CALL(find_node_output, find_node_output(_)).Times(AnyNumber());
+    EXPECT_CALL(find_node_output, find_node_output(&squared)).WillOnce(Return(nullptr)).WillOnce(Return(&nine));
+    EXPECT_CALL(cache_node_output, cache_node_output(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(cache_node_output, cache_node_output(_, &squared, _)).Times(1);
+    EXPECT_EQ(std::any_cast<int>(sut.evaluate(0, &doubled, two_and_three)), 18);
     EXPECT_EQ(square_calls, 1);
+}
+
+TEST_F(EvaluatorTest, AFoundNodesChildrenAreNotVisited) {
+    const node squared{.content = node::call{.definition = &square, .children = {&y}}};
+    const std::any nine(9);
+    EXPECT_CALL(find_node_output, find_node_output(_)).Times(AnyNumber());
+    EXPECT_CALL(find_node_output, find_node_output(&squared)).WillRepeatedly(Return(&nine));
+    EXPECT_CALL(find_node_output, find_node_output(&y)).Times(0);
+    EXPECT_EQ(std::any_cast<int>(sut.evaluate(0, &squared, two_and_three)), 9);
+    EXPECT_EQ(square_calls, 0);
 }
 
 TEST_F(EvaluatorTest, ACallToABodyRunsTheRootThePoolHoldsOnTheChildrensValues) {
@@ -134,44 +152,20 @@ TEST_F(EvaluatorTest, ACallToABodyRunsTheRootThePoolHoldsOnTheChildrensValues) {
     EXPECT_EQ(std::any_cast<int>(sut.evaluate(0, &call, two_and_three)), 9);
 }
 
-TEST_F(EvaluatorTest, ACallToABodyIsANewActivationLoggedUnderTheCallee) {
-    StrictMock<MockLogOutput> strict_log_output;
-    StrictMock<MockLogArguments> strict_log_arguments;
-    evaluator<MockGetBodyRoot, StrictMock<MockLogOutput>, StrictMock<MockLogArguments>> strict{
-        get_body_root, strict_log_output, strict_log_arguments};
+TEST_F(EvaluatorTest, ACallToABodyIsANewFrameInsideTheCallersFrame) {
     const node squared{.content = node::call{.definition = &square, .children = {&x}}};
     const node call{.content = node::call{.definition = &square_body, .children = {&y}}};
     ON_CALL(get_body_root, get(1)).WillByDefault(Return(&squared));
-    {
-        InSequence in_order;
-        EXPECT_CALL(strict_log_arguments, log_arguments(0, HoldsInts(2, 3)));
-        EXPECT_CALL(strict_log_output, log_output(0, &y, HoldsInt(3)));
-        EXPECT_CALL(strict_log_arguments, log_arguments(1, HoldsOneInt(3)));
-        EXPECT_CALL(strict_log_output, log_output(1, &x, HoldsInt(3)));
-        EXPECT_CALL(strict_log_output, log_output(1, &squared, HoldsInt(9)));
-        EXPECT_CALL(strict_log_output, log_output(0, &call, HoldsInt(9)));
-    }
-    strict.evaluate(0, &call, two_and_three);
-}
-
-TEST_F(EvaluatorTest, EachActivationOfABodyComputesItsOwnValues) {
-    const node squared{.content = node::call{.definition = &square, .children = {&x}}};
-    const node square_x{.content = node::call{.definition = &square_body, .children = {&x}}};
-    const node square_y{.content = node::call{.definition = &square_body, .children = {&y}}};
-    const node sum{.content = node::call{.definition = &add, .children = {&square_x, &square_y}}};
-    ON_CALL(get_body_root, get(1)).WillByDefault(Return(&squared));
-    EXPECT_CALL(log_output, log_output(_, _, _)).Times(AnyNumber());
-    EXPECT_CALL(log_output, log_output(1, &squared, HoldsInt(4))).Times(1);
-    EXPECT_CALL(log_output, log_output(1, &squared, HoldsInt(9))).Times(1);
-    EXPECT_EQ(std::any_cast<int>(sut.evaluate(0, &sum, two_and_three)), 13);
-    EXPECT_EQ(square_calls, 2);
-}
-
-TEST_F(EvaluatorTest, NothingIsKeptBetweenCallsToEvaluate) {
-    const node squared{.content = node::call{.definition = &square, .children = {&x}}};
-    EXPECT_EQ(std::any_cast<int>(sut.evaluate(0, &squared, {std::any(2)})), 4);
-    EXPECT_EQ(std::any_cast<int>(sut.evaluate(0, &squared, {std::any(5)})), 25);
-    EXPECT_EQ(square_calls, 2);
+    InSequence in_order;
+    EXPECT_CALL(push_frame, push_frame(0, HoldsInts(2, 3)));
+    EXPECT_CALL(cache_node_output, cache_node_output(0, &y, HoldsInt(3)));
+    EXPECT_CALL(push_frame, push_frame(1, HoldsOneInt(3)));
+    EXPECT_CALL(cache_node_output, cache_node_output(1, &x, HoldsInt(3)));
+    EXPECT_CALL(cache_node_output, cache_node_output(1, &squared, HoldsInt(9)));
+    EXPECT_CALL(pop_frame, pop_frame());
+    EXPECT_CALL(cache_node_output, cache_node_output(0, &call, HoldsInt(9)));
+    EXPECT_CALL(pop_frame, pop_frame());
+    sut.evaluate(0, &call, two_and_three);
 }
 
 TEST_F(EvaluatorTest, EqualButDistinctNodesAreEachComputed) {

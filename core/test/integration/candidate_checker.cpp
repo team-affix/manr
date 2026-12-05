@@ -4,13 +4,13 @@
 #include <gtest/gtest.h>
 #include "infrastructure/candidate_checker.hpp"
 #include "infrastructure/cut_input_finder.hpp"
-#include "infrastructure/discarding_logger.hpp"
-#include "infrastructure/evaluator.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/node_locator.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/seen_input_reader.hpp"
 #include "infrastructure/trace.hpp"
+#include "runtime/evaluation_runtime.hpp"
+#include "runtime/tracing_evaluation_runtime.hpp"
 #include "infrastructure/type_table.hpp"
 
 namespace {
@@ -20,15 +20,14 @@ struct CandidateCheckerIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
     trace record;
-    discarding_logger discard;
     type_table types;
-    evaluator<function_pool, trace, trace> tracing{bodies, record, record};
-    evaluator<function_pool, discarding_logger, discarding_logger> checking{bodies, discard, discard};
+    tracing_evaluation_runtime tracing{bodies, record};
+    evaluation_runtime checking{bodies};
     node_locator locator;
     cut_input_finder<function_pool, node_locator> finder{bodies, locator};
     seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> reader{
         finder, bodies, locator, record, record};
-    candidate_checker<evaluator<function_pool, discarding_logger, discarding_logger>, type_table> sut{checking, types};
+    candidate_checker<evaluation_runtime, type_table> sut{checking, types};
 
     function_definition add{
         .name = "add",
