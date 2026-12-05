@@ -218,9 +218,10 @@ Everything a node can call is a **function definition**. There are two kinds:
   argument values and returns a value. A typed C++ function is wrapped by type erasure: the wrapper unwraps the argument
   values into C++ types, calls the function, and wraps the result back into a value. The signature comes from the C++
   types.
-- A **body**: a name, a signature, and a **context ID** into the function pool. The pool maps the ID to the body's syntax,
-  and the evaluator runs that syntax. The definition never holds the syntax itself: a body's syntax changes as it is
-  rewritten, and each search state has its own pool, while the definition is shared by all of them and never changes.
+- A **body**: a name, a signature, and a **context ID** into the function pool. The pool maps the ID to the body's
+  syntax, and the evaluator runs that syntax. The definition never holds the syntax itself: a body's syntax changes as
+  it is rewritten, and each search state has its own pool, while the definition is shared by all of them and never
+  changes.
 
 - A primitive is created once, by the module that defines it, and lives as long as that module. Its address is its
   identity: primitives have no ids and no central registry, so modules cannot collide. Context IDs are handed out by
@@ -252,7 +253,8 @@ A **node** (the C++ type `node`) is one piece of syntax, one of two things:
 
 ### The function pool and contexts
 
-- Bodies live in a **flat function pool**, indexed by context ID. There is no nesting: no body is defined inside another.
+- Bodies live in a **flat function pool**, indexed by context ID. There is no nesting: no body is defined inside
+  another.
 - Each search state has its own pool. Rewriting a body changes only that state's entry for its ID, so every call node
   that points to the body's definition stays valid in every state.
 - **Every body is pure**: it reads only its own params. Syntax has no captures.
