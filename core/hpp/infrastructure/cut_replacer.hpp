@@ -47,7 +47,7 @@ CUT_REPLACER::cut_replacer(IGetBodyRoot& get_body_root, IFindInputs& find_inputs
 
 CUT_REPLACER_TEMPLATE
 void CUT_REPLACER::replace_cut(const cut& c, const node* candidate) {
-    const body_id body = std::get<body_id>(c.body->implementation);
+    const context_id body = std::get<context_id>(c.body->implementation);
     const node* body_root = get_body_root_.get(body);
     const cut_inputs inputs = find_inputs_.find_inputs(c);
     std::vector<const node*> sources;

@@ -5,7 +5,7 @@
 #include <functional>
 #include <string>
 #include <variant>
-#include "value_objects/body_id.hpp"
+#include "value_objects/context_id.hpp"
 #include "value_objects/function_signature.hpp"
 
 // What a call node can point to: the name it prints as, its signature, and how it runs. A primitive runs a callable
@@ -17,7 +17,7 @@ struct function_definition {
 
     std::string name;
     function_signature signature;
-    std::variant<primitive, body_id> implementation;
+    std::variant<primitive, context_id> implementation;
 };
 
 #endif

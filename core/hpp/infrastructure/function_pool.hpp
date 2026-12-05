@@ -2,7 +2,7 @@
 #define FUNCTION_POOL_HPP
 
 #include <vector>
-#include "value_objects/body_id.hpp"
+#include "value_objects/context_id.hpp"
 #include "value_objects/node.hpp"
 
 // Maps each body ID to the root of that body's syntax. Flat: no body is defined inside another. Each search state has
@@ -10,9 +10,9 @@
 // valid in every copy.
 struct function_pool {
     function_pool();
-    body_id insert(const node* root);
-    void set(body_id body, const node* root);
-    const node* get(body_id body) const;
+    context_id insert(const node* root);
+    void set(context_id body, const node* root);
+    const node* get(context_id body) const;
 private:
     using vec_t = std::vector<const node*>;
 

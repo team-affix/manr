@@ -13,28 +13,28 @@ struct FunctionPoolTest : public ::testing::Test {
 }
 
 TEST_F(FunctionPoolTest, GetReturnsTheRootInsertedUnderTheId) {
-    const body_id body = pool.insert(&x);
+    const context_id body = pool.insert(&x);
     EXPECT_EQ(pool.get(body), &x);
 }
 
 TEST_F(FunctionPoolTest, EachInsertGetsANewId) {
-    const body_id first = pool.insert(&x);
-    const body_id second = pool.insert(&x);
+    const context_id first = pool.insert(&x);
+    const context_id second = pool.insert(&x);
     EXPECT_NE(first, second);
     EXPECT_EQ(pool.get(first), &x);
     EXPECT_EQ(pool.get(second), &x);
 }
 
 TEST_F(FunctionPoolTest, SetReplacesOnlyThatBodysRoot) {
-    const body_id first = pool.insert(&x);
-    const body_id second = pool.insert(&x);
+    const context_id first = pool.insert(&x);
+    const context_id second = pool.insert(&x);
     pool.set(first, &y);
     EXPECT_EQ(pool.get(first), &y);
     EXPECT_EQ(pool.get(second), &x);
 }
 
 TEST_F(FunctionPoolTest, ACopyIsRewrittenIndependently) {
-    const body_id body = pool.insert(&x);
+    const context_id body = pool.insert(&x);
     function_pool copy = pool;
     copy.set(body, &y);
     EXPECT_EQ(pool.get(body), &x);

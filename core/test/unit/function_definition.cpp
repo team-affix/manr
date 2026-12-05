@@ -17,7 +17,7 @@ struct FunctionDefinitionTest : public ::testing::Test {
     function_definition square{
         .name = "square",
         .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
-        .implementation = body_id{7},
+        .implementation = context_id{7},
     };
     const std::any args[2] = {2, 3};
 };
@@ -35,8 +35,8 @@ TEST_F(FunctionDefinitionTest, APrimitivesResultHoldsTheReturnType) {
 }
 
 TEST_F(FunctionDefinitionTest, ABodyHoldsItsIdAndNoCallable) {
-    ASSERT_TRUE(std::holds_alternative<body_id>(square.implementation));
-    EXPECT_EQ(std::get<body_id>(square.implementation), 7u);
+    ASSERT_TRUE(std::holds_alternative<context_id>(square.implementation));
+    EXPECT_EQ(std::get<context_id>(square.implementation), 7u);
 }
 
 TEST_F(FunctionDefinitionTest, TheSignatureNamesTheParameterAndReturnTypes) {

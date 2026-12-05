@@ -14,7 +14,7 @@ using ::testing::Return;
 namespace {
 
 struct MockGetBodyRoot {
-    MOCK_METHOD(const node*, get, (body_id), (const));
+    MOCK_METHOD(const node*, get, (context_id), (const));
 };
 
 struct MockMakeNodePosition {
@@ -57,7 +57,7 @@ struct CutInputFinderTest : public ::testing::Test {
     function_definition body{
         .name = "model",
         .signature = {.parameter_types = {}, .return_type = typeid(int)},
-        .implementation = body_id{2},
+        .implementation = context_id{2},
     };
 
     node x{.content = node::param{.index = 0}};
@@ -152,7 +152,7 @@ TEST_F(CutInputFinderTest, ACallToABodyWithChildrenIsWalkedThroughItsArgumentsOn
     function_definition helper{
         .name = "helper",
         .signature = {.parameter_types = {}, .return_type = typeid(int)},
-        .implementation = body_id{3},
+        .implementation = context_id{3},
     };
     const node call{.content = node::call{.definition = &helper, .children = {&x_plus_y}}};
     const cut_inputs found = find(at({}), &call, {at({0})});

@@ -43,7 +43,7 @@ cut_inputs CUT_INPUT_FINDER::find_inputs(const cut& c) {
     const position_set_t frontier(c.frontier.begin(), c.frontier.end());
     DEBUG_ASSERT(frontier.size() == c.frontier.size());
     DEBUG_ASSERT(!frontier.contains(c.root));
-    const node* body_root = get_body_root_.get(std::get<body_id>(c.body->implementation));
+    const node* body_root = get_body_root_.get(std::get<context_id>(c.body->implementation));
     cut_inputs found{.edges = {}, .reads_arguments = false};
     visit(frontier, locate_node_.locate(body_root, c.root), c.root, found);
     DEBUG_ASSERT(found.edges.size() == c.frontier.size());

@@ -12,7 +12,7 @@ using ::testing::Return;
 namespace {
 
 struct MockGetBodyRoot {
-    MOCK_METHOD(const node*, get, (body_id), (const));
+    MOCK_METHOD(const node*, get, (context_id), (const));
 };
 
 struct MockFindInputs {
@@ -36,7 +36,7 @@ struct MockReplace {
 };
 
 struct MockSetBodyRoot {
-    MOCK_METHOD(void, set, (body_id, const node*));
+    MOCK_METHOD(void, set, (context_id, const node*));
 };
 
 struct CutReplacerTest : public ::testing::Test {
@@ -61,7 +61,7 @@ struct CutReplacerTest : public ::testing::Test {
     function_definition model{
         .name = "model",
         .signature = {.parameter_types = {typeid(int), typeid(int)}, .return_type = typeid(int)},
-        .implementation = body_id{3},
+        .implementation = context_id{3},
     };
     node edge{.content = node::param{.index = 51}};
     node root{.content = node::param{.index = 52}};

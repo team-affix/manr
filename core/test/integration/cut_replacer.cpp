@@ -54,7 +54,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
 
     const node* p0 = param(0);
     const node* p1 = param(1);
-    body_id model_id = bodies.insert(p0);
+    context_id model_id = bodies.insert(p0);
     function_definition model{
         .name = "model",
         .signature = {.parameter_types = {typeid(int), typeid(int)}, .return_type = typeid(int)},
@@ -111,7 +111,7 @@ TEST_F(CutReplacerIntegrationTest, ACutCanSeverOneOccurrenceAndKeepTheOther) {
 }
 
 TEST_F(CutReplacerIntegrationTest, ReplacingACutInACalledBodyLeavesTheCallerAsItIs) {
-    const body_id helper_id = bodies.insert(call(&add, {p0, p0}));
+    const context_id helper_id = bodies.insert(call(&add, {p0, p0}));
     const function_definition helper{
         .name = "helper",
         .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
