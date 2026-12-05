@@ -25,12 +25,12 @@ short:
 - **Objective.** Smallest node count over a fixed set of primitives.
 - **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`). A type is
   interned: a base type is a C++ type, keyed by `std::type_index`, and a function type is a signature of types, so a
-  function value is typed by what it references and no type is recursive. A base type's descriptor, a `type`
-  (equality, hash, printer), is found only in the type table. A **node** (syntax) is a **param** (an index into its
-  body's arguments) or a **call** (a pointer to a function definition, plus children). A **function definition** is a primitive (name, signature, erased callable) or a body
-  (name, signature, a context ID into the pool, which maps it to the body's syntax). Bodies sit in a **flat pool** and
-  are **pure**: no captures in syntax; capturing happens at runtime by partial application. Function values are not
-  canonical and never compared.
+  function value is typed by what it references and no type is recursive. A base type's descriptor, a `type` (equality,
+  hash, printer), is found only in the type table. A **node** (syntax) is a **param** (an index into its body's
+  arguments) or a **call** (a pointer to a function definition, plus children). A **function definition** is a primitive
+  (name, signature, erased callable) or a body (name, signature, a context ID into the pool, which maps it to the body's
+  syntax). Bodies sit in a **flat pool** and are **pure**: no captures in syntax; capturing happens at runtime by
+  partial application. Function values are not canonical and never compared.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: values, definitions, syntax, evaluation and tracing, cuts, the rule, enumeration,
   search. A domain adds primitives, types, laws, synthesizers (above all for constants) and cheap filters.
