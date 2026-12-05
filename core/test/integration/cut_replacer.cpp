@@ -1,3 +1,4 @@
+#include <memory>
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/cut_input_finder.hpp"
@@ -12,10 +13,10 @@ namespace {
 
 // Replacing a cut with real interning: which syntax the body holds afterwards.
 struct CutReplacerIntegrationTest : public ::testing::Test {
-    static position at(const std::vector<size_t>& steps) {
-        position built{.last = nullptr};
+    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+        std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = built.child(index);
+            built = std::make_shared<const position>(built, index);
         return built;
     }
     node_pool nodes;

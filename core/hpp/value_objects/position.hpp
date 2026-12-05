@@ -5,21 +5,17 @@
 #include <cstddef>
 #include <memory>
 
-// A place in a body's syntax: the child index taken at each call on the way down from the body's root. Stored as a
-// prefix tree: a position is its last step, and each step points to the step before it, so positions that share a
-// prefix share its memory, and a prefix lives as long as some position still uses it. The root has no step.
-// Positions compare by their steps, never by address, in lexicographic order: a prefix sorts before every position
-// under it, so the positions under one form a contiguous range.
+// A place in a body's syntax: the child index taken at the last call on the way down from the body's root, and the
+// position of that call. The body's root is no position: a null `std::shared_ptr<const position>`. Positions that
+// share a prefix share its memory, and a prefix lives as long as some position under it does. Positions compare by
+// their indices from the root, never by address, in lexicographic order: a prefix sorts before every position under
+// it, so the positions under one form a contiguous range.
 struct position {
-    struct step {
-        std::shared_ptr<const step> parent;
-        size_t index;
-        size_t depth;
-    };
+    position(std::shared_ptr<const position> parent, size_t index);
 
-    std::shared_ptr<const step> last;
+    std::shared_ptr<const position> parent;
+    size_t index;
 
-    position child(size_t index) const;
     std::strong_ordering operator<=>(const position& other) const;
     bool operator==(const position& other) const;
 };

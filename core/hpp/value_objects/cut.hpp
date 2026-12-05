@@ -2,6 +2,7 @@
 #define CUT_HPP
 
 #include <compare>
+#include <memory>
 #include <vector>
 #include "value_objects/function_definition.hpp"
 #include "value_objects/position.hpp"
@@ -11,8 +12,8 @@
 // position is severed and is one of the cut's explicit inputs.
 struct cut {
     const function_definition* body;
-    position root;
-    std::vector<position> frontier;
+    std::shared_ptr<const position> root;
+    std::vector<std::shared_ptr<const position>> frontier;
     auto operator<=>(const cut&) const = default;
 };
 

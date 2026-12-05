@@ -1,6 +1,7 @@
 #ifndef NODE_REPLACER_HPP
 #define NODE_REPLACER_HPP
 
+#include <memory>
 #include <variant>
 #include <vector>
 #include "value_objects/node.hpp"
@@ -12,7 +13,7 @@
 template<typename IInternNode>
 struct node_replacer {
     node_replacer(IInternNode& intern_node);
-    const node* replace(const node* e, const position& at, const node* replacement);
+    const node* replace(const node* e, const std::shared_ptr<const position>& at, const node* replacement);
 private:
     const node* replace_from(const node* e, const std::vector<size_t>& indices, size_t depth,
                              const node* replacement);
@@ -28,9 +29,10 @@ NODE_REPLACER::node_replacer(IInternNode& intern_node)
     : intern_node_(intern_node) {}
 
 NODE_REPLACER_TEMPLATE
-const node* NODE_REPLACER::replace(const node* e, const position& at, const node* replacement) {
+const node* NODE_REPLACER::replace(const node* e, const std::shared_ptr<const position>& at,
+                                   const node* replacement) {
     std::vector<size_t> indices;
-    for (const position::step* step = at.last.get(); step != nullptr; step = step->parent.get())
+    for (const position* step = at.get(); step != nullptr; step = step->parent.get())
         indices.push_back(step->index);
     return replace_from(e, std::vector<size_t>(indices.rbegin(), indices.rend()), 0, replacement);
 }

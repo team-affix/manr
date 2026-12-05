@@ -1,5 +1,5 @@
 #include <compare>
-#include <map>
+#include <memory>
 #include <vector>
 #include <gtest/gtest.h>
 #include "value_objects/position.hpp"
@@ -7,27 +7,23 @@
 namespace {
 
 struct PositionTest : public ::testing::Test {
-    const position root{.last = nullptr};
-
-    position at(const std::vector<size_t>& steps) const {
-        position built = root;
+    // Builds a position by its steps from the root; never called with no steps, since the root is no position.
+    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+        std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = built.child(index);
+            built = std::make_shared<const position>(built, index);
         return built;
     }
 
-    // Every list of up to three steps, each 0 to 2.
-    std::vector<std::vector<size_t>> all_short_step_lists() const {
-        std::vector<std::vector<size_t>> lists{{}};
-        for (size_t length = 0; length < 3; ++length) {
-            const size_t count = lists.size();
-            for (size_t index = 0; index < count; ++index) {
-                if (lists[index].size() != length) continue;
-                for (size_t step = 0; step < 3; ++step) {
-                    std::vector<size_t> longer = lists[index];
-                    longer.push_back(step);
-                    lists.push_back(longer);
-                }
+    // Every list of one to three steps, each 0 to 2.
+    static std::vector<std::vector<size_t>> short_step_lists() {
+        std::vector<std::vector<size_t>> lists;
+        for (size_t first = 0; first < 3; ++first) {
+            lists.push_back({first});
+            for (size_t second = 0; second < 3; ++second) {
+                lists.push_back({first, second});
+                for (size_t third = 0; third < 3; ++third)
+                    lists.push_back({first, second, third});
             }
         }
         return lists;
@@ -36,137 +32,103 @@ struct PositionTest : public ::testing::Test {
 
 }
 
-TEST_F(PositionTest, TheRootEqualsTheRoot) {
-    EXPECT_EQ(root, position{.last = nullptr});
+TEST_F(PositionTest, TheConstructorKeepsTheParentAndIndex) {
+    const std::shared_ptr<const position> parent = at({3});
+    const position child(parent, 4);
+    EXPECT_EQ(child.parent, parent);
+    EXPECT_EQ(child.index, 4u);
 }
 
-TEST_F(PositionTest, TheRootSortsBeforeItsChildren) {
-    EXPECT_LT(root, root.child(0));
-    EXPECT_NE(root, root.child(0));
+TEST_F(PositionTest, AChildOfTheRootHasANullParent) {
+    const position child(nullptr, 2);
+    EXPECT_EQ(child.parent, nullptr);
 }
 
 TEST_F(PositionTest, PositionsBuiltSeparatelyWithTheSameStepsAreEqual) {
-    const position first = at({0, 1, 2});
-    const position second = at({0, 1, 2});
-    EXPECT_NE(first.last, second.last);
-    EXPECT_EQ(first, second);
+    const std::shared_ptr<const position> first = at({0, 1, 2});
+    const std::shared_ptr<const position> second = at({0, 1, 2});
+    EXPECT_NE(first, second);
+    EXPECT_EQ(*first, *second);
 }
 
-TEST_F(PositionTest, APositionBuiltFromASharedPrefixEqualsOneBuiltSeparately) {
-    const position prefix = at({0, 1});
-    EXPECT_EQ(prefix.child(2), at({0, 1, 2}));
+TEST_F(PositionTest, APositionAndItselfAreEqual) {
+    const std::shared_ptr<const position> only = at({2, 2});
+    EXPECT_EQ(*only, *only);
+    EXPECT_EQ(*only <=> *only, std::strong_ordering::equal);
+}
+
+TEST_F(PositionTest, APositionOnASharedParentEqualsOneBuiltSeparately) {
+    const std::shared_ptr<const position> parent = at({0, 1});
+    EXPECT_EQ(position(parent, 2), *at({0, 1, 2}));
 }
 
 TEST_F(PositionTest, SiblingsSortByIndex) {
-    const position prefix = at({4});
-    EXPECT_LT(prefix.child(0), prefix.child(1));
-    EXPECT_GT(prefix.child(2), prefix.child(1));
+    const std::shared_ptr<const position> parent = at({4});
+    EXPECT_LT(position(parent, 0), position(parent, 1));
+    EXPECT_GT(position(parent, 2), position(parent, 1));
 }
 
 TEST_F(PositionTest, APrefixSortsBeforeEveryPositionUnderIt) {
-    EXPECT_LT(at({0}), at({0, 0}));
-    EXPECT_LT(at({0, 0}), at({0, 0, 0}));
-    EXPECT_LT(at({1}), at({1, 0, 7}));
+    EXPECT_LT(*at({0}), *at({0, 0}));
+    EXPECT_LT(*at({0, 0}), *at({0, 0, 0}));
+    EXPECT_LT(*at({1}), *at({1, 0, 7}));
 }
 
 TEST_F(PositionTest, TheTopmostDifferingStepDecidesNotTheDepth) {
-    EXPECT_LT(at({0, 9, 9}), at({1}));
-    EXPECT_LT(at({0, 9}), at({1, 0}));
-    EXPECT_GT(at({2, 0, 0}), at({1, 5, 5}));
+    EXPECT_LT(*at({0, 9, 9}), *at({1}));
+    EXPECT_LT(*at({0, 9}), *at({1, 0}));
+    EXPECT_GT(*at({2, 0, 0}), *at({1, 5, 5}));
 }
 
 TEST_F(PositionTest, StepOrderMatters) {
-    EXPECT_NE(at({0, 1}), at({1, 0}));
-    EXPECT_LT(at({0, 1}), at({1, 0}));
+    EXPECT_NE(*at({0, 1}), *at({1, 0}));
+    EXPECT_LT(*at({0, 1}), *at({1, 0}));
 }
 
 TEST_F(PositionTest, ComparisonMatchesLexicographicOrderOfTheSteps) {
-    const std::vector<std::vector<size_t>> lists = all_short_step_lists();
-    ASSERT_EQ(lists.size(), 1u + 3u + 9u + 27u);
+    const std::vector<std::vector<size_t>> lists = short_step_lists();
+    ASSERT_EQ(lists.size(), 3u + 9u + 27u);
     for (const std::vector<size_t>& left : lists) {
         for (const std::vector<size_t>& right : lists) {
-            EXPECT_EQ(at(left) <=> at(right), left <=> right);
-            EXPECT_EQ(at(left) == at(right), left == right);
+            EXPECT_EQ(*at(left) <=> *at(right), left <=> right);
+            EXPECT_EQ(*at(left) == *at(right), left == right);
         }
     }
 }
 
 TEST_F(PositionTest, ComparisonIsTheSameWhetherPrefixesAreSharedOrNot) {
-    const position prefix = at({1, 2});
-    const position shared_left = prefix.child(0);
-    const position shared_right = prefix.child(3);
-    EXPECT_EQ(shared_left <=> shared_right, at({1, 2, 0}) <=> at({1, 2, 3}));
-    EXPECT_EQ(shared_left <=> at({1, 2, 3}), std::strong_ordering::less);
-    EXPECT_EQ(at({1, 2, 3}) <=> shared_left, std::strong_ordering::greater);
-}
-
-TEST_F(PositionTest, AChildSharesItsParentsSteps) {
-    const position parent = at({3, 1});
-    const position child = parent.child(4);
-    EXPECT_EQ(child.last->parent, parent.last);
-    EXPECT_EQ(child.last->index, 4u);
-    EXPECT_EQ(child.last->depth, 3u);
-}
-
-TEST_F(PositionTest, AChildOfTheRootHasNoParentStep) {
-    const position child = root.child(2);
-    EXPECT_EQ(child.last->parent, nullptr);
-    EXPECT_EQ(child.last->depth, 1u);
-}
-
-TEST_F(PositionTest, ACopySharesTheSameSteps) {
-    const position original = at({0, 1});
-    const position copy = original;
-    EXPECT_EQ(copy.last, original.last);
-    EXPECT_EQ(copy, original);
+    const std::shared_ptr<const position> parent = at({1, 2});
+    const position shared_left(parent, 0);
+    const position shared_right(parent, 3);
+    EXPECT_EQ(shared_left <=> shared_right, std::strong_ordering::less);
+    EXPECT_EQ(shared_left <=> *at({1, 2, 3}), std::strong_ordering::less);
+    EXPECT_EQ(*at({1, 2, 3}) <=> shared_left, std::strong_ordering::greater);
+    EXPECT_EQ(shared_left, *at({1, 2, 0}));
 }
 
 TEST_F(PositionTest, APrefixLivesAsLongAsAPositionUnderItDoes) {
-    position parent = at({5, 6});
-    const position child = parent.child(7);
-    parent = root;
-    EXPECT_EQ(child, at({5, 6, 7}));
-    EXPECT_EQ(child.last->parent->index, 6u);
+    std::shared_ptr<const position> parent = at({5, 6});
+    const position child(parent, 7);
+    parent = nullptr;
+    EXPECT_EQ(child, *at({5, 6, 7}));
+    EXPECT_EQ(child.parent->index, 6u);
 }
 
-TEST_F(PositionTest, AStepNoPositionUsesIsFreed) {
-    std::weak_ptr<const position::step> watched;
+TEST_F(PositionTest, APrefixNoPositionUsesIsFreed) {
+    std::weak_ptr<const position> watched;
     {
-        const position child = at({1, 2});
-        watched = child.last->parent;
+        const std::shared_ptr<const position> child = at({1, 2});
+        watched = child->parent;
         EXPECT_FALSE(watched.expired());
     }
     EXPECT_TRUE(watched.expired());
 }
 
-TEST_F(PositionTest, InAnOrderedMapThePositionsUnderOneAreContiguous) {
-    std::map<position, int> marked;
-    for (const std::vector<size_t>& steps : all_short_step_lists())
-        marked.emplace(at(steps), steps.size() >= 1 && steps[0] == 1 ? 1 : 0);
-    const position under = at({1});
-    auto entry = marked.lower_bound(under);
-    size_t inside = 0;
-    for (; entry != marked.end() && entry->second == 1; ++entry)
-        ++inside;
-    EXPECT_EQ(inside, 1u + 3u + 9u);
-    for (; entry != marked.end(); ++entry)
-        EXPECT_EQ(entry->second, 0);
-    EXPECT_EQ(marked.lower_bound(under)->first, under);
-}
-
-TEST_F(PositionTest, AMapFindsAPositionBuiltSeparately) {
-    std::map<position, int> outputs;
-    outputs.emplace(at({0, 1}), 42);
-    ASSERT_NE(outputs.find(at({0, 1})), outputs.end());
-    EXPECT_EQ(outputs.find(at({0, 1}))->second, 42);
-    EXPECT_EQ(outputs.find(at({1, 0})), outputs.end());
-}
-
 TEST_F(PositionTest, DeepPositionsCompareWithoutRecursion) {
     std::vector<size_t> steps(20000, 1);
-    const position first = at(steps);
-    const position second = at(steps);
-    EXPECT_EQ(first, second);
+    const std::shared_ptr<const position> first = at(steps);
+    const std::shared_ptr<const position> second = at(steps);
+    EXPECT_EQ(*first, *second);
     steps.back() = 2;
-    EXPECT_LT(first, at(steps));
+    EXPECT_LT(*first, *at(steps));
 }

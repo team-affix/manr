@@ -1,8 +1,10 @@
 #ifndef CUT_INPUT_FINDER_HPP
 #define CUT_INPUT_FINDER_HPP
 
-#include <algorithm>
+#include <memory>
+#include <set>
 #include <variant>
+#include "infrastructure/position_comparer.hpp"
 #include "value_objects/cut.hpp"
 #include "value_objects/cut_inputs.hpp"
 #include "value_objects/node.hpp"
@@ -16,7 +18,10 @@ struct cut_input_finder {
     cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node);
     cut_inputs find_inputs(const cut& c);
 private:
-    static void visit(const cut& c, const node* e, const position& at, cut_inputs& found);
+    using position_set_t = std::set<std::shared_ptr<const position>, position_comparer>;
+
+    static void visit(const position_set_t& frontier, const node* e, const std::shared_ptr<const position>& at,
+                      cut_inputs& found);
 
     IGetBodyRoot& get_body_root_;
     ILocateNode& locate_node_;
@@ -32,19 +37,20 @@ CUT_INPUT_FINDER::cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& loc
 
 CUT_INPUT_FINDER_TEMPLATE
 cut_inputs CUT_INPUT_FINDER::find_inputs(const cut& c) {
-    const bool root_is_outside = std::find(c.frontier.begin(), c.frontier.end(), c.root) != c.frontier.end();
-    DEBUG_ASSERT(!root_is_outside);
+    const position_set_t frontier(c.frontier.begin(), c.frontier.end());
+    DEBUG_ASSERT(frontier.size() == c.frontier.size());
+    DEBUG_ASSERT(!frontier.contains(c.root));
     const node* body_root = get_body_root_.get(std::get<body_id>(c.body->implementation));
     cut_inputs found{.edges = {}, .reads_arguments = false};
-    visit(c, locate_node_.locate(body_root, c.root), c.root, found);
+    visit(frontier, locate_node_.locate(body_root, c.root), c.root, found);
     DEBUG_ASSERT(found.edges.size() == c.frontier.size());
     return found;
 }
 
 CUT_INPUT_FINDER_TEMPLATE
-void CUT_INPUT_FINDER::visit(const cut& c, const node* e, const position& at, cut_inputs& found) {
-    const bool outside = std::find(c.frontier.begin(), c.frontier.end(), at) != c.frontier.end();
-    if (outside) {
+void CUT_INPUT_FINDER::visit(const position_set_t& frontier, const node* e, const std::shared_ptr<const position>& at,
+                             cut_inputs& found) {
+    if (frontier.contains(at)) {
         found.edges.push_back(at);
         return;
     }
@@ -57,7 +63,7 @@ void CUT_INPUT_FINDER::visit(const cut& c, const node* e, const position& at, cu
     }
 
     for (size_t index = 0; index < call->children.size(); ++index)
-        visit(c, call->children[index], at.child(index), found);
+        visit(frontier, call->children[index], std::make_shared<const position>(at, index), found);
 }
 
 #undef CUT_INPUT_FINDER_TEMPLATE

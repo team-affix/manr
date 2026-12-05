@@ -1,4 +1,5 @@
 #include <stdexcept>
+#include <memory>
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/node_locator.hpp"
@@ -6,10 +7,10 @@
 namespace {
 
 struct NodeLocatorTest : public ::testing::Test {
-    static position at(const std::vector<size_t>& steps) {
-        position built{.last = nullptr};
+    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+        std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = built.child(index);
+            built = std::make_shared<const position>(built, index);
         return built;
     }
     node_locator sut;
@@ -48,9 +49,9 @@ TEST_F(NodeLocatorTest, AStepBelowAParamThrowsInDebug) {
 }
 
 TEST_F(NodeLocatorTest, APositionBuiltFromASharedPrefixFindsTheSameNode) {
-    const position prefix = at({0});
-    EXPECT_EQ(sut.locate(&root, prefix.child(1)), &y);
-    EXPECT_EQ(sut.locate(&root, prefix.child(0)), &x);
+    const std::shared_ptr<const position> prefix = at({0});
+    EXPECT_EQ(sut.locate(&root, std::make_shared<const position>(prefix, 1)), &y);
+    EXPECT_EQ(sut.locate(&root, std::make_shared<const position>(prefix, 0)), &x);
 }
 
 TEST_F(NodeLocatorTest, ADeepPositionIsFollowedToTheBottom) {

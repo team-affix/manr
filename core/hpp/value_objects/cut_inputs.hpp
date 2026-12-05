@@ -2,6 +2,7 @@
 #define CUT_INPUTS_HPP
 
 #include <compare>
+#include <memory>
 #include <vector>
 #include "value_objects/position.hpp"
 
@@ -9,7 +10,7 @@
 // from the root reaches them; then, if the cut contains a leaf, every argument of its body. Input `i` of a replacement
 // is `edges[i]` for `i < edges.size()`, and argument `i - edges.size()` after that.
 struct cut_inputs {
-    std::vector<position> edges;
+    std::vector<std::shared_ptr<const position>> edges;
     bool reads_arguments;
     auto operator<=>(const cut_inputs&) const = default;
 };
