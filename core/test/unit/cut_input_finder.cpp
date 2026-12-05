@@ -1,14 +1,14 @@
-#include <stdexcept>
-#include <gmock/gmock.h>
 #include <memory>
+#include <stdexcept>
 #include <vector>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include "infrastructure/node_position_pool.hpp"
 #include "infrastructure/cut_input_finder.hpp"
+#include "infrastructure/node_position_pool.hpp"
 
-using ::testing::NiceMock;
 using ::testing::_;
-using ::testing::Invoke;
+using ::testing::AnyNumber;
+using ::testing::NiceMock;
 using ::testing::Return;
 
 namespace {
@@ -69,8 +69,13 @@ struct CutInputFinderTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(get_body_root, get(2)).WillByDefault(Return(&root));
-        ON_CALL(make_node_position, make_node_position(_, _))
-            .WillByDefault(Invoke(&positions, &node_position_pool::make_node_position));
+        // The positions are built with a real pool, as inputs; the finder only ever sees these stubs.
+        const std::vector<std::vector<size_t>> children{{0}, {1}, {0, 0}, {0, 1}, {1, 0}, {1, 1}};
+        for (const std::vector<size_t>& steps : children) {
+            const std::shared_ptr<const node_position> parent =
+                at(std::vector<size_t>(steps.begin(), steps.end() - 1));
+            ON_CALL(make_node_position, make_node_position(parent, steps.back())).WillByDefault(Return(at(steps)));
+        }
     }
 
     cut_inputs find(std::shared_ptr<const node_position> at, const node* found, positions_t frontier) {
@@ -169,4 +174,17 @@ TEST_F(CutInputFinderTest, AFrontierPositionUnderAnotherThrowsInDebug) {
 
 TEST_F(CutInputFinderTest, AFrontierPositionListedTwiceThrowsInDebug) {
     EXPECT_THROW(find(at({}), &root, {at({0}), at({0})}), std::logic_error);
+}
+
+TEST_F(CutInputFinderTest, EachChildTheWalkEntersIsNamedByTheInjectedMaker) {
+    EXPECT_CALL(make_node_position, make_node_position(_, _)).Times(AnyNumber());
+    EXPECT_CALL(make_node_position, make_node_position(at({0}), 0)).Times(1);
+    EXPECT_CALL(make_node_position, make_node_position(at({0}), 1)).Times(1);
+    find(at({0}), &x_plus_y, {});
+}
+
+TEST_F(CutInputFinderTest, AFrontierPositionsChildrenAreNeverNamed) {
+    EXPECT_CALL(make_node_position, make_node_position(_, _)).Times(AnyNumber());
+    EXPECT_CALL(make_node_position, make_node_position(at({0}), _)).Times(0);
+    find(at({}), &root, {at({0})});
 }
