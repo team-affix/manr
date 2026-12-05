@@ -7,28 +7,38 @@
 #include <vector>
 #include "value_objects/cut.hpp"
 #include "value_objects/cut_inputs.hpp"
+#include "value_objects/node.hpp"
 #include "value_objects/data_set.hpp"
 
-// Reads a cut's seen inputs off the trace, row by row: on each row, the output of each node across its severed edges,
-// then, if it reads them, its body's arguments; the output is the top's column. Rows are not deduplicated.
-template<typename IFindInputs, typename IGetColumn, typename IGetArguments>
+// Reads a cut's seen inputs off the trace, row by row: on each row, the output of the node at each severed edge's
+// position, then, if it reads them, its body's arguments; the outputs are the column of the node at its root. Rows are
+// not deduplicated.
+template<typename IFindInputs, typename IGetBodyRoot, typename ILocateNode, typename IGetColumn,
+         typename IGetArguments>
 struct seen_input_reader {
-    seen_input_reader(IFindInputs& find_inputs, IGetColumn& get_column, IGetArguments& get_arguments);
+    seen_input_reader(IFindInputs& find_inputs, IGetBodyRoot& get_body_root, ILocateNode& locate_node,
+                      IGetColumn& get_column, IGetArguments& get_arguments);
     data_set read_seen_inputs(const cut& c);
 private:
     static std::type_index type_of(const cut& c, const node* e);
 
     IFindInputs& find_inputs_;
+    IGetBodyRoot& get_body_root_;
+    ILocateNode& locate_node_;
     IGetColumn& get_column_;
     IGetArguments& get_arguments_;
 };
 
-#define SEEN_INPUT_READER_TEMPLATE template<typename IFindInputs, typename IGetColumn, typename IGetArguments>
-#define SEEN_INPUT_READER seen_input_reader<IFindInputs, IGetColumn, IGetArguments>
+#define SEEN_INPUT_READER_TEMPLATE template<typename IFindInputs, typename IGetBodyRoot, typename ILocateNode, \
+                                            typename IGetColumn, typename IGetArguments>
+#define SEEN_INPUT_READER seen_input_reader<IFindInputs, IGetBodyRoot, ILocateNode, IGetColumn, IGetArguments>
 
 SEEN_INPUT_READER_TEMPLATE
-SEEN_INPUT_READER::seen_input_reader(IFindInputs& find_inputs, IGetColumn& get_column, IGetArguments& get_arguments)
+SEEN_INPUT_READER::seen_input_reader(IFindInputs& find_inputs, IGetBodyRoot& get_body_root, ILocateNode& locate_node,
+                                     IGetColumn& get_column, IGetArguments& get_arguments)
     : find_inputs_(find_inputs)
+    , get_body_root_(get_body_root)
+    , locate_node_(locate_node)
     , get_column_(get_column)
     , get_arguments_(get_arguments) {}
 
@@ -36,15 +46,18 @@ SEEN_INPUT_READER_TEMPLATE
 data_set SEEN_INPUT_READER::read_seen_inputs(const cut& c) {
     const body_id body = std::get<body_id>(c.body->implementation);
     const cut_inputs inputs = find_inputs_.find_inputs(c);
+    const node* body_root = get_body_root_.get(body);
+    const node* root = locate_node_.locate(body_root, c.root);
     data_set found{
         .input_types = {},
-        .output_type = type_of(c, c.top),
+        .output_type = type_of(c, root),
         .inputs = {},
-        .outputs = get_column_.get_column(body, c.top),
+        .outputs = get_column_.get_column(body, root),
     };
 
     std::vector<const std::vector<std::any>*> edge_columns;
-    for (const node* edge : inputs.edges) {
+    for (const position& at : inputs.edges) {
+        const node* edge = locate_node_.locate(body_root, at);
         found.input_types.push_back(type_of(c, edge));
         edge_columns.push_back(&get_column_.get_column(body, edge));
     }

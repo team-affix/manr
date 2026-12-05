@@ -1,11 +1,28 @@
 #include <stdexcept>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/cut_input_finder.hpp"
 
+using ::testing::NiceMock;
+using ::testing::Return;
+
 namespace {
 
+struct MockGetBodyRoot {
+    MOCK_METHOD(const node*, get, (body_id), (const));
+};
+
+struct MockLocateNode {
+    MOCK_METHOD(const node*, locate, (const node*, const position&), (const));
+};
+
+// The body: add(add(x, y), add(x, 4)). Positions: {0} is add(x, y), {0, 0} and {1, 0} are both x, {0, 1} is y,
+// {1} is add(x, 4), {1, 1} is 4.
 struct CutInputFinderTest : public ::testing::Test {
-    cut_input_finder sut;
+    NiceMock<MockGetBodyRoot> get_body_root;
+    NiceMock<MockLocateNode> locate_node;
+    cut_input_finder<MockGetBodyRoot, MockLocateNode> sut{get_body_root, locate_node};
+
     function_definition add{
         .name = "add",
         .signature = {.parameter_types = {}, .return_type = typeid(int)},
@@ -19,7 +36,7 @@ struct CutInputFinderTest : public ::testing::Test {
     function_definition body{
         .name = "model",
         .signature = {.parameter_types = {}, .return_type = typeid(int)},
-        .implementation = body_id{0},
+        .implementation = body_id{2},
     };
 
     node x{.content = node::param{.index = 0}};
@@ -27,59 +44,80 @@ struct CutInputFinderTest : public ::testing::Test {
     node literal{.content = node::call{.definition = &four, .children = {}}};
     node x_plus_y{.content = node::call{.definition = &add, .children = {&x, &y}}};
     node x_plus_4{.content = node::call{.definition = &add, .children = {&x, &literal}}};
-    node top{.content = node::call{.definition = &add, .children = {&x_plus_y, &x_plus_4}}};
+    node root{.content = node::call{.definition = &add, .children = {&x_plus_y, &x_plus_4}}};
+
+    void SetUp() override {
+        ON_CALL(get_body_root, get(2)).WillByDefault(Return(&root));
+    }
+
+    cut_inputs find(position at, const node* found, std::vector<position> frontier) {
+        ON_CALL(locate_node, locate(&root, at)).WillByDefault(Return(found));
+        return sut.find_inputs(cut{.body = &body, .root = at, .frontier = frontier});
+    }
+
+    static position at(std::vector<size_t> steps) { return position{.steps = steps}; }
 };
 
 }
 
+TEST_F(CutInputFinderTest, TheWalkStartsAtTheNodeLocatedAtTheRootInTheBodysSyntax) {
+    EXPECT_CALL(get_body_root, get(2)).WillOnce(Return(&root));
+    EXPECT_CALL(locate_node, locate(&root, at({0}))).WillOnce(Return(&x_plus_y));
+    const cut_inputs found = sut.find_inputs(cut{.body = &body, .root = at({0}), .frontier = {at({0, 1})}});
+    EXPECT_EQ(found.edges, (std::vector<position>{at({0, 1})}));
+    EXPECT_TRUE(found.reads_arguments);
+}
+
 TEST_F(CutInputFinderTest, ACutWholeDownToTheLeavesReadsOnlyTheArguments) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &top, .frontier = {}});
+    const cut_inputs found = find(at({}), &root, {});
     EXPECT_TRUE(found.edges.empty());
     EXPECT_TRUE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, ACutWhoseEdgesAreAllSeveredReadsNoArguments) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &top, .frontier = {&x_plus_y, &x_plus_4}});
-    EXPECT_EQ(found.edges, (std::vector<const node*>{&x_plus_y, &x_plus_4}));
+    const cut_inputs found = find(at({}), &root, {at({0}), at({1})});
+    EXPECT_EQ(found.edges, (std::vector<position>{at({0}), at({1})}));
     EXPECT_FALSE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, AMixedCutReadsItsEdgesAndTheArguments) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &top, .frontier = {&x_plus_y}});
-    EXPECT_EQ(found.edges, (std::vector<const node*>{&x_plus_y}));
+    const cut_inputs found = find(at({}), &root, {at({0})});
+    EXPECT_EQ(found.edges, (std::vector<position>{at({0})}));
     EXPECT_TRUE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, ALoneConstantIsALeafAndReadsTheArguments) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &literal, .frontier = {}});
+    const cut_inputs found = find(at({1, 1}), &literal, {});
     EXPECT_TRUE(found.edges.empty());
     EXPECT_TRUE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, ALoneParamIsALeafAndReadsTheArguments) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &y, .frontier = {}});
+    const cut_inputs found = find(at({0, 1}), &y, {});
     EXPECT_TRUE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, SeveringTheEdgeToAParamMakesItAnExplicitInput) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &x_plus_y, .frontier = {&x, &y}});
-    EXPECT_EQ(found.edges, (std::vector<const node*>{&x, &y}));
+    const cut_inputs found = find(at({0}), &x_plus_y, {at({0, 0}), at({0, 1})});
+    EXPECT_EQ(found.edges, (std::vector<position>{at({0, 0}), at({0, 1})}));
     EXPECT_FALSE(found.reads_arguments);
 }
 
-TEST_F(CutInputFinderTest, EdgesAreOrderedByFirstReachLeftToRightNotByFrontierOrder) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &top, .frontier = {&literal, &y, &x}});
-    EXPECT_EQ(found.edges, (std::vector<const node*>{&x, &y, &literal}));
+TEST_F(CutInputFinderTest, EdgesAreOrderedLeftToRightNotByFrontierOrder) {
+    const cut_inputs found = find(at({}), &root, {at({1, 1}), at({0, 1}), at({1, 0}), at({0, 0})});
+    EXPECT_EQ(found.edges, (std::vector<position>{at({0, 0}), at({0, 1}), at({1, 0}), at({1, 1})}));
 }
 
-TEST_F(CutInputFinderTest, AFrontierNodeReachedTwiceIsOneInput) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &top, .frontier = {&x, &y, &literal}});
-    EXPECT_EQ(found.edges, (std::vector<const node*>{&x, &y, &literal}));
+TEST_F(CutInputFinderTest, TwoOccurrencesOfOneNodeAreTwoInputs) {
+    const cut_inputs found = find(at({}), &root, {at({0, 0}), at({1, 0}), at({0, 1}), at({1, 1})});
+    EXPECT_EQ(found.edges.size(), 4u);
+    EXPECT_FALSE(found.reads_arguments);
 }
 
-TEST_F(CutInputFinderTest, AFrontierNodeTheWalkNeverReachesIsNoInput) {
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &x_plus_y, .frontier = {&x, &y, &literal}});
-    EXPECT_EQ(found.edges, (std::vector<const node*>{&x, &y}));
+TEST_F(CutInputFinderTest, SeveringOneOccurrenceOfANodeLeavesTheOtherInside) {
+    const cut_inputs found = find(at({}), &root, {at({0, 0}), at({0, 1}), at({1, 1})});
+    EXPECT_EQ(found.edges, (std::vector<position>{at({0, 0}), at({0, 1}), at({1, 1})}));
+    EXPECT_TRUE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, ACallToABodyWithChildrenIsWalkedThroughItsArgumentsOnly) {
@@ -89,11 +127,19 @@ TEST_F(CutInputFinderTest, ACallToABodyWithChildrenIsWalkedThroughItsArgumentsOn
         .implementation = body_id{3},
     };
     const node call{.content = node::call{.definition = &helper, .children = {&x_plus_y}}};
-    const cut_inputs found = sut.find_inputs(cut{.body = &body, .top = &call, .frontier = {&x_plus_y}});
-    EXPECT_EQ(found.edges, (std::vector<const node*>{&x_plus_y}));
+    const cut_inputs found = find(at({}), &call, {at({0})});
+    EXPECT_EQ(found.edges, (std::vector<position>{at({0})}));
     EXPECT_FALSE(found.reads_arguments);
 }
 
-TEST_F(CutInputFinderTest, ATopOnItsOwnFrontierThrowsInDebug) {
-    EXPECT_THROW(sut.find_inputs(cut{.body = &body, .top = &top, .frontier = {&top}}), std::logic_error);
+TEST_F(CutInputFinderTest, ARootOnItsOwnFrontierThrowsInDebug) {
+    EXPECT_THROW(find(at({0}), &x_plus_y, {at({0})}), std::logic_error);
+}
+
+TEST_F(CutInputFinderTest, AFrontierPositionOutsideTheRootThrowsInDebug) {
+    EXPECT_THROW(find(at({0}), &x_plus_y, {at({0, 0}), at({0, 1}), at({1, 1})}), std::logic_error);
+}
+
+TEST_F(CutInputFinderTest, AFrontierPositionUnderAnotherThrowsInDebug) {
+    EXPECT_THROW(find(at({}), &root, {at({0}), at({0, 0})}), std::logic_error);
 }

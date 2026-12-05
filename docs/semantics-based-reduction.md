@@ -43,8 +43,12 @@ sends values along its edges.
   tuples than `D` has rows: a cut inside the body a `map` runs sees one tuple per element.
 - The **root** is the cut of the whole model. It contains leaves, so its inputs are the model's arguments: its seen
   inputs are the inputs of `D`, and its outputs are the labels. Fitting the data is the rule below applied at the root.
-- Cuts are drawn in the uncontracted tree, where every node has one parent, so a cut has one output. Hash-consing
-  shares storage; it does not share parents.
+- A cut names **positions**, never nodes. A position is the child index taken at each call on the way down from the
+  body's root. A cut is its **root** (a position inside it, whose output is the cut's output) and its **frontier**
+  (the positions just below its severed edges, outside it, one input each, ordered left to right).
+- Cuts are drawn in the uncontracted tree, where every node has one parent, so a cut has one output. Two occurrences
+  of a shared node are two positions: either can be cut, or replaced, alone. Hash-consing shares storage; it does not
+  share parents.
 
 A cut's term (its symbolic definition) is a function of its inputs and is the same wherever it appears. Its seen
 inputs belong to its position: they depend on the context, and change when the tree around it is rewritten.
@@ -400,6 +404,7 @@ The setting is the one logic synthesis works in (cut-based resynthesis), and its
 | Here | Logic synthesis | Meaning |
 |---|---|---|
 | cut | cut, window | a connected set of nodes, the edges it severs its inputs |
+| position | — | a path of child indices from a body's root; cuts are named by positions |
 | seen inputs `I_j` | care set | the input tuples that reach the cut |
 | `t ≡ j (mod I_j)` | equivalence up to satisfiability don't-cares | agreement on the care set |
 | — | observability don't-cares | tuples whose output never reaches the root; not used yet |

@@ -8,6 +8,7 @@
 #include "infrastructure/discarding_logger.hpp"
 #include "infrastructure/evaluator.hpp"
 #include "infrastructure/function_pool.hpp"
+#include "infrastructure/node_locator.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/node_substituter.hpp"
@@ -29,13 +30,16 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     type_table types;
     evaluator<function_pool, trace, trace> tracing{bodies, record, record};
     checking_evaluator_t checking{bodies, discard, discard};
-    cut_input_finder finder;
-    seen_input_reader<cut_input_finder, trace, trace> reader{finder, record, record};
+    node_locator locator;
+    cut_input_finder<function_pool, node_locator> finder{bodies, locator};
+    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> reader{
+        finder, bodies, locator, record, record};
     candidate_checker<checking_evaluator_t, type_table> checker{checking, types};
     node_substituter<node_pool> substituter{nodes};
     node_replacer<node_pool> replacer{nodes};
-    cut_replacer<cut_input_finder, node_pool, node_substituter<node_pool>, node_replacer<node_pool>, function_pool,
-                 function_pool> sut{finder, nodes, substituter, replacer, bodies, bodies};
+    cut_replacer<function_pool, cut_input_finder<function_pool, node_locator>, node_locator, node_pool,
+                 node_substituter<node_pool>, node_replacer<node_pool>, function_pool> sut{
+        bodies, finder, locator, nodes, substituter, replacer, bodies};
 
     function_definition add{
         .name = "add",
@@ -113,7 +117,7 @@ TEST_F(CutReplacerIntegrationTest, ReplacingAnInternalCutKeepsTheModelsOutputs) 
     const node* x_plus_y = call(&add, {p0, p1});
     const node* root = call(&sub, {x_plus_y, p1});
     const std::vector<int> labels = trace_outputs(root);
-    const cut whole{.body = &model, .top = root, .frontier = {}};
+    const cut whole{.body = &model, .root = {.steps = {}}, .frontier = {}};
     ASSERT_TRUE(checker.check(p0, reader.read_seen_inputs(whole)));
     sut.replace_cut(whole, p0);
     EXPECT_EQ(bodies.get(model_id), p0);
@@ -125,7 +129,7 @@ TEST_F(CutReplacerIntegrationTest, ADroppedInputsSubtreeLeavesTheModel) {
     const node* zero = call(&mul, {p1, call(&sub, {p0, p0})});
     const node* root = call(&add, {p0, zero});
     const std::vector<int> labels = trace_outputs(root);
-    const cut top_only{.body = &model, .top = root, .frontier = {p0, zero}};
+    const cut top_only{.body = &model, .root = {.steps = {}}, .frontier = {{.steps = {0}}, {.steps = {1}}}};
     const node* first_input = param(0);
     ASSERT_TRUE(checker.check(first_input, reader.read_seen_inputs(top_only)));
     sut.replace_cut(top_only, first_input);
@@ -138,7 +142,7 @@ TEST_F(CutReplacerIntegrationTest, AConstantCanStartReadingAParamNothingReadBefo
     const node* literal = call(&four, {});
     const node* root = call(&add, {literal, p1});
     const std::vector<int> labels = trace_outputs(root);
-    const cut constant{.body = &model, .top = literal, .frontier = {}};
+    const cut constant{.body = &model, .root = {.steps = {0}}, .frontier = {}};
     const node* square_of_first_argument = call(&mul, {param(0), param(0)});
     ASSERT_TRUE(checker.check(square_of_first_argument, reader.read_seen_inputs(constant)));
     sut.replace_cut(constant, square_of_first_argument);
@@ -151,7 +155,7 @@ TEST_F(CutReplacerIntegrationTest, AMixedCutWiresEdgesFirstThenArguments) {
     const node* product = call(&mul, {p0, p1});
     const node* root = call(&add, {product, p1});
     const std::vector<int> labels = trace_outputs(root);
-    const cut mixed{.body = &model, .top = root, .frontier = {product}};
+    const cut mixed{.body = &model, .root = {.steps = {}}, .frontier = {{.steps = {0}}}};
     const node* candidate = call(&add, {param(2), param(0)});
     ASSERT_TRUE(checker.check(candidate, reader.read_seen_inputs(mixed)));
     sut.replace_cut(mixed, candidate);
@@ -164,9 +168,35 @@ TEST_F(CutReplacerIntegrationTest, AReplacementValidOnlyOnTheSeenRowsStillFitsTh
     const node* square = call(&mul, {p0, p0});
     const node* root = call(&add, {square, p1});
     const std::vector<int> labels = trace_outputs(root);
-    const cut squaring{.body = &model, .top = square, .frontier = {p0}};
+    const cut squaring{.body = &model, .root = {.steps = {0}}, .frontier = {{.steps = {0, 0}}, {.steps = {0, 1}}}};
     ASSERT_TRUE(checker.check(param(0), reader.read_seen_inputs(squaring)));
     sut.replace_cut(squaring, param(0));
     EXPECT_EQ(bodies.get(model_id), call(&add, {p0, p1}));
+    EXPECT_EQ(outputs_now(), labels);
+}
+
+TEST_F(CutReplacerIntegrationTest, OneOccurrenceOfASharedNodeIsReplacedAlone) {
+    rows = {{std::any(2), std::any(2)}, {std::any(3), std::any(3)}};
+    const node* root = call(&add, {call(&mul, {p0, p0}), call(&four, {})});
+    const std::vector<int> labels = trace_outputs(root);
+    const cut first_x{.body = &model, .root = {.steps = {0, 0}}, .frontier = {}};
+    ASSERT_TRUE(checker.check(param(1), reader.read_seen_inputs(first_x)));
+    sut.replace_cut(first_x, param(1));
+    EXPECT_EQ(bodies.get(model_id), call(&add, {call(&mul, {p1, p0}), call(&four, {})}));
+    EXPECT_EQ(outputs_now(), labels);
+}
+
+TEST_F(CutReplacerIntegrationTest, ACutCanSeverOneOccurrenceAndKeepTheOther) {
+    rows = {{std::any(2), std::any(0)}, {std::any(3), std::any(0)}};
+    const node* square = call(&mul, {p0, p0});
+    const node* root = call(&add, {square, p1});
+    const std::vector<int> labels = trace_outputs(root);
+    const cut half{.body = &model, .root = {.steps = {0}}, .frontier = {{.steps = {0, 1}}}};
+    const data_set seen = reader.read_seen_inputs(half);
+    ASSERT_EQ(seen.inputs[0].size(), 3u);
+    const node* candidate = call(&mul, {param(0), param(1)});
+    ASSERT_TRUE(checker.check(candidate, seen));
+    sut.replace_cut(half, candidate);
+    EXPECT_EQ(bodies.get(model_id), root);
     EXPECT_EQ(outputs_now(), labels);
 }

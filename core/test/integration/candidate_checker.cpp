@@ -7,6 +7,7 @@
 #include "infrastructure/discarding_logger.hpp"
 #include "infrastructure/evaluator.hpp"
 #include "infrastructure/function_pool.hpp"
+#include "infrastructure/node_locator.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/seen_input_reader.hpp"
 #include "infrastructure/trace.hpp"
@@ -23,8 +24,10 @@ struct CandidateCheckerIntegrationTest : public ::testing::Test {
     type_table types;
     evaluator<function_pool, trace, trace> tracing{bodies, record, record};
     evaluator<function_pool, discarding_logger, discarding_logger> checking{bodies, discard, discard};
-    cut_input_finder finder;
-    seen_input_reader<cut_input_finder, trace, trace> reader{finder, record, record};
+    node_locator locator;
+    cut_input_finder<function_pool, node_locator> finder{bodies, locator};
+    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> reader{
+        finder, bodies, locator, record, record};
     candidate_checker<evaluator<function_pool, discarding_logger, discarding_logger>, type_table> sut{checking, types};
 
     function_definition add{
@@ -58,6 +61,8 @@ struct CandidateCheckerIntegrationTest : public ::testing::Test {
         .signature = {.parameter_types = {typeid(int), typeid(int)}, .return_type = typeid(int)},
         .implementation = model_id,
     };
+    // add(mul(x, x), 4) with both of add's edges severed.
+    cut internal{.body = &model, .root = {.steps = {}}, .frontier = {{.steps = {0}}, {.steps = {1}}}};
 
     void SetUp() override {
         types.insert(typeid(int), type{
@@ -78,29 +83,29 @@ struct CandidateCheckerIntegrationTest : public ::testing::Test {
 }
 
 TEST_F(CandidateCheckerIntegrationTest, TheCutsOwnTermPasses) {
-    const data_set seen = reader.read_seen_inputs(cut{.body = &model, .top = root, .frontier = {square, literal}});
+    const data_set seen = reader.read_seen_inputs(internal);
     EXPECT_TRUE(sut.check(call(&add, {p0, p1}), seen));
 }
 
 TEST_F(CandidateCheckerIntegrationTest, ATermThatDisagreesFails) {
-    const data_set seen = reader.read_seen_inputs(cut{.body = &model, .top = root, .frontier = {square, literal}});
+    const data_set seen = reader.read_seen_inputs(internal);
     EXPECT_FALSE(sut.check(call(&mul, {p0, p1}), seen));
 }
 
 TEST_F(CandidateCheckerIntegrationTest, AWholeModelCutCanBeReplacedByAnEquivalentTermOverTheArguments) {
-    const data_set seen = reader.read_seen_inputs(cut{.body = &model, .top = root, .frontier = {}});
+    const data_set seen = reader.read_seen_inputs(cut{.body = &model, .root = {.steps = {}}, .frontier = {}});
     const node* rewritten = call(&add, {literal, call(&mul, {p0, p0})});
     EXPECT_TRUE(sut.check(rewritten, seen));
 }
 
 TEST_F(CandidateCheckerIntegrationTest, AConstantCutCanBeReplacedByAnyTermAgreeingOnTheRowsItSaw) {
-    const data_set seen = reader.read_seen_inputs(cut{.body = &model, .top = literal, .frontier = {}});
+    const data_set seen = reader.read_seen_inputs(cut{.body = &model, .root = {.steps = {1}}, .frontier = {}});
     EXPECT_TRUE(sut.check(literal, seen));
     EXPECT_FALSE(sut.check(p0, seen));
 }
 
 TEST_F(CandidateCheckerIntegrationTest, ACheckAddsNoRowsToTheTrace) {
-    const data_set seen = reader.read_seen_inputs(cut{.body = &model, .top = root, .frontier = {square, literal}});
+    const data_set seen = reader.read_seen_inputs(internal);
     sut.check(call(&add, {p0, p1}), seen);
     EXPECT_EQ(record.get_column(model_id, root).size(), 3u);
     EXPECT_EQ(record.get_arguments(model_id).size(), 3u);
