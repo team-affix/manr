@@ -11,6 +11,13 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Tracing
 
+- **Argument unwinding.** A body's rows are the arguments its call sites passed it, from many callers and many
+  caller rows. When a replacement removes a call site, the rows that call site contributed must go, and so, in turn,
+  must the rows those rows' own calls contributed further down. So each row needs its provenance (call site, caller
+  row). Call sites are counted by position, not node: an interned call at two positions is evaluated once per
+  activation and shares its row, so replacing one position must keep it. Deduplicating rows per context still works if
+  each distinct row counts the call sites producing it, and is removed at zero. Removing rows only shrinks seen inputs,
+  so it is always sound. The data structure is not designed.
 - **Cost of tracing.** Seen inputs at every position, including inside every body, after every replacement. Only the
   replaced interior needs tracing again, but the data structure for an incremental trace is not designed.
 
