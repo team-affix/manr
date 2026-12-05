@@ -2,7 +2,7 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include "infrastructure/position_pool.hpp"
+#include "infrastructure/node_position_pool.hpp"
 #include "infrastructure/cut_replacer.hpp"
 
 using ::testing::_;
@@ -20,7 +20,7 @@ struct MockFindInputs {
 };
 
 struct MockLocateNode {
-    MOCK_METHOD(const node*, locate, (const node*, const std::shared_ptr<const position>&), (const));
+    MOCK_METHOD(const node*, locate, (const node*, const std::shared_ptr<const node_position>&), (const));
 };
 
 struct MockInternNode {
@@ -32,7 +32,7 @@ struct MockSubstitute {
 };
 
 struct MockReplace {
-    MOCK_METHOD(const node*, replace, (const node*, const std::shared_ptr<const position>&, const node*));
+    MOCK_METHOD(const node*, replace, (const node*, const std::shared_ptr<const node_position>&, const node*));
 };
 
 struct MockSetBodyRoot {
@@ -40,11 +40,11 @@ struct MockSetBodyRoot {
 };
 
 struct CutReplacerTest : public ::testing::Test {
-    position_pool positions;
-    std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
-        std::shared_ptr<const position> built = nullptr;
+    node_position_pool positions;
+    std::shared_ptr<const node_position> at(const std::vector<size_t>& steps) {
+        std::shared_ptr<const node_position> built = nullptr;
         for (const size_t index : steps)
-            built = positions.make_position(built, index);
+            built = positions.make_node_position(built, index);
         return built;
     }
     MockGetBodyRoot get_body_root;
@@ -70,8 +70,8 @@ struct CutReplacerTest : public ::testing::Test {
     node new_root{.content = node::param{.index = 55}};
     node p0{.content = node::param{.index = 0}};
     node p1{.content = node::param{.index = 1}};
-    std::shared_ptr<const position> at_root = at({0});
-    std::shared_ptr<const position> at_edge = at({0, 1});
+    std::shared_ptr<const node_position> at_root = at({0});
+    std::shared_ptr<const node_position> at_edge = at({0, 1});
     cut target{.body = &model, .root = at_root, .frontier = {at_edge}};
 };
 

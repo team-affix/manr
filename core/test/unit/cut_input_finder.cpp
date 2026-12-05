@@ -3,7 +3,7 @@
 #include <memory>
 #include <vector>
 #include <gtest/gtest.h>
-#include "infrastructure/position_pool.hpp"
+#include "infrastructure/node_position_pool.hpp"
 #include "infrastructure/cut_input_finder.hpp"
 
 using ::testing::NiceMock;
@@ -17,31 +17,32 @@ struct MockGetBodyRoot {
     MOCK_METHOD(const node*, get, (body_id), (const));
 };
 
-struct MockMakePosition {
-    MOCK_METHOD(std::shared_ptr<const position>, make_position, (const std::shared_ptr<const position>&, size_t));
+struct MockMakeNodePosition {
+    MOCK_METHOD(std::shared_ptr<const node_position>, make_node_position,
+                (const std::shared_ptr<const node_position>&, size_t));
 };
 
 struct MockLocateNode {
-    MOCK_METHOD(const node*, locate, (const node*, const std::shared_ptr<const position>&), (const));
+    MOCK_METHOD(const node*, locate, (const node*, const std::shared_ptr<const node_position>&), (const));
 };
 
 // The body: add(add(x, y), add(x, 4)). Positions: {0} is add(x, y), {0, 0} and {1, 0} are both x, {0, 1} is y,
 // {1} is add(x, 4), {1, 1} is 4.
-using positions_t = std::vector<std::shared_ptr<const position>>;
+using positions_t = std::vector<std::shared_ptr<const node_position>>;
 
 struct CutInputFinderTest : public ::testing::Test {
-    position_pool positions;
-    std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
-        std::shared_ptr<const position> built = nullptr;
+    node_position_pool positions;
+    std::shared_ptr<const node_position> at(const std::vector<size_t>& steps) {
+        std::shared_ptr<const node_position> built = nullptr;
         for (const size_t index : steps)
-            built = positions.make_position(built, index);
+            built = positions.make_node_position(built, index);
         return built;
     }
     NiceMock<MockGetBodyRoot> get_body_root;
     NiceMock<MockLocateNode> locate_node;
-    NiceMock<MockMakePosition> make_position;
-    cut_input_finder<MockGetBodyRoot, MockLocateNode, MockMakePosition> sut{get_body_root, locate_node,
-                                                                              make_position};
+    NiceMock<MockMakeNodePosition> make_node_position;
+    cut_input_finder<MockGetBodyRoot, MockLocateNode, MockMakeNodePosition> sut{get_body_root, locate_node,
+                                                                              make_node_position};
 
     function_definition add{
         .name = "add",
@@ -68,10 +69,11 @@ struct CutInputFinderTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(get_body_root, get(2)).WillByDefault(Return(&root));
-        ON_CALL(make_position, make_position(_, _)).WillByDefault(Invoke(&positions, &position_pool::make_position));
+        ON_CALL(make_node_position, make_node_position(_, _))
+            .WillByDefault(Invoke(&positions, &node_position_pool::make_node_position));
     }
 
-    cut_inputs find(std::shared_ptr<const position> at, const node* found, positions_t frontier) {
+    cut_inputs find(std::shared_ptr<const node_position> at, const node* found, positions_t frontier) {
         ON_CALL(locate_node, locate(&root, at)).WillByDefault(Return(found));
         return sut.find_inputs(cut{.body = &body, .root = at, .frontier = frontier});
     }
@@ -81,7 +83,7 @@ struct CutInputFinderTest : public ::testing::Test {
 }
 
 TEST_F(CutInputFinderTest, TheWalkStartsAtTheNodeLocatedAtTheRootInTheBodysSyntax) {
-    const std::shared_ptr<const position> cut_root = at({0});
+    const std::shared_ptr<const node_position> cut_root = at({0});
     EXPECT_CALL(get_body_root, get(2)).WillOnce(Return(&root));
     EXPECT_CALL(locate_node, locate(&root, cut_root)).WillOnce(Return(&x_plus_y));
     const cut_inputs found = sut.find_inputs(cut{.body = &body, .root = cut_root, .frontier = {at({0, 1})}});

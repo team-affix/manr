@@ -5,7 +5,7 @@
 #include <variant>
 #include <vector>
 #include "value_objects/node.hpp"
-#include "value_objects/position.hpp"
+#include "value_objects/node_position.hpp"
 #include "debug_assert.hpp"
 
 // Replaces the node at one position under `e` with `replacement`, rebuilding only the calls on the path down to it
@@ -13,7 +13,7 @@
 template<typename IInternNode>
 struct node_replacer {
     node_replacer(IInternNode& intern_node);
-    const node* replace(const node* e, const std::shared_ptr<const position>& at, const node* replacement);
+    const node* replace(const node* e, const std::shared_ptr<const node_position>& at, const node* replacement);
 private:
     const node* replace_from(const node* e, const std::vector<size_t>& indices, size_t depth,
                              const node* replacement);
@@ -29,10 +29,10 @@ NODE_REPLACER::node_replacer(IInternNode& intern_node)
     : intern_node_(intern_node) {}
 
 NODE_REPLACER_TEMPLATE
-const node* NODE_REPLACER::replace(const node* e, const std::shared_ptr<const position>& at,
+const node* NODE_REPLACER::replace(const node* e, const std::shared_ptr<const node_position>& at,
                                    const node* replacement) {
     std::vector<size_t> indices;
-    for (const position* step = at.get(); step != nullptr; step = step->parent.get())
+    for (const node_position* step = at.get(); step != nullptr; step = step->parent.get())
         indices.push_back(step->child_index);
     return replace_from(e, std::vector<size_t>(indices.rbegin(), indices.rend()), 0, replacement);
 }

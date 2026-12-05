@@ -51,7 +51,7 @@ void CUT_REPLACER::replace_cut(const cut& c, const node* candidate) {
     const node* body_root = get_body_root_.get(body);
     const cut_inputs inputs = find_inputs_.find_inputs(c);
     std::vector<const node*> sources;
-    for (const std::shared_ptr<const position>& at : inputs.edges)
+    for (const std::shared_ptr<const node_position>& at : inputs.edges)
         sources.push_back(locate_node_.locate(body_root, at));
     const size_t argument_count = inputs.reads_arguments ? c.body->signature.parameter_types.size() : 0;
     for (size_t index = 0; index < argument_count; ++index)
