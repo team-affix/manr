@@ -46,7 +46,7 @@ TRACING_EVALUATOR::tracing_evaluator(IGetBodyRoot& get_body_root, IMakeInvocatio
 
 TRACING_EVALUATOR_TEMPLATE
 std::unique_ptr<invocation, invocation_releaser> TRACING_EVALUATOR::evaluate(context_id context, const node* root,
-                                                                     std::vector<std::any> arguments) {
+                                                                             std::vector<std::any> arguments) {
     std::unique_ptr<invocation, invocation_releaser> made =
         make_invocation_.make_invocation(context, std::move(arguments));
     evaluate_position(*made, root, nullptr);
