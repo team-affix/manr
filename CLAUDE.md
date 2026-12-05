@@ -23,10 +23,10 @@ short:
   and is transitive.
 - **Detectors are eager**: they resolve unknowns internally and emit a finished term, or nothing.
 - **Objective.** Smallest node count over a fixed set of primitives.
-- **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`). A type is interned:
-  a base type is a C++ type, keyed by `std::type_index`, and a function type is a signature of types, so a function
-  value is typed by what it references and no type is recursive. A base type's descriptor, a `type` (equality, hash, printer), is found only in the type table.
-  A **node** (syntax) is a **param** (an index into its body's arguments) or a **call** (a pointer to a function
+- **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`). A type is
+  interned: a base type is a C++ type, keyed by `std::type_index`, and a function type is a signature of types, so a
+  function value is typed by what it references and no type is recursive. A base type's descriptor, a `type`
+  (equality, hash, printer), is found only in the type table. A **node** (syntax) is a **param** (an index into its body's arguments) or a **call** (a pointer to a function
   definition, plus children). A **function definition** is a primitive (name, signature, erased callable) or a body
   (name, signature, a context ID into the pool, which maps it to the body's syntax). Bodies sit in a **flat pool** and
   are **pure**: no captures in syntax; capturing happens at runtime by partial application. Function values are not
