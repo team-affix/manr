@@ -22,6 +22,7 @@ const std::unordered_set<const invocation*>& invocation_registry::get_context_in
 }
 
 void invocation_registry::import_invocation(std::unique_ptr<invocation, invocation_releaser>& owned) {
+    DEBUG_ASSERT(owned != nullptr);
     owned.get_deleter().registry_->erase_invocation(owned.get());
     const bool inserted = invocations_[owned->context].insert(owned.get()).second;
     DEBUG_ASSERT(inserted);
