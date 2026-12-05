@@ -148,3 +148,26 @@ TEST_F(InvocationRegistryTest, ErasingAnInvocationTheRegistryDoesNotKnowThrowsIn
     const invocation stray{.context = 5, .arguments = {}, .outputs = {}, .subcalls = {}};
     EXPECT_THROW(sut.erase_invocation(&stray), std::logic_error);
 }
+
+TEST_F(InvocationRegistryTest, TwoRegistriesKeepSeparateInvocations) {
+    invocation_registry scratch;
+    const owned_t main_row = sut.make_invocation(1, {});
+    {
+        const owned_t scratch_row = scratch.make_invocation(1, {});
+        EXPECT_EQ(of(1), (std::unordered_set<const invocation*>{main_row.get()}));
+        EXPECT_EQ(scratch.get_context_invocations(1),
+                  (std::unordered_set<const invocation*>{scratch_row.get()}));
+    }
+    EXPECT_TRUE(scratch.get_context_invocations(1).empty());
+    EXPECT_EQ(of(1), (std::unordered_set<const invocation*>{main_row.get()}));
+}
+
+TEST_F(InvocationRegistryTest, AScratchSubtreeUnderAMainInvocationStaysInTheScratchRegistry) {
+    invocation_registry scratch;
+    owned_t main_row = sut.make_invocation(0, {});
+    main_row->subcalls.emplace(first_call, scratch.make_invocation(1, {}));
+    EXPECT_TRUE(sut.get_context_invocations(1).empty());
+    EXPECT_EQ(scratch.get_context_invocations(1).size(), 1u);
+    main_row->subcalls.erase(first_call);
+    EXPECT_TRUE(scratch.get_context_invocations(1).empty());
+}

@@ -322,6 +322,10 @@ What evaluation leaves behind is the **invocation tree**.
   its context's rows, so its cuts see fewer tuples: always sound.
 - The **invocation registry** knows every live invocation of each context, wherever it sits in the tree: a body used
   from many places has rows under all of them. An invocation leaves the registry when it is destroyed.
+- **Checks use a scratch registry.** Checking a candidate makes invocations of every body it calls. Those rows must
+  never be read as real, so checks evaluate against a scratch registry, and everything they make is dropped when the
+  check ends, pass or fail. Only an accepted candidate is evaluated again, against the main registry. So the main
+  registry never holds a row of an unaccepted candidate, by construction.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
 - The seen inputs of any cut are read invocation by invocation: on each, the outputs at its frontier positions, and,
