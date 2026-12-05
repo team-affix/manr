@@ -172,10 +172,10 @@ nothing: a point with an unknown output constrains nothing, so it is dropped.
 There are two spaces, kept separate:
 
 - **Syntax**: the model, written as trees of nodes. It is static while the model is evaluated.
-- **Values**: what flows along the edges at runtime, and what columns record.
+- **Values**: what flows along the edges at runtime, and what activations hold.
 
 Nothing converts syntax to a value. There is no `quote`: quoted nodes would sit in a context without being evaluated
-there, and break the row context property. Data never contains functions.
+there, and every node of a context must have an output in each of its activations. Data never contains functions.
 
 ### Values
 
@@ -192,8 +192,8 @@ there, and break the row context property. Data never contains functions.
   equality.
 - Canonical forms are the type's own business: a rational type stores itself normalized, so `2/4` equals `1/2`.
   Interning, for pointer-fast equality (strings, trees), is an efficiency choice left to the domain's type.
-- Columns record values without comparing them. Equality and hashing are needed when a cut's rows are deduplicated,
-  and when the check compares a candidate's outputs with the recorded ones.
+- Equality and hashing are needed when an invocation looks up its context's activation by its arguments, when a
+  cut's rows are deduplicated, and when the check compares a candidate's outputs with the recorded ones.
 
 ### Function values
 
@@ -296,36 +296,28 @@ reaches the cut, which is all the rule asks. The check never compares two functi
 **A cut that produces a function may never be replaced.** Its outputs are function values, and checking a replacement
 would mean comparing functions, which cannot be done.
 
-### Columns
+### Activations
 
-The trace records outputs only, in two tables: the **node output column table** and the **context input row table**.
+What evaluation leaves behind is the **activation graph**.
 
-- Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
-- Columns are stored apart from the syntax, keyed by context (a body ID) and node.
-- There are no input columns. A node's inputs on a row are its children's outputs on that row.
-- A body's call boundary has outputs too: its arguments, one **context input row** per activation, keyed by the body's
-  ID, whether or not any param reads them. They are the implicit inputs of every leaf in the
-  body. For a body called from another, they copy values the caller already holds, in the body's own row order. For
-  the model, which has no caller, they are the inputs of `D`, and are recorded nowhere else.
-- A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is
-  evaluated.
-- A subterm that appears twice in one context is one node, so one column, and gets one row per activation (see
-  "Evaluation"). Without interning it would be two nodes with equal columns.
+- An **activation** is a context (a body) run on one row of arguments. Bodies are pure, so two invocations with equal
+  arguments are the same activation. A context's **rows** are its activations, each distinct.
+- An activation holds the output of every node of its body on its row. A node's inputs on that row are its children's
+  outputs on that row. There are no separate columns: a node's column is its output across its context's activations.
+- The edges are **invocations**: a call position in a caller activation, pointing to the activation it produced.
+- An activation is owned by the invocations that reach it, and is destroyed when the last one goes. The rows of `D` are
+  the roots, owned by the data. There are no cycles: an activation that reached itself would never terminate.
+- **Argument unwinding.** A replacement that removes a call position removes that position's invocations from every
+  activation of its context. An activation no invocation reaches any more is destroyed, and its own invocations go with
+  it. Its context loses that row, so its cuts see fewer tuples: always sound.
+- Call positions are positions, not nodes: an interned call at two positions is evaluated once per activation, so both
+  positions reach the same activation, and replacing one must keep it.
+- A context's activations are found by their arguments, so an invocation with arguments seen before reaches the
+  existing activation.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
-- A column holds as many entries as its node was evaluated, so memory grows linearly with evaluation work. If that work
-  were intractable, evaluation would fail before columns did.
-- **Row deduplication (not decided).** After an activation, a row identical across every node of the context could be
-  left out, since it adds no seen tuple to any cut; activations it makes repeat their rows too. It is weaker than the
-  per-cut deduplication done when reading seen inputs, and changes no semantics, so it can come later or not at all.
-
-### The row context property
-
-**Within a given context, every column has the same number of entries.** So entry `i` of every column comes from the
-same activation, and every index forms a valid row.
-
-- The seen inputs of any cut are the output columns of the nodes just beneath it, across its cut edges, and, if it
-  contains a leaf, the body's context input rows, read row by row; its outputs are its root's output column.
+- The seen inputs of any cut are read activation by activation: on each, the outputs of the nodes just beneath it,
+  across its cut edges, and, if it contains a leaf, the activation's arguments; its output is its root's output there.
 
 ### Branches
 
@@ -347,24 +339,14 @@ An arm that is never run has no rows: its seen set is empty.
 
 ### Evaluation
 
-The generic rule, in the core. Running a body is one activation: it pushes a frame onto the node output cache stack,
-evaluates its root, then pops the frame.
+The generic rule, in the core. Running a body on arguments evaluates its root:
 
-1. If the node's output is cached in the current frame, return it. A shared node is computed once per activation.
+1. If the node's output is already known in this activation, return it. A shared node is computed once per activation.
 2. Evaluate the children (the arguments), recursively, on the C++ stack.
 3. Evaluate the current node on the results. A param reads the current call's argument. A primitive's callable is run,
-   and is opaque. A body is run on the argument values, as a new activation.
-4. Cache the output in the current frame.
+   and is opaque. A body is run on the argument values, as an activation.
+4. Keep the output in the activation.
 
-- Values are cached within an activation and never across one. A frame is dropped when its call returns, so all of
-  them are gone when the outermost call does.
-- **Recording is wrapping, not a step of the algorithm.** The evaluator is the only thing that recurses. Its two
-  non-recursive store calls, pushing a frame and caching a node's output, are injected. Plain evaluation (a candidate
-  check) injects the cache stack itself and records nothing. Tracing injects, in their place, wrappers with the same
-  signatures: one appends the activation's arguments as its body's next context input row, then pushes; the
-  other caches the output, then appends it as the next row of the node's output column. Both receive the body ID,
-  because one interned node can appear in several bodies, each with its own column.
-- The two tables are the trace's record, not a cache.
 - The core expects every function to terminate. It has no concept of budgets.
 
 ## Core and domains
@@ -373,7 +355,7 @@ evaluates its root, then pops the frame.
 
 - values, the type table, function definitions, nodes, the function pool, `eval`, the printer and the cost
   measure;
-- evaluation, and tracing: an output column at every node and input rows at every body, one row per activation;
+- evaluation, and the activation graph it leaves behind;
 - cuts: enumerating bounded cuts and reading their seen inputs;
 - the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
 - the lookup synthesizer, the enumerator (the floor), and the search over replacements.
