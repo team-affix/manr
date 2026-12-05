@@ -12,7 +12,7 @@ std::unique_ptr<invocation, invocation_releaser> invocation_registry::make_invoc
     std::unique_ptr<invocation, invocation_releaser> made(
         new invocation{.context = context, .arguments = std::move(arguments), .outputs = {}, .subcalls = {}},
         invocation_releaser{.registry_ = this});
-    register_invocation(made.get());
+    invocations_[context].insert(made.get());
     return made;
 }
 
@@ -21,9 +21,13 @@ const std::unordered_set<const invocation*>& invocation_registry::get_context_in
     return found == invocations_.end() ? no_invocations_ : found->second;
 }
 
-void invocation_registry::register_invocation(const invocation* adopted) {
-    const bool inserted = invocations_[adopted->context].insert(adopted).second;
+void invocation_registry::import_invocation(std::unique_ptr<invocation, invocation_releaser>& owned) {
+    owned.get_deleter().registry_->erase_invocation(owned.get());
+    const bool inserted = invocations_[owned->context].insert(owned.get()).second;
     DEBUG_ASSERT(inserted);
+    owned.get_deleter().registry_ = this;
+    for (auto& [at, subcall] : owned->subcalls)
+        import_invocation(subcall);
 }
 
 void invocation_registry::erase_invocation(const invocation* released) {
