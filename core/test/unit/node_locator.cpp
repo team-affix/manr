@@ -2,15 +2,17 @@
 #include <memory>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/position_pool.hpp"
 #include "infrastructure/node_locator.hpp"
 
 namespace {
 
 struct NodeLocatorTest : public ::testing::Test {
-    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+    position_pool positions;
+    std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = std::make_shared<const position>(built, index);
+            built = positions.intern(built, index);
         return built;
     }
     node_locator sut;
@@ -50,8 +52,8 @@ TEST_F(NodeLocatorTest, AStepBelowAParamThrowsInDebug) {
 
 TEST_F(NodeLocatorTest, APositionBuiltFromASharedPrefixFindsTheSameNode) {
     const std::shared_ptr<const position> prefix = at({0});
-    EXPECT_EQ(sut.locate(&root, std::make_shared<const position>(prefix, 1)), &y);
-    EXPECT_EQ(sut.locate(&root, std::make_shared<const position>(prefix, 0)), &x);
+    EXPECT_EQ(sut.locate(&root, positions.intern(prefix, 1)), &y);
+    EXPECT_EQ(sut.locate(&root, positions.intern(prefix, 0)), &x);
 }
 
 TEST_F(NodeLocatorTest, ADeepPositionIsFollowedToTheBottom) {

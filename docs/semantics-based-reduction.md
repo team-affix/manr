@@ -44,8 +44,11 @@ sends values along its edges.
 - The **root** is the cut of the whole model. It contains leaves, so its inputs are the model's arguments: its seen
   inputs are the inputs of `D`, and its outputs are the labels. Fitting the data is the rule below applied at the root.
 - A cut names **positions**, never nodes. A position is the child index taken at each call on the way down from the
-  body's root. A cut is its **root** (a position inside it, whose output is the cut's output) and its **frontier**
-  (the positions just below its severed edges, outside it, one input each, ordered left to right).
+  body's root, stored as its parent position and its own child index. A cut is its **root** (a position inside it,
+  whose output is the cut's output) and its **frontier** (the positions just below its severed edges, outside it, one
+  input each, ordered left to right).
+- Positions are interned, and unlike nodes they rely on it: equal positions are one object, compared and hashed by
+  address. A position lives as long as something holds it, then leaves its pool.
 - Cuts are drawn in the uncontracted tree, where every node has one parent, so a cut has one output. Two occurrences
   of a shared node are two positions: either can be cut, or replaced, alone. Hash-consing shares storage; it does not
   share parents.

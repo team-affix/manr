@@ -2,6 +2,7 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/position_pool.hpp"
 #include "infrastructure/cut_replacer.hpp"
 
 using ::testing::_;
@@ -39,10 +40,11 @@ struct MockSetBodyRoot {
 };
 
 struct CutReplacerTest : public ::testing::Test {
-    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+    position_pool positions;
+    std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = std::make_shared<const position>(built, index);
+            built = positions.intern(built, index);
         return built;
     }
     MockGetBodyRoot get_body_root;

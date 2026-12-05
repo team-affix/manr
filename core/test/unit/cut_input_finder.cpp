@@ -3,10 +3,12 @@
 #include <memory>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/position_pool.hpp"
 #include "infrastructure/cut_input_finder.hpp"
 
 using ::testing::NiceMock;
-using ::testing::Pointwise;
+using ::testing::_;
+using ::testing::Invoke;
 using ::testing::Return;
 
 namespace {
@@ -15,31 +17,31 @@ struct MockGetBodyRoot {
     MOCK_METHOD(const node*, get, (body_id), (const));
 };
 
+struct MockInternPosition {
+    MOCK_METHOD(std::shared_ptr<const position>, intern, (const std::shared_ptr<const position>&, size_t));
+};
+
 struct MockLocateNode {
     MOCK_METHOD(const node*, locate, (const node*, const std::shared_ptr<const position>&), (const));
 };
-
-MATCHER(IsSamePosition, "") {
-    const std::shared_ptr<const position>& left = std::get<0>(arg);
-    const std::shared_ptr<const position>& right = std::get<1>(arg);
-    if (left == nullptr || right == nullptr) return left == right;
-    return *left == *right;
-}
 
 // The body: add(add(x, y), add(x, 4)). Positions: {0} is add(x, y), {0, 0} and {1, 0} are both x, {0, 1} is y,
 // {1} is add(x, 4), {1, 1} is 4.
 using positions_t = std::vector<std::shared_ptr<const position>>;
 
 struct CutInputFinderTest : public ::testing::Test {
-    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+    position_pool positions;
+    std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = std::make_shared<const position>(built, index);
+            built = positions.intern(built, index);
         return built;
     }
     NiceMock<MockGetBodyRoot> get_body_root;
     NiceMock<MockLocateNode> locate_node;
-    cut_input_finder<MockGetBodyRoot, MockLocateNode> sut{get_body_root, locate_node};
+    NiceMock<MockInternPosition> intern_position;
+    cut_input_finder<MockGetBodyRoot, MockLocateNode, MockInternPosition> sut{get_body_root, locate_node,
+                                                                              intern_position};
 
     function_definition add{
         .name = "add",
@@ -66,6 +68,7 @@ struct CutInputFinderTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(get_body_root, get(2)).WillByDefault(Return(&root));
+        ON_CALL(intern_position, intern(_, _)).WillByDefault(Invoke(&positions, &position_pool::intern));
     }
 
     cut_inputs find(std::shared_ptr<const position> at, const node* found, positions_t frontier) {
@@ -82,7 +85,7 @@ TEST_F(CutInputFinderTest, TheWalkStartsAtTheNodeLocatedAtTheRootInTheBodysSynta
     EXPECT_CALL(get_body_root, get(2)).WillOnce(Return(&root));
     EXPECT_CALL(locate_node, locate(&root, cut_root)).WillOnce(Return(&x_plus_y));
     const cut_inputs found = sut.find_inputs(cut{.body = &body, .root = cut_root, .frontier = {at({0, 1})}});
-    EXPECT_THAT(found.edges, Pointwise(IsSamePosition(), positions_t{at({0, 1})}));
+    EXPECT_EQ(found.edges, (positions_t{at({0, 1})}));
     EXPECT_TRUE(found.reads_arguments);
 }
 
@@ -94,13 +97,13 @@ TEST_F(CutInputFinderTest, ACutWholeDownToTheLeavesReadsOnlyTheArguments) {
 
 TEST_F(CutInputFinderTest, ACutWhoseEdgesAreAllSeveredReadsNoArguments) {
     const cut_inputs found = find(at({}), &root, {at({0}), at({1})});
-    EXPECT_THAT(found.edges, Pointwise(IsSamePosition(), positions_t{at({0}), at({1})}));
+    EXPECT_EQ(found.edges, (positions_t{at({0}), at({1})}));
     EXPECT_FALSE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, AMixedCutReadsItsEdgesAndTheArguments) {
     const cut_inputs found = find(at({}), &root, {at({0})});
-    EXPECT_THAT(found.edges, Pointwise(IsSamePosition(), positions_t{at({0})}));
+    EXPECT_EQ(found.edges, (positions_t{at({0})}));
     EXPECT_TRUE(found.reads_arguments);
 }
 
@@ -117,13 +120,13 @@ TEST_F(CutInputFinderTest, ALoneParamIsALeafAndReadsTheArguments) {
 
 TEST_F(CutInputFinderTest, SeveringTheEdgeToAParamMakesItAnExplicitInput) {
     const cut_inputs found = find(at({0}), &x_plus_y, {at({0, 0}), at({0, 1})});
-    EXPECT_THAT(found.edges, Pointwise(IsSamePosition(), positions_t{at({0, 0}), at({0, 1})}));
+    EXPECT_EQ(found.edges, (positions_t{at({0, 0}), at({0, 1})}));
     EXPECT_FALSE(found.reads_arguments);
 }
 
 TEST_F(CutInputFinderTest, EdgesAreOrderedLeftToRightNotByFrontierOrder) {
     const cut_inputs found = find(at({}), &root, {at({1, 1}), at({0, 1}), at({1, 0}), at({0, 0})});
-    EXPECT_THAT(found.edges, Pointwise(IsSamePosition(), positions_t{at({0, 0}), at({0, 1}), at({1, 0}), at({1, 1})}));
+    EXPECT_EQ(found.edges, (positions_t{at({0, 0}), at({0, 1}), at({1, 0}), at({1, 1})}));
 }
 
 TEST_F(CutInputFinderTest, TwoOccurrencesOfOneNodeAreTwoInputs) {
@@ -134,7 +137,7 @@ TEST_F(CutInputFinderTest, TwoOccurrencesOfOneNodeAreTwoInputs) {
 
 TEST_F(CutInputFinderTest, SeveringOneOccurrenceOfANodeLeavesTheOtherInside) {
     const cut_inputs found = find(at({}), &root, {at({0, 0}), at({0, 1}), at({1, 1})});
-    EXPECT_THAT(found.edges, Pointwise(IsSamePosition(), positions_t{at({0, 0}), at({0, 1}), at({1, 1})}));
+    EXPECT_EQ(found.edges, (positions_t{at({0, 0}), at({0, 1}), at({1, 1})}));
     EXPECT_TRUE(found.reads_arguments);
 }
 
@@ -146,7 +149,7 @@ TEST_F(CutInputFinderTest, ACallToABodyWithChildrenIsWalkedThroughItsArgumentsOn
     };
     const node call{.content = node::call{.definition = &helper, .children = {&x_plus_y}}};
     const cut_inputs found = find(at({}), &call, {at({0})});
-    EXPECT_THAT(found.edges, Pointwise(IsSamePosition(), positions_t{at({0})}));
+    EXPECT_EQ(found.edges, (positions_t{at({0})}));
     EXPECT_FALSE(found.reads_arguments);
 }
 

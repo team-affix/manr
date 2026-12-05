@@ -3,6 +3,7 @@
 #include <memory>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/position_pool.hpp"
 #include "infrastructure/node_replacer.hpp"
 
 using ::testing::_;
@@ -16,10 +17,11 @@ struct MockInternNode {
 };
 
 struct NodeReplacerTest : public ::testing::Test {
-    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+    position_pool positions;
+    std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = std::make_shared<const position>(built, index);
+            built = positions.intern(built, index);
         return built;
     }
     MockInternNode intern_node;

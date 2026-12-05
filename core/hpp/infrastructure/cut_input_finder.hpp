@@ -2,9 +2,8 @@
 #define CUT_INPUT_FINDER_HPP
 
 #include <memory>
-#include <set>
+#include <unordered_set>
 #include <variant>
-#include "infrastructure/position_comparer.hpp"
 #include "value_objects/cut.hpp"
 #include "value_objects/cut_inputs.hpp"
 #include "value_objects/node.hpp"
@@ -12,28 +11,32 @@
 
 // Finds a cut's inputs. Every leaf (a param, or a call with no children) takes all of its body's arguments as implicit
 // inputs, so a cut that contains one reads the arguments. A call to a body is an atom: the walk never enters it.
-// Every frontier position must lie strictly under the root and under no other frontier position.
-template<typename IGetBodyRoot, typename ILocateNode>
+// Every frontier position must lie strictly under the root and under no other frontier position. Positions come
+// from one pool, so they are compared by address.
+template<typename IGetBodyRoot, typename ILocateNode, typename IInternPosition>
 struct cut_input_finder {
-    cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node);
+    cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node, IInternPosition& intern_position);
     cut_inputs find_inputs(const cut& c);
 private:
-    using position_set_t = std::set<std::shared_ptr<const position>, position_comparer>;
+    using position_set_t = std::unordered_set<std::shared_ptr<const position>>;
 
-    static void visit(const position_set_t& frontier, const node* e, const std::shared_ptr<const position>& at,
-                      cut_inputs& found);
+    void visit(const position_set_t& frontier, const node* e, const std::shared_ptr<const position>& at,
+               cut_inputs& found);
 
     IGetBodyRoot& get_body_root_;
     ILocateNode& locate_node_;
+    IInternPosition& intern_position_;
 };
 
-#define CUT_INPUT_FINDER_TEMPLATE template<typename IGetBodyRoot, typename ILocateNode>
-#define CUT_INPUT_FINDER cut_input_finder<IGetBodyRoot, ILocateNode>
+#define CUT_INPUT_FINDER_TEMPLATE template<typename IGetBodyRoot, typename ILocateNode, typename IInternPosition>
+#define CUT_INPUT_FINDER cut_input_finder<IGetBodyRoot, ILocateNode, IInternPosition>
 
 CUT_INPUT_FINDER_TEMPLATE
-CUT_INPUT_FINDER::cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node)
+CUT_INPUT_FINDER::cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node,
+                                   IInternPosition& intern_position)
     : get_body_root_(get_body_root)
-    , locate_node_(locate_node) {}
+    , locate_node_(locate_node)
+    , intern_position_(intern_position) {}
 
 CUT_INPUT_FINDER_TEMPLATE
 cut_inputs CUT_INPUT_FINDER::find_inputs(const cut& c) {
@@ -63,7 +66,7 @@ void CUT_INPUT_FINDER::visit(const position_set_t& frontier, const node* e, cons
     }
 
     for (size_t index = 0; index < call->children.size(); ++index)
-        visit(frontier, call->children[index], std::make_shared<const position>(at, index), found);
+        visit(frontier, call->children[index], intern_position_.intern(at, index), found);
 }
 
 #undef CUT_INPUT_FINDER_TEMPLATE

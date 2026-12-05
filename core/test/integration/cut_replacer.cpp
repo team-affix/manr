@@ -1,6 +1,7 @@
 #include <memory>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/position_pool.hpp"
 #include "infrastructure/cut_input_finder.hpp"
 #include "infrastructure/cut_replacer.hpp"
 #include "infrastructure/function_pool.hpp"
@@ -13,19 +14,20 @@ namespace {
 
 // Replacing a cut with real interning: which syntax the body holds afterwards.
 struct CutReplacerIntegrationTest : public ::testing::Test {
-    static std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
+    position_pool positions;
+    std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = std::make_shared<const position>(built, index);
+            built = positions.intern(built, index);
         return built;
     }
     node_pool nodes;
     function_pool bodies;
     node_locator locator;
-    cut_input_finder<function_pool, node_locator> finder{bodies, locator};
+    cut_input_finder<function_pool, node_locator, position_pool> finder{bodies, locator, positions};
     node_substituter<node_pool> substituter{nodes};
     node_replacer<node_pool> replacer{nodes};
-    cut_replacer<function_pool, cut_input_finder<function_pool, node_locator>, node_locator, node_pool,
+    cut_replacer<function_pool, cut_input_finder<function_pool, node_locator, position_pool>, node_locator, node_pool,
                  node_substituter<node_pool>, node_replacer<node_pool>, function_pool> sut{
         bodies, finder, locator, nodes, substituter, replacer, bodies};
 
