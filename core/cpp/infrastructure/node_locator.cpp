@@ -11,6 +11,6 @@ const node* node_locator::locate_position(const node* e, const position* at) {
     if (at == nullptr) return e;
     const node* parent = locate_position(e, at->parent.get());
     const node::call* call = std::get_if<node::call>(&parent->content);
-    DEBUG_ASSERT(call != nullptr && at->index < call->children.size());
-    return call->children[at->index];
+    DEBUG_ASSERT(call != nullptr && at->child_index < call->children.size());
+    return call->children[at->child_index];
 }

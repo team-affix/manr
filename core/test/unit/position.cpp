@@ -36,7 +36,7 @@ TEST_F(PositionTest, TheConstructorKeepsTheParentAndIndex) {
     const std::shared_ptr<const position> parent = at({3});
     const position child(parent, 4);
     EXPECT_EQ(child.parent, parent);
-    EXPECT_EQ(child.index, 4u);
+    EXPECT_EQ(child.child_index, 4u);
 }
 
 TEST_F(PositionTest, AChildOfTheRootHasANullParent) {
@@ -111,7 +111,7 @@ TEST_F(PositionTest, APrefixLivesAsLongAsAPositionUnderItDoes) {
     const position child(parent, 7);
     parent = nullptr;
     EXPECT_EQ(child, *at({5, 6, 7}));
-    EXPECT_EQ(child.parent->index, 6u);
+    EXPECT_EQ(child.parent->child_index, 6u);
 }
 
 TEST_F(PositionTest, APrefixNoPositionUsesIsFreed) {

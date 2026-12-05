@@ -11,10 +11,10 @@
 // their indices from the root, never by address, in lexicographic order: a prefix sorts before every position under
 // it, so the positions under one form a contiguous range.
 struct position {
-    position(std::shared_ptr<const position> parent, size_t index);
+    position(std::shared_ptr<const position> parent, size_t child_index);
 
     std::shared_ptr<const position> parent;
-    size_t index;
+    size_t child_index;
 
     std::strong_ordering operator<=>(const position& other) const;
     bool operator==(const position& other) const;

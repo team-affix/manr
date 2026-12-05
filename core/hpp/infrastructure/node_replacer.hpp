@@ -33,7 +33,7 @@ const node* NODE_REPLACER::replace(const node* e, const std::shared_ptr<const po
                                    const node* replacement) {
     std::vector<size_t> indices;
     for (const position* step = at.get(); step != nullptr; step = step->parent.get())
-        indices.push_back(step->index);
+        indices.push_back(step->child_index);
     return replace_from(e, std::vector<size_t>(indices.rbegin(), indices.rend()), 0, replacement);
 }
 

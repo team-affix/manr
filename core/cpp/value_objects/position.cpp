@@ -2,9 +2,9 @@
 
 #include <utility>
 
-position::position(std::shared_ptr<const position> parent, size_t index)
+position::position(std::shared_ptr<const position> parent, size_t child_index)
     : parent(std::move(parent))
-    , index(index) {}
+    , child_index(child_index) {}
 
 std::strong_ordering position::operator<=>(const position& other) const {
     size_t my_depth = 0;
@@ -24,7 +24,7 @@ std::strong_ordering position::operator<=>(const position& other) const {
     // Walk both up together; the topmost differing pair decides. A shared prefix ends the walk early.
     std::strong_ordering topmost = std::strong_ordering::equal;
     while (mine != theirs) {
-        if (mine->index != theirs->index) topmost = mine->index <=> theirs->index;
+        if (mine->child_index != theirs->child_index) topmost = mine->child_index <=> theirs->child_index;
         mine = mine->parent.get();
         theirs = theirs->parent.get();
     }
