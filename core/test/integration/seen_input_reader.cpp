@@ -2,12 +2,13 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/cut_input_finder.hpp"
+#include "infrastructure/context_input_row_table.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/node_locator.hpp"
+#include "infrastructure/node_output_column_table.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/seen_input_reader.hpp"
-#include "infrastructure/trace.hpp"
-#include "runtime/tracing_evaluation_runtime.hpp"
+#include "runtime/tracing_evaluator_runtime.hpp"
 
 namespace {
 
@@ -15,12 +16,14 @@ namespace {
 struct SeenInputReaderIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
-    trace record;
-    tracing_evaluation_runtime evaluate{bodies, record};
+    context_input_row_table context_input_rows;
+    node_output_column_table node_output_columns;
+    tracing_evaluator_runtime evaluate{bodies, context_input_rows, node_output_columns};
     node_locator locator;
     cut_input_finder<function_pool, node_locator> finder{bodies, locator};
-    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> sut{
-        finder, bodies, locator, record, record};
+    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator,
+                      node_output_column_table, context_input_row_table> sut{
+        finder, bodies, locator, node_output_columns, context_input_rows};
 
     function_definition add{
         .name = "add",

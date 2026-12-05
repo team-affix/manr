@@ -1,19 +1,21 @@
 #include <any>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/context_input_row_table.hpp"
 #include "infrastructure/function_pool.hpp"
+#include "infrastructure/node_output_column_table.hpp"
 #include "infrastructure/node_pool.hpp"
-#include "infrastructure/trace.hpp"
-#include "runtime/tracing_evaluation_runtime.hpp"
+#include "runtime/tracing_evaluator_runtime.hpp"
 
 namespace {
 
 // model(x, y) = add(add(sq(x), sq(y)), sq(x)), where sq is a body, sq(a) = mul(a, a); the two sq(x) intern to one node.
-struct TracingEvaluationRuntimeIntegrationTest : public ::testing::Test {
+struct TracingEvaluatorRuntimeIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
-    trace record;
-    tracing_evaluation_runtime sut{bodies, record};
+    context_input_row_table context_input_rows;
+    node_output_column_table node_output_columns;
+    tracing_evaluator_runtime sut{bodies, context_input_rows, node_output_columns};
 
     function_definition add{
         .name = "add",
@@ -62,47 +64,49 @@ struct TracingEvaluationRuntimeIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(TracingEvaluationRuntimeIntegrationTest, TheModelComputesItsValueOnEveryRow) {
+TEST_F(TracingEvaluatorRuntimeIntegrationTest, TheModelComputesItsValueOnEveryRow) {
     EXPECT_EQ(std::any_cast<int>(sut.evaluate(model, bodies.get(model), rows[1])), 9 + 16 + 9);
 }
 
-TEST_F(TracingEvaluationRuntimeIntegrationTest, EveryColumnOfTheModelHasOneRowPerActivation) {
+TEST_F(TracingEvaluatorRuntimeIntegrationTest, EveryColumnOfTheModelHasOneRowPerActivation) {
     evaluate_all();
     for (const node* e : {x, y, sq_x, sq_y, sum, root})
-        EXPECT_EQ(record.get_column(model, e).size(), rows.size());
-    EXPECT_EQ(record.get_arguments(model).size(), rows.size());
+        EXPECT_EQ(node_output_columns.get_node_output_column(model, e).size(), rows.size());
+    EXPECT_EQ(context_input_rows.get_context_input_rows(model).size(), rows.size());
 }
 
-TEST_F(TracingEvaluationRuntimeIntegrationTest, AnInternedRepeatIsOneNodeWithOneRowPerActivation) {
+TEST_F(TracingEvaluatorRuntimeIntegrationTest, AnInternedRepeatIsOneNodeWithOneRowPerActivation) {
     evaluate_all();
     EXPECT_EQ(sq_x, sq_x_again);
-    EXPECT_EQ(record.get_column(model, sq_x).size(), rows.size());
+    EXPECT_EQ(node_output_columns.get_node_output_column(model, sq_x).size(), rows.size());
 }
 
-TEST_F(TracingEvaluationRuntimeIntegrationTest, ACalledBodyHasOneRowPerCallAndItsColumnsLineUp) {
+TEST_F(TracingEvaluatorRuntimeIntegrationTest, ACalledBodyHasOneRowPerCallAndItsColumnsLineUp) {
     evaluate_all();
     const size_t calls = 2 * rows.size();
-    EXPECT_EQ(record.get_arguments(sq_id).size(), calls);
-    EXPECT_EQ(record.get_column(sq_id, a).size(), calls);
-    EXPECT_EQ(record.get_column(sq_id, product).size(), calls);
+    EXPECT_EQ(context_input_rows.get_context_input_rows(sq_id).size(), calls);
+    EXPECT_EQ(node_output_columns.get_node_output_column(sq_id, a).size(), calls);
+    EXPECT_EQ(node_output_columns.get_node_output_column(sq_id, product).size(), calls);
     for (size_t row = 0; row < calls; ++row) {
-        const int argument = std::any_cast<int>(record.get_arguments(sq_id)[row][0]);
-        EXPECT_EQ(std::any_cast<int>(record.get_column(sq_id, a)[row]), argument);
-        EXPECT_EQ(std::any_cast<int>(record.get_column(sq_id, product)[row]), argument * argument);
+        const int argument = std::any_cast<int>(context_input_rows.get_context_input_rows(sq_id)[row][0]);
+        EXPECT_EQ(std::any_cast<int>(node_output_columns.get_node_output_column(sq_id, a)[row]), argument);
+        EXPECT_EQ(std::any_cast<int>(node_output_columns.get_node_output_column(sq_id, product)[row]),
+                  argument * argument);
     }
 }
 
-TEST_F(TracingEvaluationRuntimeIntegrationTest, TheModelsArgumentRowsAreTheData) {
+TEST_F(TracingEvaluatorRuntimeIntegrationTest, TheModelsArgumentRowsAreTheData) {
     evaluate_all();
+    const std::vector<std::vector<std::any>>& recorded = context_input_rows.get_context_input_rows(model);
     for (size_t row = 0; row < rows.size(); ++row) {
-        EXPECT_EQ(std::any_cast<int>(record.get_arguments(model)[row][0]), std::any_cast<int>(rows[row][0]));
-        EXPECT_EQ(std::any_cast<int>(record.get_arguments(model)[row][1]), std::any_cast<int>(rows[row][1]));
+        EXPECT_EQ(std::any_cast<int>(recorded[row][0]), std::any_cast<int>(rows[row][0]));
+        EXPECT_EQ(std::any_cast<int>(recorded[row][1]), std::any_cast<int>(rows[row][1]));
     }
 }
 
-TEST_F(TracingEvaluationRuntimeIntegrationTest, AParamNodeSharedAcrossBodiesHasAColumnInEach) {
+TEST_F(TracingEvaluatorRuntimeIntegrationTest, AParamNodeSharedAcrossBodiesHasAColumnInEach) {
     evaluate_all();
     EXPECT_EQ(x, a);
-    EXPECT_EQ(record.get_column(model, x).size(), rows.size());
-    EXPECT_EQ(record.get_column(sq_id, a).size(), 2 * rows.size());
+    EXPECT_EQ(node_output_columns.get_node_output_column(model, x).size(), rows.size());
+    EXPECT_EQ(node_output_columns.get_node_output_column(sq_id, a).size(), 2 * rows.size());
 }

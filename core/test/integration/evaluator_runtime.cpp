@@ -2,21 +2,23 @@
 #include <stdexcept>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/context_input_row_table.hpp"
 #include "infrastructure/function_pool.hpp"
+#include "infrastructure/node_output_column_table.hpp"
 #include "infrastructure/node_pool.hpp"
-#include "infrastructure/trace.hpp"
-#include "runtime/evaluation_runtime.hpp"
-#include "runtime/tracing_evaluation_runtime.hpp"
+#include "runtime/evaluator_runtime.hpp"
+#include "runtime/tracing_evaluator_runtime.hpp"
 
 namespace {
 
 // model(x, y) = add(sq(x), sq(y)), where sq is a body, sq(a) = mul(a, a).
-struct EvaluationRuntimeIntegrationTest : public ::testing::Test {
+struct EvaluatorRuntimeIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
-    trace record;
-    evaluation_runtime sut{bodies};
-    tracing_evaluation_runtime tracing{bodies, record};
+    context_input_row_table context_input_rows;
+    node_output_column_table node_output_columns;
+    evaluator_runtime sut{bodies};
+    tracing_evaluator_runtime tracing{bodies, context_input_rows, node_output_columns};
 
     function_definition add{
         .name = "add",
@@ -50,7 +52,7 @@ struct EvaluationRuntimeIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(EvaluationRuntimeIntegrationTest, ItGivesTheSameOutputsAsTracing) {
+TEST_F(EvaluatorRuntimeIntegrationTest, ItGivesTheSameOutputsAsTracing) {
     for (const int value : {1, 2, 3}) {
         const std::vector<std::any> row{std::any(value), std::any(value + 10)};
         EXPECT_EQ(std::any_cast<int>(sut.evaluate(model, root, row)),
@@ -58,13 +60,13 @@ TEST_F(EvaluationRuntimeIntegrationTest, ItGivesTheSameOutputsAsTracing) {
     }
 }
 
-TEST_F(EvaluationRuntimeIntegrationTest, NothingIsKeptBetweenEvaluations) {
+TEST_F(EvaluatorRuntimeIntegrationTest, NothingIsKeptBetweenEvaluations) {
     EXPECT_EQ(std::any_cast<int>(sut.evaluate(model, root, {std::any(1), std::any(2)})), 1 + 4);
     EXPECT_EQ(std::any_cast<int>(sut.evaluate(model, root, {std::any(3), std::any(4)})), 9 + 16);
 }
 
-TEST_F(EvaluationRuntimeIntegrationTest, ItRecordsNothing) {
+TEST_F(EvaluatorRuntimeIntegrationTest, ItRecordsNothing) {
     sut.evaluate(model, root, {std::any(1), std::any(2)});
-    EXPECT_THROW(record.get_arguments(model), std::out_of_range);
-    EXPECT_THROW(record.get_column(model, root), std::out_of_range);
+    EXPECT_THROW(context_input_rows.get_context_input_rows(model), std::out_of_range);
+    EXPECT_THROW(node_output_columns.get_node_output_column(model, root), std::out_of_range);
 }

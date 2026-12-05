@@ -298,13 +298,13 @@ would mean comparing functions, which cannot be done.
 
 ### Columns
 
-The trace records outputs only.
+The trace records outputs only, in two tables: the **node output column table** and the **context input row table**.
 
 - Every node has an **output column**: one row each time it is evaluated, holding the value it evaluated to.
 - Columns are stored apart from the syntax, keyed by context (a body ID) and node.
 - There are no input columns. A node's inputs on a row are its children's outputs on that row.
-- A body's call boundary has outputs too: its **arguments**, one row per activation, recorded at the body's entry in
-  the pool (keyed by its ID), whether or not any param reads them. They are the implicit inputs of every leaf in the
+- A body's call boundary has outputs too: its arguments, one **context input row** per activation, keyed by the body's
+  ID, whether or not any param reads them. They are the implicit inputs of every leaf in the
   body. For a body called from another, they copy values the caller already holds, in the body's own row order. For
   the model, which has no caller, they are the inputs of `D`, and are recorded nowhere else.
 - A nullary node (a param, a literal such as `true`) has no explicit inputs, but still gains a row each time it is
@@ -325,7 +325,7 @@ The trace records outputs only.
 same activation, and every index forms a valid row.
 
 - The seen inputs of any cut are the output columns of the nodes just beneath it, across its cut edges, and, if it
-  contains a leaf, the body's argument rows, read row by row; its outputs are its root's output column.
+  contains a leaf, the body's context input rows, read row by row; its outputs are its root's output column.
 
 ### Branches
 
@@ -361,10 +361,10 @@ evaluates its root, then pops the frame.
 - **Recording is wrapping, not a step of the algorithm.** The evaluator is the only thing that recurses. Its two
   non-recursive store calls, pushing a frame and caching a node's output, are injected. Plain evaluation (a candidate
   check) injects the cache stack itself and records nothing. Tracing injects, in their place, wrappers with the same
-  signatures: one records the activation's arguments as its body's next argument row, then pushes; the other caches
-  the output, then records it as the next row of the node's column. Both receive the body ID, because one interned
-  node can appear in several bodies, each with its own column.
-- Columns are the trace's record, not a cache.
+  signatures: one appends the activation's arguments as its body's next context input row, then pushes; the
+  other caches the output, then appends it as the next row of the node's output column. Both receive the body ID,
+  because one interned node can appear in several bodies, each with its own column.
+- The two tables are the trace's record, not a cache.
 - The core expects every function to terminate. It has no concept of budgets.
 
 ## Core and domains
@@ -373,7 +373,7 @@ evaluates its root, then pops the frame.
 
 - values, the type table, function definitions, nodes, the function pool, `eval`, the printer and the cost
   measure;
-- evaluation, and tracing: a column at every node and argument rows at every body, one row per activation;
+- evaluation, and tracing: an output column at every node and input rows at every body, one row per activation;
 - cuts: enumerating bounded cuts and reading their seen inputs;
 - the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
 - the lookup synthesizer, the enumerator (the floor), and the search over replacements.

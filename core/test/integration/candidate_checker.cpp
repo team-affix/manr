@@ -4,13 +4,14 @@
 #include <gtest/gtest.h>
 #include "infrastructure/candidate_checker.hpp"
 #include "infrastructure/cut_input_finder.hpp"
+#include "infrastructure/context_input_row_table.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/node_locator.hpp"
+#include "infrastructure/node_output_column_table.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/seen_input_reader.hpp"
-#include "infrastructure/trace.hpp"
-#include "runtime/evaluation_runtime.hpp"
-#include "runtime/tracing_evaluation_runtime.hpp"
+#include "runtime/evaluator_runtime.hpp"
+#include "runtime/tracing_evaluator_runtime.hpp"
 #include "infrastructure/type_table.hpp"
 
 namespace {
@@ -19,15 +20,17 @@ namespace {
 struct CandidateCheckerIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
-    trace record;
+    context_input_row_table context_input_rows;
+    node_output_column_table node_output_columns;
     type_table types;
-    tracing_evaluation_runtime tracing{bodies, record};
-    evaluation_runtime checking{bodies};
+    tracing_evaluator_runtime tracing{bodies, context_input_rows, node_output_columns};
+    evaluator_runtime checking{bodies};
     node_locator locator;
     cut_input_finder<function_pool, node_locator> finder{bodies, locator};
-    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> reader{
-        finder, bodies, locator, record, record};
-    candidate_checker<evaluation_runtime, type_table> sut{checking, types};
+    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator,
+                      node_output_column_table, context_input_row_table> reader{
+        finder, bodies, locator, node_output_columns, context_input_rows};
+    candidate_checker<evaluator_runtime, type_table> sut{checking, types};
 
     function_definition add{
         .name = "add",
@@ -106,6 +109,6 @@ TEST_F(CandidateCheckerIntegrationTest, AConstantCutCanBeReplacedByAnyTermAgreei
 TEST_F(CandidateCheckerIntegrationTest, ACheckAddsNoRowsToTheTrace) {
     const data_set seen = reader.read_seen_inputs(internal);
     sut.check(call(&add, {p0, p1}), seen);
-    EXPECT_EQ(record.get_column(model_id, root).size(), 3u);
-    EXPECT_EQ(record.get_arguments(model_id).size(), 3u);
+    EXPECT_EQ(node_output_columns.get_node_output_column(model_id, root).size(), 3u);
+    EXPECT_EQ(context_input_rows.get_context_input_rows(model_id).size(), 3u);
 }

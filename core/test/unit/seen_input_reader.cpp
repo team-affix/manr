@@ -24,22 +24,23 @@ struct MockLocateNode {
     MOCK_METHOD(const node*, locate, (const node*, const position&), (const));
 };
 
-struct MockGetColumn {
-    MOCK_METHOD(const std::vector<std::any>&, get_column, (body_id, const node*), (const));
+struct MockGetNodeOutputColumn {
+    MOCK_METHOD(const std::vector<std::any>&, get_node_output_column, (body_id, const node*), (const));
 };
 
-struct MockGetArguments {
-    MOCK_METHOD(const std::vector<std::vector<std::any>>&, get_arguments, (body_id), (const));
+struct MockGetContextInputRows {
+    MOCK_METHOD(const std::vector<std::vector<std::any>>&, get_context_input_rows, (body_id), (const));
 };
 
 struct SeenInputReaderTest : public ::testing::Test {
     MockFindInputs find_inputs;
     NiceMock<MockGetBodyRoot> get_body_root;
     NiceMock<MockLocateNode> locate_node;
-    MockGetColumn get_column;
-    MockGetArguments get_arguments;
-    seen_input_reader<MockFindInputs, MockGetBodyRoot, MockLocateNode, MockGetColumn, MockGetArguments> sut{
-        find_inputs, get_body_root, locate_node, get_column, get_arguments};
+    MockGetNodeOutputColumn get_node_output_column;
+    MockGetContextInputRows get_context_input_rows;
+    seen_input_reader<MockFindInputs, MockGetBodyRoot, MockLocateNode, MockGetNodeOutputColumn,
+                      MockGetContextInputRows> sut{
+        find_inputs, get_body_root, locate_node, get_node_output_column, get_context_input_rows};
 
     function_definition length{
         .name = "length",
@@ -90,14 +91,14 @@ TEST_F(SeenInputReaderTest, PositionsAreLocatedInTheBodysCurrentSyntax) {
     EXPECT_CALL(get_body_root, get(4)).WillOnce(Return(&other_top));
     EXPECT_CALL(locate_node, locate(&other_top, at_top)).WillOnce(Return(&top));
     EXPECT_CALL(locate_node, locate(&other_top, at_length_s)).WillOnce(Return(&length_s));
-    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
-    EXPECT_CALL(get_column, get_column(4, &length_s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &length_s)).WillOnce(ReturnRef(length_column));
     sut.read_seen_inputs(whole);
 }
 
 TEST_F(SeenInputReaderTest, OutputsAreTheRootsColumn) {
     EXPECT_CALL(find_inputs, find_inputs(whole)).WillOnce(Return(cut_inputs{.edges = {}, .reads_arguments = false}));
-    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &top)).WillOnce(ReturnRef(top_column));
     const data_set found = sut.read_seen_inputs(whole);
     ASSERT_EQ(found.outputs.size(), 2u);
     EXPECT_EQ(std::any_cast<int>(found.outputs[1]), 9);
@@ -107,9 +108,9 @@ TEST_F(SeenInputReaderTest, OutputsAreTheRootsColumn) {
 TEST_F(SeenInputReaderTest, EachRowHoldsTheEdgeOutputsThenTheArguments) {
     EXPECT_CALL(find_inputs, find_inputs(whole))
         .WillOnce(Return(cut_inputs{.edges = {at_length_s}, .reads_arguments = true}));
-    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
-    EXPECT_CALL(get_column, get_column(4, &length_s)).WillOnce(ReturnRef(length_column));
-    EXPECT_CALL(get_arguments, get_arguments(4)).WillOnce(ReturnRef(argument_rows));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &length_s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_context_input_rows, get_context_input_rows(4)).WillOnce(ReturnRef(argument_rows));
     const data_set found = sut.read_seen_inputs(whole);
     ASSERT_EQ(found.inputs.size(), 2u);
     ASSERT_EQ(found.inputs[1].size(), 3u);
@@ -121,10 +122,10 @@ TEST_F(SeenInputReaderTest, EachRowHoldsTheEdgeOutputsThenTheArguments) {
 TEST_F(SeenInputReaderTest, InputTypesFollowTheProducersAndTheBodySignature) {
     EXPECT_CALL(find_inputs, find_inputs(whole))
         .WillOnce(Return(cut_inputs{.edges = {at_length_s, at_s}, .reads_arguments = true}));
-    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
-    EXPECT_CALL(get_column, get_column(4, &length_s)).WillOnce(ReturnRef(length_column));
-    EXPECT_CALL(get_column, get_column(4, &s)).WillOnce(ReturnRef(length_column));
-    EXPECT_CALL(get_arguments, get_arguments(4)).WillOnce(ReturnRef(argument_rows));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &length_s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_context_input_rows, get_context_input_rows(4)).WillOnce(ReturnRef(argument_rows));
     const data_set found = sut.read_seen_inputs(whole);
     EXPECT_EQ(found.input_types, (std::vector<std::type_index>{
         typeid(int), typeid(std::string), typeid(int), typeid(std::string)}));
@@ -133,9 +134,9 @@ TEST_F(SeenInputReaderTest, InputTypesFollowTheProducersAndTheBodySignature) {
 TEST_F(SeenInputReaderTest, ACutThatReadsNoArgumentsNeverAsksForThem) {
     EXPECT_CALL(find_inputs, find_inputs(whole))
         .WillOnce(Return(cut_inputs{.edges = {at_length_s}, .reads_arguments = false}));
-    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
-    EXPECT_CALL(get_column, get_column(4, &length_s)).WillOnce(ReturnRef(length_column));
-    EXPECT_CALL(get_arguments, get_arguments(::testing::_)).Times(0);
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &length_s)).WillOnce(ReturnRef(length_column));
+    EXPECT_CALL(get_context_input_rows, get_context_input_rows(::testing::_)).Times(0);
     const data_set found = sut.read_seen_inputs(whole);
     ASSERT_EQ(found.inputs.size(), 2u);
     ASSERT_EQ(found.inputs[0].size(), 1u);
@@ -145,7 +146,7 @@ TEST_F(SeenInputReaderTest, ACutThatReadsNoArgumentsNeverAsksForThem) {
 
 TEST_F(SeenInputReaderTest, ACutWithNoInputsGetsOneEmptyRowPerOutput) {
     EXPECT_CALL(find_inputs, find_inputs(whole)).WillOnce(Return(cut_inputs{.edges = {}, .reads_arguments = false}));
-    EXPECT_CALL(get_column, get_column(4, &top)).WillOnce(ReturnRef(top_column));
+    EXPECT_CALL(get_node_output_column, get_node_output_column(4, &top)).WillOnce(ReturnRef(top_column));
     const data_set found = sut.read_seen_inputs(whole);
     ASSERT_EQ(found.inputs.size(), 2u);
     EXPECT_TRUE(found.inputs[0].empty());

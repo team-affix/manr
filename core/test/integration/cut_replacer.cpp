@@ -5,15 +5,16 @@
 #include "infrastructure/candidate_checker.hpp"
 #include "infrastructure/cut_input_finder.hpp"
 #include "infrastructure/cut_replacer.hpp"
+#include "infrastructure/context_input_row_table.hpp"
 #include "infrastructure/function_pool.hpp"
 #include "infrastructure/node_locator.hpp"
+#include "infrastructure/node_output_column_table.hpp"
 #include "infrastructure/node_pool.hpp"
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/node_substituter.hpp"
 #include "infrastructure/seen_input_reader.hpp"
-#include "infrastructure/trace.hpp"
-#include "runtime/evaluation_runtime.hpp"
-#include "runtime/tracing_evaluation_runtime.hpp"
+#include "runtime/evaluator_runtime.hpp"
+#include "runtime/tracing_evaluator_runtime.hpp"
 #include "infrastructure/type_table.hpp"
 
 namespace {
@@ -23,15 +24,17 @@ namespace {
 struct CutReplacerIntegrationTest : public ::testing::Test {
     node_pool nodes;
     function_pool bodies;
-    trace record;
+    context_input_row_table context_input_rows;
+    node_output_column_table node_output_columns;
     type_table types;
-    tracing_evaluation_runtime tracing{bodies, record};
-    evaluation_runtime checking{bodies};
+    tracing_evaluator_runtime tracing{bodies, context_input_rows, node_output_columns};
+    evaluator_runtime checking{bodies};
     node_locator locator;
     cut_input_finder<function_pool, node_locator> finder{bodies, locator};
-    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator, trace, trace> reader{
-        finder, bodies, locator, record, record};
-    candidate_checker<evaluation_runtime, type_table> checker{checking, types};
+    seen_input_reader<cut_input_finder<function_pool, node_locator>, function_pool, node_locator,
+                      node_output_column_table, context_input_row_table> reader{
+        finder, bodies, locator, node_output_columns, context_input_rows};
+    candidate_checker<evaluator_runtime, type_table> checker{checking, types};
     node_substituter<node_pool> substituter{nodes};
     node_replacer<node_pool> replacer{nodes};
     cut_replacer<function_pool, cut_input_finder<function_pool, node_locator>, node_locator, node_pool,
@@ -98,8 +101,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     }
 
     std::vector<int> outputs_now() {
-        trace fresh;
-        tracing_evaluation_runtime again{bodies, fresh};
+        evaluator_runtime again{bodies};
         std::vector<int> outputs;
         for (const std::vector<std::any>& row : rows)
             outputs.push_back(std::any_cast<int>(again.evaluate(model_id, bodies.get(model_id), row)));
