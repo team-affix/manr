@@ -2,6 +2,34 @@
 
 What `docs/semantics-based-reduction.md` does not yet decide.
 
+## Working list
+
+What is being designed now, in the order it came up.
+
+- **Argument unwinding.** Erasing a position's record frees every invocation made beneath it (RAII through owned
+  subcalls), and each deregisters from its registry. Built for subcalls; to be carried over to the record below.
+- **Uniform callables.** Every definition is a name, a signature and a callable; a body's callable runs the evaluator
+  on its context. The evaluator never branches on kind and never calls itself directly. A store maps a body's
+  definition to its context ID, for syntax work (inlining, size); the evaluator is never injected with it.
+- **Current point and call sites.** The evaluator publicly stores where it is (invocation, position, remaining steps),
+  saved and restored by a guard in `evaluate`, so a primitive calling back into `evaluate` attaches its invocation in
+  the right place. Each invocation keeps its call site (parent invocation, position) and its data row's root.
+- **Position records.** An invocation maps each node to one record: output, `evaluation_steps`, subcalls (a list,
+  often empty).
+- **Budgeted evaluation.** A step is one node evaluated. Every data row has the same budget. The counter decrements on
+  entry and throws at zero; a node's `evaluation_steps` is the counter at entry minus at exit. A candidate's counter is
+  its data row's slack (budget minus the root's steps) plus the cut's spend there, shared by the cut rows of that row.
+  The checker catches and rejects. Accepting splices each cut row (erase the cut's records, write the candidate's,
+  import its subcalls, set call sites) and adds `new − old` above the cut and up the call sites.
+- **Node IDs.** Each node in a body gets its own ID, numbered within its context, replacing derived positions, so a
+  replacement does not re-key the frontier subtrees. Nodes know their parents.
+- **Shared nodes.** A node with two parents is evaluated once. Cutting one of its uses alone must split it, without
+  copying eagerly; how is open. The walk above a cut must visit each ancestor once.
+- **Definition order and cleanup.** A body may only call definitions older than itself, so no recursion and the call
+  graph is acyclic; definitions are reference counted and a body's syntax and context go when its count reaches zero.
+  Primitives are held by their module, so theirs never does.
+- **Types.** Interned; function types keep references typed by what they name (done in the design doc, not in code).
+
 ## Representation
 
 - **Removing abandoned bodies.** A body no call or reference reaches any more must go. Reference counting was
