@@ -1,27 +1,32 @@
 #include "infrastructure/position_pool.hpp"
 
 #include <functional>
+#include <utility>
 #include "debug_assert.hpp"
 
 position_pool::position_pool()
     : positions_() {}
 
-std::shared_ptr<const position> position_pool::intern(const std::shared_ptr<const position>& parent,
-                                                      size_t child_index) {
-    const auto [entry, inserted] = positions_.try_emplace(key{.parent = parent.get(), .child_index = child_index});
+std::shared_ptr<const position> position_pool::make_child(const std::shared_ptr<const position>& parent,
+                                                          size_t child_index) {
+    return intern(position{.parent = parent, .child_index = child_index});
+}
+
+size_t position_pool::size() const {
+    return positions_.size();
+}
+
+std::shared_ptr<const position> position_pool::intern(position made) {
+    const auto [entry, inserted] = positions_.try_emplace(key{.parent = made.parent.get(),
+                                                              .child_index = made.child_index});
     if (!inserted) {
         const std::shared_ptr<const position> existing = entry->second.lock();
         DEBUG_ASSERT(existing != nullptr);
         return existing;
     }
-    const std::shared_ptr<const position> made(new position{.parent = parent, .child_index = child_index},
-                                               releaser{.pool_ = *this});
-    entry->second = made;
-    return made;
-}
-
-size_t position_pool::size() const {
-    return positions_.size();
+    const std::shared_ptr<const position> interned(new position(std::move(made)), releaser{.pool_ = *this});
+    entry->second = interned;
+    return interned;
 }
 
 size_t position_pool::key_hasher::operator()(const key& k) const noexcept {

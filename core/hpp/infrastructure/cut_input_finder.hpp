@@ -13,9 +13,9 @@
 // inputs, so a cut that contains one reads the arguments. A call to a body is an atom: the walk never enters it.
 // Every frontier position must lie strictly under the root and under no other frontier position. Positions come
 // from one pool, so they are compared by address.
-template<typename IGetBodyRoot, typename ILocateNode, typename IInternPosition>
+template<typename IGetBodyRoot, typename ILocateNode, typename IMakeChildPosition>
 struct cut_input_finder {
-    cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node, IInternPosition& intern_position);
+    cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node, IMakeChildPosition& make_child_position);
     cut_inputs find_inputs(const cut& c);
 private:
     using position_set_t = std::unordered_set<std::shared_ptr<const position>>;
@@ -25,18 +25,18 @@ private:
 
     IGetBodyRoot& get_body_root_;
     ILocateNode& locate_node_;
-    IInternPosition& intern_position_;
+    IMakeChildPosition& make_child_position_;
 };
 
-#define CUT_INPUT_FINDER_TEMPLATE template<typename IGetBodyRoot, typename ILocateNode, typename IInternPosition>
-#define CUT_INPUT_FINDER cut_input_finder<IGetBodyRoot, ILocateNode, IInternPosition>
+#define CUT_INPUT_FINDER_TEMPLATE template<typename IGetBodyRoot, typename ILocateNode, typename IMakeChildPosition>
+#define CUT_INPUT_FINDER cut_input_finder<IGetBodyRoot, ILocateNode, IMakeChildPosition>
 
 CUT_INPUT_FINDER_TEMPLATE
 CUT_INPUT_FINDER::cut_input_finder(IGetBodyRoot& get_body_root, ILocateNode& locate_node,
-                                   IInternPosition& intern_position)
+                                   IMakeChildPosition& make_child_position)
     : get_body_root_(get_body_root)
     , locate_node_(locate_node)
-    , intern_position_(intern_position) {}
+    , make_child_position_(make_child_position) {}
 
 CUT_INPUT_FINDER_TEMPLATE
 cut_inputs CUT_INPUT_FINDER::find_inputs(const cut& c) {
@@ -66,7 +66,7 @@ void CUT_INPUT_FINDER::visit(const position_set_t& frontier, const node* e, cons
     }
 
     for (size_t index = 0; index < call->children.size(); ++index)
-        visit(frontier, call->children[index], intern_position_.intern(at, index), found);
+        visit(frontier, call->children[index], make_child_position_.make_child(at, index), found);
 }
 
 #undef CUT_INPUT_FINDER_TEMPLATE

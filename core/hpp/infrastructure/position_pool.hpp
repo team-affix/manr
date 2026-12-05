@@ -6,12 +6,13 @@
 #include <unordered_map>
 #include "value_objects/position.hpp"
 
-// Interns positions: a parent and a child index give one position, shared by everyone who asks for it. Unlike nodes,
-// positions rely on this: equal positions are one object, so they compare and hash by address. The pool holds no
-// position alive; when the last holder lets go, the position leaves the pool. The pool must outlive its positions.
+// Interns positions: a parent (null for the body's root) and a child index give one position, shared by everyone who
+// asks for it. Unlike nodes, positions rely on this: equal positions are one object, so they compare and hash by
+// address. The pool holds no position alive; when the last holder lets go, the position leaves the pool. The pool
+// must outlive its positions.
 struct position_pool {
     position_pool();
-    std::shared_ptr<const position> intern(const std::shared_ptr<const position>& parent, size_t child_index);
+    std::shared_ptr<const position> make_child(const std::shared_ptr<const position>& parent, size_t child_index);
     size_t size() const;
 private:
     struct key {
@@ -28,6 +29,8 @@ private:
         void operator()(const position* released) const;
     };
     using map_t = std::unordered_map<key, std::weak_ptr<const position>, key_hasher>;
+
+    std::shared_ptr<const position> intern(position made);
 
     map_t positions_;
 };

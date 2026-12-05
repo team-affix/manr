@@ -17,8 +17,8 @@ struct MockGetBodyRoot {
     MOCK_METHOD(const node*, get, (body_id), (const));
 };
 
-struct MockInternPosition {
-    MOCK_METHOD(std::shared_ptr<const position>, intern, (const std::shared_ptr<const position>&, size_t));
+struct MockMakeChildPosition {
+    MOCK_METHOD(std::shared_ptr<const position>, make_child, (const std::shared_ptr<const position>&, size_t));
 };
 
 struct MockLocateNode {
@@ -34,14 +34,14 @@ struct CutInputFinderTest : public ::testing::Test {
     std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = positions.intern(built, index);
+            built = positions.make_child(built, index);
         return built;
     }
     NiceMock<MockGetBodyRoot> get_body_root;
     NiceMock<MockLocateNode> locate_node;
-    NiceMock<MockInternPosition> intern_position;
-    cut_input_finder<MockGetBodyRoot, MockLocateNode, MockInternPosition> sut{get_body_root, locate_node,
-                                                                              intern_position};
+    NiceMock<MockMakeChildPosition> make_child_position;
+    cut_input_finder<MockGetBodyRoot, MockLocateNode, MockMakeChildPosition> sut{get_body_root, locate_node,
+                                                                              make_child_position};
 
     function_definition add{
         .name = "add",
@@ -68,7 +68,7 @@ struct CutInputFinderTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(get_body_root, get(2)).WillByDefault(Return(&root));
-        ON_CALL(intern_position, intern(_, _)).WillByDefault(Invoke(&positions, &position_pool::intern));
+        ON_CALL(make_child_position, make_child(_, _)).WillByDefault(Invoke(&positions, &position_pool::make_child));
     }
 
     cut_inputs find(std::shared_ptr<const position> at, const node* found, positions_t frontier) {

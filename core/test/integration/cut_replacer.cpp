@@ -18,7 +18,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     std::shared_ptr<const position> at(const std::vector<size_t>& steps) {
         std::shared_ptr<const position> built = nullptr;
         for (const size_t index : steps)
-            built = positions.intern(built, index);
+            built = positions.make_child(built, index);
         return built;
     }
     node_pool nodes;
