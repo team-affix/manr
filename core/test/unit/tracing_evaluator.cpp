@@ -71,6 +71,30 @@ struct TracingEvaluatorTest : public ::testing::Test {
         .signature = {.parameter_types = {}, .return_type = typeid(int)},
         .implementation = function_definition::primitive([](const std::any*) { return std::any(4); }),
     };
+    function_definition sub{
+        .name = "sub",
+        .signature = {.parameter_types = {typeid(int), typeid(int)}, .return_type = typeid(int)},
+        .implementation = function_definition::primitive([](const std::any* args) {
+            return std::any(std::any_cast<int>(args[0]) - std::any_cast<int>(args[1]));
+        }),
+    };
+    function_definition fail{
+        .name = "fail",
+        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
+        .implementation = function_definition::primitive([](const std::any*) -> std::any {
+            throw std::runtime_error("primitive failed");
+        }),
+    };
+    function_definition seven_body{
+        .name = "seven_body",
+        .signature = {.parameter_types = {}, .return_type = typeid(int)},
+        .implementation = context_id{2},
+    };
+    function_definition twice_square_body{
+        .name = "twice_square_body",
+        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
+        .implementation = context_id{3},
+    };
     function_definition square_body{
         .name = "square_body",
         .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
@@ -88,11 +112,15 @@ struct TracingEvaluatorTest : public ::testing::Test {
     }
 
     void SetUp() override {
-        for (size_t first = 0; first < 2; ++first) {
+        for (size_t first = 0; first < 3; ++first) {
             ON_CALL(make_node_position, make_node_position(nullptr, first)).WillByDefault(Return(at({first})));
-            for (size_t second = 0; second < 2; ++second)
+            for (size_t second = 0; second < 3; ++second) {
                 ON_CALL(make_node_position, make_node_position(at({first}), second))
                     .WillByDefault(Return(at({first, second})));
+                for (size_t third = 0; third < 3; ++third)
+                    ON_CALL(make_node_position, make_node_position(at({first, second}), third))
+                        .WillByDefault(Return(at({first, second, third})));
+            }
         }
     }
 
@@ -224,4 +252,161 @@ TEST_F(TracingEvaluatorTest, APrimitiveCallIsNoSubcall) {
 TEST_F(TracingEvaluatorTest, AParamPastTheArgumentsThrows) {
     expect_invocation(0, {std::any(2)});
     EXPECT_THROW(sut.evaluate(0, &y, {std::any(2)}), std::out_of_range);
+}
+
+TEST_F(TracingEvaluatorTest, ChildrenArePassedToAPrimitiveInOrder) {
+    const node difference{.content = node::call{.definition = &sub, .children = {&x, &y}}};
+    const node reversed{.content = node::call{.definition = &sub, .children = {&y, &x}}};
+    expect_invocation(0, {std::any(2), std::any(3)});
+    expect_invocation(0, {std::any(2), std::any(3)});
+    EXPECT_EQ(output(*sut.evaluate(0, &difference, {std::any(2), std::any(3)}), nullptr), -1);
+    EXPECT_EQ(output(*sut.evaluate(0, &reversed, {std::any(2), std::any(3)}), nullptr), 1);
+}
+
+TEST_F(TracingEvaluatorTest, ThereIsOneOutputPerPositionDownToTheLeaves) {
+    const node inner{.content = node::call{.definition = &add, .children = {&x, &y}}};
+    const node literal{.content = node::call{.definition = &four, .children = {}}};
+    const node middle{.content = node::call{.definition = &sub, .children = {&inner, &literal}}};
+    const node top{.content = node::call{.definition = &add, .children = {&middle, &y}}};
+    expect_invocation(0, {std::any(2), std::any(3)});
+    const owned_t made = sut.evaluate(0, &top, {std::any(2), std::any(3)});
+    EXPECT_EQ(made->outputs.size(), 7u);
+    EXPECT_EQ(output(*made, at({0, 0, 0})), 2);
+    EXPECT_EQ(output(*made, at({0, 0, 1})), 3);
+    EXPECT_EQ(output(*made, at({0, 0})), 5);
+    EXPECT_EQ(output(*made, at({0, 1})), 4);
+    EXPECT_EQ(output(*made, at({0})), 1);
+    EXPECT_EQ(output(*made, at({1})), 3);
+    EXPECT_EQ(output(*made, nullptr), 4);
+}
+
+TEST_F(TracingEvaluatorTest, EachChildIsNamedUnderItsOwnParentsPosition) {
+    const node inner{.content = node::call{.definition = &add, .children = {&x, &y}}};
+    const node top{.content = node::call{.definition = &add, .children = {&x, &inner}}};
+    expect_invocation(0, {std::any(2), std::any(3)});
+    EXPECT_CALL(make_node_position, make_node_position(_, _)).Times(AnyNumber());
+    EXPECT_CALL(make_node_position, make_node_position(at({1}), 0)).Times(1);
+    EXPECT_CALL(make_node_position, make_node_position(at({1}), 1)).Times(1);
+    EXPECT_CALL(make_node_position, make_node_position(at({0}), _)).Times(0);
+    sut.evaluate(0, &top, {std::any(2), std::any(3)});
+}
+
+TEST_F(TracingEvaluatorTest, APrimitiveCallNeverAsksThePoolForARoot) {
+    const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
+    expect_invocation(0, {std::any(2), std::any(3)});
+    EXPECT_CALL(get_body_root, get(_)).Times(0);
+    sut.evaluate(0, &sum, {std::any(2), std::any(3)});
+}
+
+TEST_F(TracingEvaluatorTest, EveryCallToABodyAsksThePoolForItsRootAgain) {
+    const node squared{.content = node::call{.definition = &square, .children = {&x}}};
+    const node square_x{.content = node::call{.definition = &square_body, .children = {&x}}};
+    const node square_y{.content = node::call{.definition = &square_body, .children = {&y}}};
+    const node sum{.content = node::call{.definition = &add, .children = {&square_x, &square_y}}};
+    EXPECT_CALL(get_body_root, get(1)).Times(2).WillRepeatedly(Return(&squared));
+    expect_invocation(1, {std::any(3)});
+    expect_invocation(1, {std::any(2)});
+    expect_invocation(0, {std::any(2), std::any(3)});
+    sut.evaluate(0, &sum, {std::any(2), std::any(3)});
+}
+
+TEST_F(TracingEvaluatorTest, ABodysArgumentsAreItsCallsChildrensOutputs) {
+    const node squared{.content = node::call{.definition = &square, .children = {&x}}};
+    const node sum{.content = node::call{.definition = &add, .children = {&x, &y}}};
+    const node call{.content = node::call{.definition = &square_body, .children = {&sum}}};
+    ON_CALL(get_body_root, get(1)).WillByDefault(Return(&squared));
+    expect_invocation(0, {std::any(2), std::any(3)});
+    EXPECT_CALL(make_invocation, make_invocation(1, HoldsOneInt(5)))
+        .WillOnce(Return(ByMove(invocations.make_invocation(1, {std::any(5)}))));
+    const owned_t made = sut.evaluate(0, &call, {std::any(2), std::any(3)});
+    EXPECT_EQ(output(*made, nullptr), 25);
+    EXPECT_EQ(output(*made, at({0})), 5);
+}
+
+TEST_F(TracingEvaluatorTest, ANullaryBodyIsInvokedWithNoArguments) {
+    const node literal{.content = node::call{.definition = &four, .children = {}}};
+    const node seven{.content = node::call{.definition = &add, .children = {&literal, &literal}}};
+    const node call{.content = node::call{.definition = &seven_body, .children = {}}};
+    ON_CALL(get_body_root, get(2)).WillByDefault(Return(&seven));
+    expect_invocation(0, {});
+    EXPECT_CALL(make_invocation, make_invocation(2, ::testing::IsEmpty()))
+        .WillOnce(Return(ByMove(invocations.make_invocation(2, {}))));
+    const owned_t made = sut.evaluate(0, &call, {});
+    EXPECT_EQ(output(*made, nullptr), 8);
+    EXPECT_EQ(output(*made->subcalls.at(nullptr), nullptr), 8);
+}
+
+TEST_F(TracingEvaluatorTest, ABodyCallingABodyNestsSubcalls) {
+    const node squared{.content = node::call{.definition = &square, .children = {&x}}};
+    const node inner_call{.content = node::call{.definition = &square_body, .children = {&x}}};
+    const node doubled{.content = node::call{.definition = &add, .children = {&inner_call, &inner_call}}};
+    const node outer_call{.content = node::call{.definition = &twice_square_body, .children = {&y}}};
+    ON_CALL(get_body_root, get(1)).WillByDefault(Return(&squared));
+    ON_CALL(get_body_root, get(3)).WillByDefault(Return(&doubled));
+    expect_invocation(0, {std::any(2), std::any(3)});
+    expect_invocation(3, {std::any(3)});
+    expect_invocation(1, {std::any(3)});
+    expect_invocation(1, {std::any(3)});
+    const owned_t made = sut.evaluate(0, &outer_call, {std::any(2), std::any(3)});
+    EXPECT_EQ(output(*made, nullptr), 18);
+    const invocation& outer = *made->subcalls.at(nullptr);
+    EXPECT_EQ(outer.context, 3u);
+    ASSERT_EQ(outer.subcalls.size(), 2u);
+    EXPECT_EQ(output(*outer.subcalls.at(at({0})), nullptr), 9);
+    EXPECT_EQ(output(*outer.subcalls.at(at({1})), nullptr), 9);
+    EXPECT_EQ(output(outer, nullptr), 18);
+}
+
+TEST_F(TracingEvaluatorTest, ASubcallsOutputsAreKeyedByTheCalleesPositionsNotTheCallers) {
+    const node squared{.content = node::call{.definition = &square, .children = {&x}}};
+    const node call{.content = node::call{.definition = &square_body, .children = {&y}}};
+    const node deep{.content = node::call{.definition = &add, .children = {&x, &call}}};
+    const node top{.content = node::call{.definition = &add, .children = {&x, &deep}}};
+    ON_CALL(get_body_root, get(1)).WillByDefault(Return(&squared));
+    expect_invocation(1, {std::any(3)});
+    expect_invocation(0, {std::any(2), std::any(3)});
+    const owned_t made = sut.evaluate(0, &top, {std::any(2), std::any(3)});
+    const invocation& subcall = *made->subcalls.at(at({1, 1}));
+    EXPECT_EQ(subcall.outputs.size(), 2u);
+    EXPECT_EQ(output(subcall, nullptr), 9);
+    EXPECT_EQ(output(subcall, at({0})), 3);
+}
+
+TEST_F(TracingEvaluatorTest, ABodyAndAPrimitiveMixAsChildren) {
+    const node squared{.content = node::call{.definition = &square, .children = {&x}}};
+    const node call{.content = node::call{.definition = &square_body, .children = {&y}}};
+    const node literal{.content = node::call{.definition = &four, .children = {}}};
+    const node top{.content = node::call{.definition = &sub, .children = {&call, &literal}}};
+    ON_CALL(get_body_root, get(1)).WillByDefault(Return(&squared));
+    expect_invocation(1, {std::any(3)});
+    expect_invocation(0, {std::any(2), std::any(3)});
+    const owned_t made = sut.evaluate(0, &top, {std::any(2), std::any(3)});
+    EXPECT_EQ(output(*made, nullptr), 5);
+    EXPECT_EQ(made->subcalls.size(), 1u);
+    EXPECT_EQ(output(*made, at({1})), 4);
+}
+
+TEST_F(TracingEvaluatorTest, AFailingPrimitivePropagatesItsError) {
+    const node failing{.content = node::call{.definition = &fail, .children = {&x}}};
+    expect_invocation(0, {std::any(2)});
+    EXPECT_THROW(sut.evaluate(0, &failing, {std::any(2)}), std::runtime_error);
+}
+
+TEST_F(TracingEvaluatorTest, AFailingPrimitiveInsideABodyLeavesNoInvocationBehind) {
+    const node failing{.content = node::call{.definition = &fail, .children = {&x}}};
+    const node call{.content = node::call{.definition = &square_body, .children = {&y}}};
+    ON_CALL(get_body_root, get(1)).WillByDefault(Return(&failing));
+    expect_invocation(1, {std::any(3)});
+    expect_invocation(0, {std::any(2), std::any(3)});
+    EXPECT_THROW(sut.evaluate(0, &call, {std::any(2), std::any(3)}), std::runtime_error);
+    EXPECT_TRUE(invocations.get_context_invocations(0).empty());
+    EXPECT_TRUE(invocations.get_context_invocations(1).empty());
+}
+
+TEST_F(TracingEvaluatorTest, EvaluatingTwiceMakesTwoInvocations) {
+    expect_invocation(0, {std::any(2)});
+    expect_invocation(0, {std::any(2)});
+    const owned_t first = sut.evaluate(0, &x, {std::any(2)});
+    const owned_t second = sut.evaluate(0, &x, {std::any(2)});
+    EXPECT_NE(first.get(), second.get());
 }
