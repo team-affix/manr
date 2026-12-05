@@ -44,9 +44,9 @@ grows into.
 
 ```
 core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, nodes and their pool, the function pool,
-core/cpp/...                              node positions and their pool, cuts and their inputs, replacing a cut, and
-core/test/{unit,integration}              invocations and their registry; next: evaluation, seen inputs, the check.
-                                          core/test/main.cpp is the GTest entry
+core/cpp/...                              node positions and their pool, cuts and their inputs, replacing a cut,
+core/test/{unit,integration}              invocations and their registry, and the evaluator; next: seen inputs, the
+                                          check. core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      vocabulary (<prefix>_symbols) and the domain's values
   hpp/rules/                              laws and detectors, one per file
