@@ -171,3 +171,16 @@ TEST_F(InvocationRegistryTest, AScratchSubtreeUnderAMainInvocationStaysInTheScra
     main_row->subcalls.erase(first_call);
     EXPECT_TRUE(scratch.get_context_invocations(1).empty());
 }
+
+TEST_F(InvocationRegistryTest, ARegisteredInvocationIsAmongItsContextsInvocations) {
+    invocation_registry scratch;
+    const owned_t made = scratch.make_invocation(6, {});
+    sut.register_invocation(made.get());
+    EXPECT_EQ(of(6), (std::unordered_set<const invocation*>{made.get()}));
+    sut.erase_invocation(made.get());
+}
+
+TEST_F(InvocationRegistryTest, RegisteringAnInvocationTwiceThrowsInDebug) {
+    const owned_t made = sut.make_invocation(6, {});
+    EXPECT_THROW(sut.register_invocation(made.get()), std::logic_error);
+}

@@ -323,9 +323,11 @@ What evaluation leaves behind is the **invocation tree**.
 - The **invocation registry** knows every live invocation of each context, wherever it sits in the tree: a body used
   from many places has rows under all of them. An invocation leaves the registry when it is destroyed.
 - **Checks use a scratch registry.** Checking a candidate makes invocations of every body it calls. Those rows must
-  never be read as real, so checks evaluate against a scratch registry, and everything they make is dropped when the
-  check ends, pass or fail. Only an accepted candidate is evaluated again, against the main registry. So the main
+  never be read as real, so checks evaluate against a scratch registry. A rejected candidate's invocations are
+  dropped; an accepted candidate's are ported to the main registry, so nothing is evaluated twice. So the main
   registry never holds a row of an unaccepted candidate, by construction.
+- **Checks run on full rows.** A cut's seen inputs are not deduplicated for a check: row `i` comes from invocation `i`
+  of the cut's context, so each result is ported under the invocation it came from, with no copies.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
 - The seen inputs of any cut are read invocation by invocation: on each, the outputs at its frontier positions, and,

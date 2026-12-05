@@ -18,6 +18,7 @@ struct invocation_registry {
     std::unique_ptr<invocation, invocation_releaser> make_invocation(context_id context,
                                                                      std::vector<std::any> arguments);
     const std::unordered_set<const invocation*>& get_context_invocations(context_id context) const;
+    void register_invocation(const invocation* adopted);
     void erase_invocation(const invocation* released);
 private:
     using set_t = std::unordered_set<const invocation*>;
