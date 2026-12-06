@@ -284,7 +284,7 @@ B(k, acc, x) = acc + x * k
 `partial(&B, k)` returns a function value holding `k`. `fold` calls it with `(acc, x)`, and `B` runs on `(k, acc, x)`.
 
 - A function value made at runtime holds only what it received as inputs, and it reaches the place it is used only by
-  being passed along edges. So it occupies a column wherever it goes, and every cut sees it: nothing it depends on is
+  being passed along edges. So it has a record wherever it goes, and every cut sees it: nothing it depends on is
   hidden from a cut.
 - Each invocation makes its own function value, and function values never count as the same, so values made from
   different `k` never collide in a seen tuple.
