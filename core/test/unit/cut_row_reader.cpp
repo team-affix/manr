@@ -57,25 +57,6 @@ TEST_F(CutRowReaderTest, TheFreedStepsAreTheInteriorsAlone) {
     EXPECT_EQ(sut.read_rows(read, region, {row.get()})[0].freed_steps, 7u);
 }
 
-TEST_F(CutRowReaderTest, ARowWithNoCallerIsItsOwnRoot) {
-    const owned_t row = make_row(cut_body, 100);
-    EXPECT_EQ(sut.read_rows(read, region, {row.get()})[0].root, row.get());
-}
-
-TEST_F(CutRowReaderTest, TheRootIsTheTopOfTheCallsThatLedToTheRow) {
-    owned_t top = registry.make_invocation(other_body, {});
-    owned_t middle = registry.make_invocation(other_body, {});
-    owned_t row = make_row(cut_body, 100);
-    invocation* const row_address = row.get();
-    middle->place_record(20, record{.output = {}, .steps = 0, .subcalls = {}});
-    middle->attach_subcall(20, std::move(row));
-    top->place_record(21, record{.output = {}, .steps = 0, .subcalls = {}});
-    top->attach_subcall(21, std::move(middle));
-    const std::vector<cut_row> rows = sut.read_rows(read, region, {row_address});
-    ASSERT_EQ(rows.size(), 1u);
-    EXPECT_EQ(rows[0].root, top.get());
-}
-
 TEST_F(CutRowReaderTest, ARowMadeByTheCutsInteriorInAnotherRowIsSkipped) {
     owned_t outer = make_row(cut_body, 100);
     owned_t inner = make_row(cut_body, 200);
@@ -105,7 +86,6 @@ TEST_F(CutRowReaderTest, ARowMadeUnderAnEdgeOfAnotherRowIsKept) {
     const std::vector<cut_row> rows = sut.read_rows(read, region, {outer.get(), inner_address});
     ASSERT_EQ(rows.size(), 2u);
     EXPECT_EQ(rows[1].row, inner_address);
-    EXPECT_EQ(rows[1].root, outer.get());
 }
 
 TEST_F(CutRowReaderTest, NoInvocationsGiveNoRows) {

@@ -50,7 +50,7 @@ TEST_F(CutReaderTest, TheTraceIsTheCutItsRegionItsSignatureAndItsRowsOverItsBody
     EXPECT_CALL(read_rows, read_rows(read, region, invocations))
         .WillOnce([this](const cut&, const cut_region&, const std::vector<invocation*>&) {
             std::vector<cut_row> rows;
-            rows.push_back(cut_row{.row = &row, .root = &row, .seen = example{.inputs = {}, .output = std::any(3)},
+            rows.push_back(cut_row{.row = &row, .seen = example{.inputs = {}, .output = std::any(3)},
                                    .freed_steps = 6});
             return rows;
         });

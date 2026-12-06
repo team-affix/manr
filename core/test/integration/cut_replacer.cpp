@@ -25,6 +25,7 @@
 #include "infrastructure/node_type_finder.hpp"
 #include "infrastructure/primitive_definition_maker.hpp"
 #include "infrastructure/replacement_preparer.hpp"
+#include "infrastructure/root_finder.hpp"
 #include "infrastructure/step_propagator.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/type_pool.hpp"
@@ -46,7 +47,8 @@ using cut_signature_finder_t = cut_signature_finder<node_type_finder>;
 using cut_reader_t = cut_reader<cut_region_finder, cut_signature_finder_t, invocation_registry, cut_row_reader>;
 using mention_detector_t = mention_detector<body_table>;
 using replacement_preparer_t =
-    replacement_preparer<mention_detector_t, data_row_store, example_tracer_t, invocation_registry, cut_row_reader>;
+    replacement_preparer<mention_detector_t, root_finder, data_row_store, example_tracer_t, invocation_registry,
+                         cut_row_reader>;
 using step_propagator_t = step_propagator<data_row_store, data_row_store>;
 using cut_syntax_replacer_t = cut_syntax_replacer<node_id_maker>;
 using cut_replacer_t =
@@ -76,7 +78,8 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     cut_row_reader row_reader;
     cut_reader_t reader{region_finder, signature_finder, registry, row_reader};
     mention_detector_t mentions{bodies};
-    replacement_preparer_t preparer{mentions, data_rows, tracer, registry, row_reader};
+    root_finder roots;
+    replacement_preparer_t preparer{mentions, roots, data_rows, tracer, registry, row_reader};
     step_propagator_t propagator{data_rows, data_rows};
     cut_syntax_replacer_t syntax_replacer{ids};
     cut_record_replacer record_replacer;

@@ -21,6 +21,9 @@ using owned_t = std::unique_ptr<invocation, invocation_releaser>;
 struct MockDetectMention {
     MOCK_METHOD(bool, detect_mention, (const function_definition&, const body*));
 };
+struct MockFindRoot {
+    MOCK_METHOD(invocation*, find_root, (invocation&));
+};
 struct MockGetSlack {
     MOCK_METHOD(size_t, get_slack, (const invocation*));
 };
@@ -39,13 +42,14 @@ struct MockReadRows {
 struct ReplacementPreparerTest : public ::testing::Test {
     invocation_registry registry;
     NiceMock<MockDetectMention> detect_mention;
+    NiceMock<MockFindRoot> find_root;
     NiceMock<MockGetSlack> get_slack;
     NiceMock<MockTryTrace> try_trace;
     NiceMock<MockGetScratchInvocations> get_scratch_invocations;
     NiceMock<MockReadRows> read_rows;
-    replacement_preparer<NiceMock<MockDetectMention>, NiceMock<MockGetSlack>, NiceMock<MockTryTrace>,
-                         NiceMock<MockGetScratchInvocations>, NiceMock<MockReadRows>>
-        sut{detect_mention, get_slack, try_trace, get_scratch_invocations, read_rows};
+    replacement_preparer<NiceMock<MockDetectMention>, NiceMock<MockFindRoot>, NiceMock<MockGetSlack>,
+                         NiceMock<MockTryTrace>, NiceMock<MockGetScratchInvocations>, NiceMock<MockReadRows>>
+        sut{detect_mention, find_root, get_slack, try_trace, get_scratch_invocations, read_rows};
 
     type int_type{.content = std::type_index(typeid(int))};
     function_signature signature{.parameter_types = {&int_type}, .return_type = &int_type};
@@ -68,9 +72,12 @@ struct ReplacementPreparerTest : public ::testing::Test {
     std::vector<int> traced;
 
     void SetUp() override {
-        trace.rows.push_back(make_row(row_a.get(), first_root.get(), 1, 4));
-        trace.rows.push_back(make_row(row_b.get(), first_root.get(), 2, 6));
-        trace.rows.push_back(make_row(row_c.get(), second_root.get(), 3, 5));
+        trace.rows.push_back(make_row(row_a.get(), 1, 4));
+        trace.rows.push_back(make_row(row_b.get(), 2, 6));
+        trace.rows.push_back(make_row(row_c.get(), 3, 5));
+        ON_CALL(find_root, find_root(Ref(*row_a))).WillByDefault(Return(first_root.get()));
+        ON_CALL(find_root, find_root(Ref(*row_b))).WillByDefault(Return(first_root.get()));
+        ON_CALL(find_root, find_root(Ref(*row_c))).WillByDefault(Return(second_root.get()));
         ON_CALL(detect_mention, detect_mention(_, _)).WillByDefault(Return(false));
         ON_CALL(get_slack, get_slack(first_root.get())).WillByDefault(Return(10));
         ON_CALL(get_slack, get_slack(second_root.get())).WillByDefault(Return(20));
@@ -87,8 +94,8 @@ struct ReplacementPreparerTest : public ::testing::Test {
                 return std::optional<record>(record{.output = seen.output, .steps = 3, .subcalls = {}});
             });
     }
-    cut_row make_row(invocation* row, invocation* root, int name, size_t freed_steps) const {
-        return cut_row{.row = row, .root = root,
+    cut_row make_row(invocation* row, int name, size_t freed_steps) const {
+        return cut_row{.row = row,
                        .seen = example{.inputs = {std::any(name)}, .output = std::any(name * 10)},
                        .freed_steps = freed_steps};
     }
@@ -182,7 +189,7 @@ TEST_F(ReplacementPreparerTest, RowsOfTheCutsBodyMadeByACallAreTracedNextUnderTh
     EXPECT_CALL(read_rows, read_rows(trace.traced, trace.region, std::vector<invocation*>{nested.get()}))
         .WillOnce([this](const cut&, const cut_region&, const std::vector<invocation*>&) {
             std::vector<cut_row> rows;
-            rows.push_back(make_row(nested.get(), nested.get(), 7, 2));
+            rows.push_back(make_row(nested.get(), 7, 2));
             return rows;
         });
     const std::optional<cut_replacement> prepared = sut.try_prepare(trace, candidate);
@@ -193,6 +200,23 @@ TEST_F(ReplacementPreparerTest, RowsOfTheCutsBodyMadeByACallAreTracedNextUnderTh
     ASSERT_EQ(prepared.value().rows.size(), 4u);
     EXPECT_EQ(prepared.value().rows[2].row, nested.get());
     EXPECT_EQ(prepared.value().rows[2].freed_steps, 2u);
+}
+
+TEST_F(ReplacementPreparerTest, TheRootOfARowMadeByACallIsNeverSought) {
+    ON_CALL(try_trace, try_trace(_, _, _))
+        .WillByDefault([this](const function_definition&, const example& seen, size_t&) {
+            if (std::any_cast<int>(seen.inputs[0]) == 2) scratch.push_back(nested.get());
+            return std::optional<record>(record{.output = seen.output, .steps = 3, .subcalls = {}});
+        });
+    ON_CALL(read_rows, read_rows(_, _, std::vector<invocation*>{nested.get()}))
+        .WillByDefault([this](const cut&, const cut_region&, const std::vector<invocation*>&) {
+            std::vector<cut_row> rows;
+            rows.push_back(make_row(nested.get(), 7, 2));
+            return rows;
+        });
+    EXPECT_CALL(find_root, find_root(_)).Times(3);
+    EXPECT_CALL(find_root, find_root(Ref(*nested))).Times(0);
+    ASSERT_TRUE(sut.try_prepare(trace, candidate).has_value());
 }
 
 TEST_F(ReplacementPreparerTest, ScratchInvocationsThatWereThereBeforeAreNotRead) {

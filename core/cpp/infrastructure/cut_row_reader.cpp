@@ -10,17 +10,15 @@ std::vector<cut_row> cut_row_reader::read_rows(const cut& read, const cut_region
     const std::unordered_set<node_id> interior(region.interior.begin(), region.interior.end());
     std::vector<cut_row> rows;
     for (invocation* const row : invocations) {
-        invocation* root = row;
         bool removed = false;
-        while (!removed && root->get_site().caller != nullptr) {
-            const call_site& site = root->get_site();
+        for (const invocation* made = row; !removed && made->get_site().caller != nullptr;
+             made = made->get_site().caller) {
+            const call_site& site = made->get_site();
             removed = site.caller->get_callee().get() == read.body && interior.contains(site.node);
-            root = site.caller;
         }
         if (removed) continue;
 
         cut_row made{.row = row,
-                     .root = root,
                      .seen = example{.inputs = {}, .output = row->get_record(read.root).output},
                      .freed_steps = 0};
         for (const node_id edge : region.edges)

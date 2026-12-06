@@ -23,33 +23,36 @@
 // no more. A candidate can run the cut's body again, through a function it is handed; those invocations hold the cut
 // too, so the candidate is called on them as well, under the same counter. Returns nothing, and leaves nothing
 // behind, if the candidate has the wrong type, reaches the cut's body, disagrees anywhere, or runs out of steps.
-template<typename IDetectMention, typename IGetSlack, typename ITryTrace, typename IGetScratchInvocations,
-         typename IReadRows>
+template<typename IDetectMention, typename IFindRoot, typename IGetSlack, typename ITryTrace,
+         typename IGetScratchInvocations, typename IReadRows>
 struct replacement_preparer {
-    replacement_preparer(IDetectMention& detect_mention, IGetSlack& get_slack, ITryTrace& try_trace,
-                         IGetScratchInvocations& get_scratch_invocations, IReadRows& read_rows);
+    replacement_preparer(IDetectMention& detect_mention, IFindRoot& find_root, IGetSlack& get_slack,
+                         ITryTrace& try_trace, IGetScratchInvocations& get_scratch_invocations, IReadRows& read_rows);
     std::optional<cut_replacement> try_prepare(const cut_trace& trace,
                                                std::shared_ptr<const function_definition> candidate);
 private:
     bool try_trace_row(cut_replacement& prepared, const cut_row& row, size_t& counter, size_t& read_count);
 
     IDetectMention& detect_mention_;
+    IFindRoot& find_root_;
     IGetSlack& get_slack_;
     ITryTrace& try_trace_;
     IGetScratchInvocations& get_scratch_invocations_;
     IReadRows& read_rows_;
 };
 
-#define REPLACEMENT_PREPARER_TEMPLATE                                                                           \
-    template<typename IDetectMention, typename IGetSlack, typename ITryTrace, typename IGetScratchInvocations, \
-             typename IReadRows>
+#define REPLACEMENT_PREPARER_TEMPLATE                                                              \
+    template<typename IDetectMention, typename IFindRoot, typename IGetSlack, typename ITryTrace, \
+             typename IGetScratchInvocations, typename IReadRows>
 #define REPLACEMENT_PREPARER \
-    replacement_preparer<IDetectMention, IGetSlack, ITryTrace, IGetScratchInvocations, IReadRows>
+    replacement_preparer<IDetectMention, IFindRoot, IGetSlack, ITryTrace, IGetScratchInvocations, IReadRows>
 
 REPLACEMENT_PREPARER_TEMPLATE
-REPLACEMENT_PREPARER::replacement_preparer(IDetectMention& detect_mention, IGetSlack& get_slack, ITryTrace& try_trace,
-                                           IGetScratchInvocations& get_scratch_invocations, IReadRows& read_rows)
+REPLACEMENT_PREPARER::replacement_preparer(IDetectMention& detect_mention, IFindRoot& find_root, IGetSlack& get_slack,
+                                           ITryTrace& try_trace, IGetScratchInvocations& get_scratch_invocations,
+                                           IReadRows& read_rows)
     : detect_mention_(detect_mention)
+    , find_root_(find_root)
     , get_slack_(get_slack)
     , try_trace_(try_trace)
     , get_scratch_invocations_(get_scratch_invocations)
@@ -62,18 +65,21 @@ std::optional<cut_replacement> REPLACEMENT_PREPARER::try_prepare(
     if (!fits) return std::nullopt;
     if (detect_mention_.detect_mention(*candidate, trace.traced.body)) return std::nullopt;
 
+    std::vector<invocation*> roots;
     std::unordered_map<const invocation*, size_t> counters;
     for (const cut_row& row : trace.rows) {
-        const auto counter = counters.emplace(row.root, 0);
-        if (counter.second) counter.first->second = get_slack_.get_slack(row.root);
+        invocation* const root = find_root_.find_root(*row.row);
+        roots.push_back(root);
+        const auto counter = counters.emplace(root, 0);
+        if (counter.second) counter.first->second = get_slack_.get_slack(root);
         counter.first->second += row.freed_steps;
     }
 
     cut_replacement prepared{
         .replaced = trace.traced, .region = trace.region, .candidate = std::move(candidate), .rows = {}};
     size_t read_count = get_scratch_invocations_.get_scratch_invocations(trace.traced.body).size();
-    for (const cut_row& row : trace.rows)
-        if (!try_trace_row(prepared, row, counters.at(row.root), read_count)) return std::nullopt;
+    for (size_t index = 0; index < trace.rows.size(); ++index)
+        if (!try_trace_row(prepared, trace.rows[index], counters.at(roots[index]), read_count)) return std::nullopt;
     return prepared;
 }
 
