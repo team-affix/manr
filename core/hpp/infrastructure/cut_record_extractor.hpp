@@ -13,6 +13,7 @@
 #include "value_objects/extracted_cut.hpp"
 #include "value_objects/node_id.hpp"
 #include "value_objects/record.hpp"
+#include "debug_assert.hpp"
 
 // Extracts a cut's records in one invocation of its body, after its syntax was extracted: the interior's records move
 // into a new, accepted invocation of the helper, under their copies' IDs, which the planted call's record owns. The
@@ -57,8 +58,11 @@ invocation* CUT_RECORD_EXTRACTOR::extract_records(invocation& row, const cut& ex
     std::unique_ptr<invocation, invocation_releaser> helper_row =
         make_invocation_.make_invocation(made.helper_body, arguments);
     accept_invocation_.accept_invocation(helper_row.get());
-    for (size_t index = 0; index < taken.size(); ++index)
+    DEBUG_ASSERT(taken.size() == made.copied.size());
+    for (size_t index = 0; index < taken.size(); ++index) {
+        DEBUG_ASSERT(made.copied[index].first == region.interior[index]);
         helper_row->place_record(made.copied[index].second, std::move(taken[index]));
+    }
     for (size_t index = 0; index < made.edge_params.size(); ++index)
         helper_row->place_record(made.edge_params[index],
                                  record{.output = arguments[index], .steps = 0, .subcalls = {}});

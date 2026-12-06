@@ -49,10 +49,10 @@ bool CALL_INLINER::try_inline_call(body& caller, node_id call_node) {
     const std::vector<invocation*> rows = get_body_invocations_.get_body_invocations(&caller);
     std::vector<record> dropped;
     for (invocation* const row : rows) {
-        std::vector<record> taken = inline_records_.inline_records(*row, call_node, inlined.value());
         size_t removed_steps = k_call_steps;
-        for (size_t index = 1; index < taken.size(); ++index)
-            removed_steps += taken[index].steps;
+        for (const node_id erased : inlined.value().unread)
+            removed_steps += row->get_record(erased).steps;
+        std::vector<record> taken = inline_records_.inline_records(*row, call_node, inlined.value());
         dropped.insert(dropped.end(), std::make_move_iterator(taken.begin()), std::make_move_iterator(taken.end()));
         propagate_steps_.propagate_steps(*row, 0, removed_steps);
     }

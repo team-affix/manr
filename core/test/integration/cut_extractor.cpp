@@ -232,7 +232,8 @@ TEST_F(CutExtractorIntegrationTest, ACutBecomesAHelperAndACallToIt) {
     trace_model(syntax, 2);
     const size_t slack_before = slack_sum();
 
-    const definition_t helper = sut.try_extract_cut(cut{.body = syntax.get(), .root = inner, .frontier = {x}}, "helper");
+    const definition_t helper =
+        sut.try_extract_cut(cut{.body = syntax.get(), .root = inner, .frontier = {x}}, "helper");
     ASSERT_NE(helper, nullptr);
     EXPECT_EQ(helper->name, "helper");
     EXPECT_EQ(helper->function_type, binary_type);
@@ -300,7 +301,8 @@ TEST_F(CutExtractorIntegrationTest, ACutThatReadsAParamTwiceIsExtractedAndInline
     trace_model(syntax, 0);
     const size_t slack_before = slack_sum();
 
-    const definition_t helper = sut.try_extract_cut(cut{.body = syntax.get(), .root = doubled, .frontier = {}}, "helper");
+    const definition_t helper =
+        sut.try_extract_cut(cut{.body = syntax.get(), .root = doubled, .frontier = {}}, "helper");
     ASSERT_NE(helper, nullptr);
     EXPECT_EQ(helper->function_type, unary_type);
     expect_trace_is_fresh();
@@ -371,7 +373,8 @@ TEST_F(CutExtractorIntegrationTest, AnExtractedHelperCanStandInForAnotherCutThat
     syntax->set_root(root);
     trace_model(syntax, 2);
 
-    const definition_t helper = sut.try_extract_cut(cut{.body = syntax.get(), .root = inner, .frontier = {x}}, "helper");
+    const definition_t helper =
+        sut.try_extract_cut(cut{.body = syntax.get(), .root = inner, .frontier = {x}}, "helper");
     ASSERT_NE(helper, nullptr);
     const node_id planted = std::get<node::call>(syntax->get_node(root).content).children.front();
     std::optional<cut_replacement> prepared = preparer.try_prepare(

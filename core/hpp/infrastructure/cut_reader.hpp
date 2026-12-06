@@ -32,12 +32,12 @@ CUT_READER::cut_reader(IFindRegion& find_region, IFindSignature& find_signature,
 
 CUT_READER_TEMPLATE
 cut_trace CUT_READER::read_cut(const cut& read) {
-    cut_region region = find_region_.find_region(read);
-    cut_trace trace{.traced = read,
-                    .region = region,
-                    .signature = find_signature_.find_signature(read, region),
-                    .rows = read_rows_.read_rows(read, region, get_body_invocations_.get_body_invocations(read.body))};
-    return trace;
+    const cut_region region = find_region_.find_region(read);
+    return cut_trace{
+        .traced = read,
+        .region = region,
+        .signature = find_signature_.find_signature(read, region),
+        .rows = read_rows_.read_rows(read, region, get_body_invocations_.get_body_invocations(read.body))};
 }
 
 #undef CUT_READER_TEMPLATE

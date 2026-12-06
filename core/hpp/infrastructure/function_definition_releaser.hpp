@@ -10,10 +10,16 @@ struct function_definition_releaser {
     void operator()(const function_definition* released) const;
 };
 
-template<typename IEraseBody>
-void function_definition_releaser<IEraseBody>::operator()(const function_definition* released) const {
+#define FUNCTION_DEFINITION_RELEASER_TEMPLATE template<typename IEraseBody>
+#define FUNCTION_DEFINITION_RELEASER function_definition_releaser<IEraseBody>
+
+FUNCTION_DEFINITION_RELEASER_TEMPLATE
+void FUNCTION_DEFINITION_RELEASER::operator()(const function_definition* released) const {
     erase_body_->erase(released);
     delete released;
 }
+
+#undef FUNCTION_DEFINITION_RELEASER_TEMPLATE
+#undef FUNCTION_DEFINITION_RELEASER
 
 #endif

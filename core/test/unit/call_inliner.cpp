@@ -28,8 +28,8 @@ struct MockInlineRecords {
         taken.push_back(record{.output = {}, .steps = 40, .subcalls = {}});
         taken.back().subcalls.push_back(std::move(owned_next.back()));
         owned_next.pop_back();
-        taken.push_back(record{.output = {}, .steps = 3, .subcalls = {}});
-        taken.push_back(record{.output = {}, .steps = 4, .subcalls = {}});
+        for (const node_id erased : inlined.unread)
+            taken.push_back(row.take_record(erased));
         return taken;
     }
     std::vector<owned_t> owned_next;
@@ -42,7 +42,8 @@ struct MockPropagateSteps {
 };
 
 // The registry only builds inputs: two rows of the caller, and for each an invocation that the records the records
-// inliner says it took out will own. Each row's taken records are the call's (40 steps) and two unread ones (3, 4).
+// inliner says it took out will own. Each row has records at the unread nodes 2 and 1, of 3 and 4 steps, which the
+// records inliner mock takes out as the real one does.
 struct CallInlinerTest : public ::testing::Test {
     invocation_registry registry;
     NiceMock<MockTryInlineSyntax> try_inline_syntax;
@@ -63,6 +64,10 @@ struct CallInlinerTest : public ::testing::Test {
     void SetUp() override {
         inline_records.owned_next.push_back(registry.make_invocation(taken_body, {}));
         inline_records.owned_next.push_back(registry.make_invocation(taken_body, {}));
+        for (invocation* const row : rows) {
+            row->place_record(2, record{.output = {}, .steps = 3, .subcalls = {}});
+            row->place_record(1, record{.output = {}, .steps = 4, .subcalls = {}});
+        }
         ON_CALL(try_inline_syntax, try_inline_syntax(_, _)).WillByDefault(Return(std::optional<inlined_call>(inlined)));
         ON_CALL(get_body_invocations, get_body_invocations(caller.get())).WillByDefault(ReturnRef(rows));
     }
@@ -109,6 +114,13 @@ TEST_F(CallInlinerTest, TheRecordsTakenOutAreDroppedOnlyAfterTheLastRow) {
         });
     EXPECT_TRUE(sut.try_inline_call(*caller, 4));
     EXPECT_TRUE(registry.get_scratch_invocations(taken_body.get()).empty());
+}
+
+TEST_F(CallInlinerTest, TheUnreadArgumentsStepsAreReadBeforeTheirRecordsAreTakenOut) {
+    EXPECT_CALL(propagate_steps, propagate_steps(Ref(*first_row), 0, 8)).Times(1);
+    EXPECT_CALL(propagate_steps, propagate_steps(Ref(*second_row), 0, 8)).Times(1);
+    EXPECT_TRUE(sut.try_inline_call(*caller, 4));
+    EXPECT_TRUE(first_row->get_records().empty());
 }
 
 TEST_F(CallInlinerTest, ACallerNeverInvokedIsInlinedInSyntaxAlone) {
