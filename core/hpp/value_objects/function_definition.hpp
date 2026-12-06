@@ -2,22 +2,23 @@
 #define FUNCTION_DEFINITION_HPP
 
 #include <any>
+#include <cstddef>
 #include <functional>
 #include <string>
-#include <variant>
-#include "value_objects/context_id.hpp"
-#include "value_objects/function_signature.hpp"
+#include "value_objects/type.hpp"
 
-// What a call node can point to: the name it prints as, its signature, and how it runs. A primitive runs a callable
-// that computes the result from the argument values (`signature.parameter_types.size()` of them); a body runs the
-// syntax the function pool holds under its ID. A definition never changes and its address is its identity, so it is
-// never compared itself and has no `operator<=>`.
+struct record;
+
+// What a call or a reference names: the name it prints as, its function type, and how it runs. Every definition runs
+// the same way, by its callable, whether it is a primitive or a body. The callable is handed the record being computed
+// (`owner`, where the invocations it makes are kept), the steps the data row has left, and the argument values, one per
+// parameter of the type. A definition never changes and its address is its identity, so it has no `operator<=>`.
 struct function_definition {
-    using primitive = std::function<std::any(const std::any* args)>;
+    using callable_t = std::function<std::any(record& owner, size_t& remaining_steps, const std::any* arguments)>;
 
     std::string name;
-    function_signature signature;
-    std::variant<primitive, context_id> implementation;
+    const type* function_type;
+    callable_t callable;
 };
 
 #endif

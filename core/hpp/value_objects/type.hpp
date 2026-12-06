@@ -1,15 +1,17 @@
 #ifndef TYPE_HPP
 #define TYPE_HPP
 
-#include <any>
-#include <cstddef>
-#include <functional>
+#include <compare>
+#include <typeindex>
+#include <variant>
+#include "value_objects/function_signature.hpp"
 
-// How two values of one type are compared and hashed. Made by the domain that defines the type and stored in the type
-// table under the type's C++ `std::type_index`. Holds callables, so it has no `operator<=>`.
+// The type of a value: a base type, which is the C++ type of the payload, or a function type, which is a signature of
+// types. Types are interned in the type pool and then named by address, so a function type refers to its parts and no
+// type contains itself.
 struct type {
-    std::function<bool(const std::any&, const std::any&)> equals;
-    std::function<size_t(const std::any&)> hash;
+    std::variant<std::type_index, function_signature> content;
+    auto operator<=>(const type&) const = default;
 };
 
 #endif

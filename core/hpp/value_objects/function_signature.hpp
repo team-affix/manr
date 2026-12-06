@@ -2,14 +2,14 @@
 #define FUNCTION_SIGNATURE_HPP
 
 #include <compare>
-#include <typeindex>
 #include <vector>
 
-// The types a function takes and the type it returns, each the C++ type of the payload. Types are compared by these
-// keys alone; how a type compares and hashes its values is looked up in the type table.
+struct type;
+
+// The types a function takes and the type it returns. Types are interned, so they are named and compared by address.
 struct function_signature {
-    std::vector<std::type_index> parameter_types;
-    std::type_index return_type;
+    std::vector<const type*> parameter_types;
+    const type* return_type;
     auto operator<=>(const function_signature&) const = default;
 };
 

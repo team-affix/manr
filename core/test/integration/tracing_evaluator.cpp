@@ -1,297 +1,254 @@
-#include <algorithm>
 #include <any>
 #include <memory>
-#include <stdexcept>
+#include <typeindex>
+#include <utility>
 #include <vector>
 #include <gtest/gtest.h>
-#include "infrastructure/function_pool.hpp"
+#include "infrastructure/body_definition_maker.hpp"
+#include "infrastructure/body_table.hpp"
+#include "infrastructure/function_value_applier.hpp"
 #include "infrastructure/invocation_registry.hpp"
-#include "infrastructure/node_pool.hpp"
-#include "infrastructure/node_position_pool.hpp"
+#include "infrastructure/node_id_maker.hpp"
+#include "infrastructure/node_type_finder.hpp"
+#include "infrastructure/primitive_definition_maker.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
+#include "infrastructure/type_pool.hpp"
+#include "value_objects/evaluation_failure.hpp"
 
 namespace {
 
 using owned_t = std::unique_ptr<invocation, invocation_releaser>;
-using evaluator_t = tracing_evaluator<function_pool, invocation_registry, node_position_pool>;
+using definition_t = std::shared_ptr<const function_definition>;
+using evaluator_t = tracing_evaluator<invocation_registry>;
+using body_definition_maker_t =
+    body_definition_maker<evaluator_t, node_type_finder, type_pool, body_table, body_table>;
 
-// model(x, y) = add(sq(x), sq(y)), where sq is a body, sq(a) = mul(a, a); the two calls to sq are evaluated on their
-// own, and every invocation lands in the registry.
+// The evaluator with real bodies, definitions, invocations and the registry. Declared in dependency order: what is
+// destroyed last comes first.
 struct TracingEvaluatorIntegrationTest : public ::testing::Test {
-    node_pool nodes;
-    node_position_pool positions;
-    function_pool bodies;
-    invocation_registry main;
-    invocation_registry scratch;
-    evaluator_t sut{bodies, main, positions};
-    evaluator_t checking{bodies, scratch, positions};
+    type_pool types;
+    body_table bodies;
+    invocation_registry registry;
+    node_id_maker ids;
+    node_type_finder type_finder;
+    function_value_applier applier;
+    primitive_definition_maker primitives;
+    evaluator_t sut{registry};
+    body_definition_maker_t body_definitions{sut, type_finder, types, bodies, bodies};
 
-    function_definition add{
-        .name = "add",
-        .signature = {.parameter_types = {typeid(int), typeid(int)}, .return_type = typeid(int)},
-        .implementation = function_definition::primitive([](const std::any* args) {
-            return std::any(std::any_cast<int>(args[0]) + std::any_cast<int>(args[1]));
-        }),
-    };
-    function_definition mul{
-        .name = "mul",
-        .signature = {.parameter_types = {typeid(int), typeid(int)}, .return_type = typeid(int)},
-        .implementation = function_definition::primitive([](const std::any* args) {
-            return std::any(std::any_cast<int>(args[0]) * std::any_cast<int>(args[1]));
-        }),
-    };
+    const type* int_type = types.intern(type{.content = std::type_index(typeid(int))});
+    const type* constant_type = function_type({}, int_type);
+    const type* unary_type = function_type({int_type}, int_type);
+    const type* binary_type = function_type({int_type, int_type}, int_type);
 
-    function_definition checked_halve{
-        .name = "checked_halve",
-        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
-        .implementation = function_definition::primitive([](const std::any* args) {
-            const int value = std::any_cast<int>(args[0]);
-            if (value % 2 != 0) throw std::invalid_argument("odd");
-            return std::any(value / 2);
-        }),
-    };
+    definition_t one = primitives.make_primitive_definition(
+        "one", constant_type, [](record&, size_t&, const std::any*) { return std::any(1); });
+    definition_t add = primitives.make_primitive_definition(
+        "add", binary_type, [](record&, size_t&, const std::any* arguments) {
+            return std::any(std::any_cast<int>(arguments[0]) + std::any_cast<int>(arguments[1]));
+        });
+    definition_t multiply = primitives.make_primitive_definition(
+        "multiply", binary_type, [](record&, size_t&, const std::any* arguments) {
+            return std::any(std::any_cast<int>(arguments[0]) * std::any_cast<int>(arguments[1]));
+        });
+    // apply_twice(f, x) = f(f(x)): a higher-order primitive, applying the function it is given.
+    definition_t apply_twice = primitives.make_primitive_definition(
+        "apply_twice", function_type({unary_type, int_type}, int_type),
+        [this](record& owner, size_t& remaining_steps, const std::any* arguments) {
+            const function_value applied = std::any_cast<function_value>(arguments[0]);
+            const std::any once = applier.apply_function_value(applied, owner, remaining_steps, {arguments[1]});
+            return applier.apply_function_value(applied, owner, remaining_steps, {once});
+        });
 
-    const node* p0 = nodes.intern(node{.content = node::param{.index = 0}});
-    const node* p1 = nodes.intern(node{.content = node::param{.index = 1}});
-    const node* product = nodes.intern(node{.content = node::call{.definition = &mul, .children = {p0, p0}}});
-    context_id sq_id = bodies.insert(product);
-    function_definition sq{
-        .name = "sq",
-        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
-        .implementation = sq_id,
-    };
-    const node* sq_x = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p0}}});
-    const node* sq_y = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p1}}});
-    const node* root = nodes.intern(node{.content = node::call{.definition = &add, .children = {sq_x, sq_y}}});
-    context_id model_id = bodies.insert(root);
-
-    std::shared_ptr<const node_position> at(const std::vector<size_t>& steps) {
-        std::shared_ptr<const node_position> built = nullptr;
-        for (const size_t index : steps)
-            built = positions.make_node_position(built, index);
-        return built;
+    const type* function_type(std::vector<const type*> parameter_types, const type* return_type) {
+        return types.intern(type{.content = function_signature{.parameter_types = std::move(parameter_types),
+                                                               .return_type = return_type}});
     }
-
-    static int output(const invocation& made, const std::shared_ptr<const node_position>& where) {
-        return std::any_cast<int>(made.outputs.at(where));
+    node_id param(body& syntax, size_t index) {
+        const node_id id = ids.make_node_id();
+        syntax.insert_node(id, node{.content = node::param{.index = index}});
+        return id;
+    }
+    node_id call(body& syntax, definition_t definition, std::vector<node_id> children) {
+        const node_id id = ids.make_node_id();
+        syntax.insert_node(id,
+                           node{.content = node::call{.definition = std::move(definition),
+                                                      .children = std::move(children)}});
+        return id;
+    }
+    node_id reference(body& syntax, definition_t definition) {
+        const node_id id = ids.make_node_id();
+        syntax.insert_node(id, node{.content = node::reference{.definition = std::move(definition)}});
+        return id;
+    }
+    // increment(y) = add(y, one())
+    definition_t make_increment() {
+        const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type});
+        syntax->set_root(call(*syntax, add, {param(*syntax, 0), call(*syntax, one, {})}));
+        return body_definitions.make_body_definition("increment", syntax);
+    }
+    size_t spent(invocation& made) const {
+        size_t steps = 0;
+        for (const auto& [id, kept] : made.get_records())
+            steps += kept.steps;
+        return steps;
     }
 };
 
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, TheModelGivesItsValueAtTheRoot) {
-    const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    EXPECT_EQ(output(*row, nullptr), 9 + 16);
+TEST_F(TracingEvaluatorIntegrationTest, ArithmeticOverParamsAndConstants) {
+    // (x + 1) * y
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type, int_type});
+    const node_id sum = call(*syntax, add, {param(*syntax, 0), call(*syntax, one, {})});
+    const node_id product = call(*syntax, multiply, {sum, param(*syntax, 1)});
+    syntax->set_root(product);
+    size_t remaining_steps = 100;
+    const owned_t made = sut.evaluate(syntax, {std::any(4), std::any(6)}, remaining_steps);
+    EXPECT_EQ(std::any_cast<int>(made->get_record(sum).output), 5);
+    EXPECT_EQ(std::any_cast<int>(made->get_record(product).output), 30);
+    EXPECT_EQ(made->get_records().size(), syntax->get_nodes().size());
+    EXPECT_EQ(remaining_steps, 97u);
+    EXPECT_EQ(spent(*made), 3u);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, EachCallToABodyIsASubcallWithItsOwnRows) {
-    const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    ASSERT_EQ(row->subcalls.size(), 2u);
-    const invocation& first = *row->subcalls.at(at({0}));
-    const invocation& second = *row->subcalls.at(at({1}));
-    EXPECT_EQ(std::any_cast<int>(first.arguments.at(0)), 3);
-    EXPECT_EQ(std::any_cast<int>(second.arguments.at(0)), 4);
-    EXPECT_EQ(output(first, at({0})), 3);
-    EXPECT_EQ(output(first, at({1})), 3);
-    EXPECT_EQ(output(second, nullptr), 16);
+TEST_F(TracingEvaluatorIntegrationTest, ACallToABodyMakesAnInvocationOwnedByTheCallsRecord) {
+    // model(x) = increment(x) * x
+    const definition_t increment = make_increment();
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type});
+    const node_id incremented = call(*syntax, increment, {param(*syntax, 0)});
+    syntax->set_root(call(*syntax, multiply, {incremented, param(*syntax, 0)}));
+    size_t remaining_steps = 100;
+    const owned_t made = sut.evaluate(syntax, {std::any(4)}, remaining_steps);
+
+    EXPECT_EQ(std::any_cast<int>(made->get_record(syntax->get_root()).output), 20);
+    record& call_record = made->get_record(incremented);
+    ASSERT_EQ(call_record.subcalls.size(), 1u);
+    invocation& subcall = *call_record.subcalls.front();
+    EXPECT_EQ(subcall.get_callee().get(), bodies.get(increment.get()));
+    EXPECT_EQ(subcall.get_site(), (call_site{.caller = made.get(), .node = incremented}));
+    EXPECT_EQ(std::any_cast<int>(subcall.get_arguments().at(0)), 4);
+    EXPECT_EQ(std::any_cast<int>(subcall.get_record(subcall.get_callee()->get_root()).output), 5);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, EveryInvocationOfEveryDataRowIsInTheRegistry) {
-    std::vector<owned_t> rows;
-    for (const int value : {1, 2, 3})
-        rows.push_back(sut.evaluate(model_id, root, {std::any(value), std::any(10 * value)}));
-    EXPECT_EQ(main.get_context_invocations(model_id).size(), 3u);
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 6u);
-    for (const invocation* made : main.get_context_invocations(sq_id)) {
-        const int argument = std::any_cast<int>(made->arguments.at(0));
-        EXPECT_EQ(output(*made, nullptr), argument * argument);
-    }
+TEST_F(TracingEvaluatorIntegrationTest, ACallsStepsAreItsOwnCallPlusWhatItsInvocationSpent) {
+    const definition_t increment = make_increment();
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type});
+    const node_id incremented = call(*syntax, increment, {param(*syntax, 0)});
+    syntax->set_root(call(*syntax, multiply, {incremented, param(*syntax, 0)}));
+    size_t remaining_steps = 100;
+    const owned_t made = sut.evaluate(syntax, {std::any(4)}, remaining_steps);
+
+    record& call_record = made->get_record(incremented);
+    EXPECT_EQ(spent(*call_record.subcalls.front()), 2u);
+    EXPECT_EQ(call_record.steps, 3u);
+    EXPECT_EQ(made->get_record(syntax->get_root()).steps, 1u);
+    EXPECT_EQ(spent(*made), 4u);
+    EXPECT_EQ(remaining_steps, 96u);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, DroppingADataRowUnwindsEverythingItCalled) {
-    owned_t first = sut.evaluate(model_id, root, {std::any(1), std::any(2)});
-    const owned_t second = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    first.reset();
-    EXPECT_EQ(main.get_context_invocations(model_id).size(), 1u);
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 2u);
+TEST_F(TracingEvaluatorIntegrationTest, EveryInvocationMadeIsScratchUnderItsBody) {
+    const definition_t increment = make_increment();
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type});
+    const node_id first = call(*syntax, increment, {param(*syntax, 0)});
+    syntax->set_root(call(*syntax, increment, {first}));
+    size_t remaining_steps = 100;
+    const owned_t made = sut.evaluate(syntax, {std::any(4)}, remaining_steps);
+    EXPECT_EQ(std::any_cast<int>(made->get_record(syntax->get_root()).output), 6);
+    EXPECT_EQ(registry.get_scratch_invocations(bodies.get(increment.get())).size(), 2u);
+    EXPECT_EQ(registry.get_scratch_invocations(syntax.get()).size(), 1u);
+    EXPECT_TRUE(registry.get_body_invocations(syntax.get()).empty());
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, PositionsAreSharedAcrossContextsAndRows) {
-    const owned_t first = sut.evaluate(model_id, root, {std::any(1), std::any(2)});
-    const owned_t second = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    const std::shared_ptr<const node_position> in_model = first->outputs.find(at({0, 0}))->first;
-    const std::shared_ptr<const node_position> in_sq = first->subcalls.at(at({0}))->outputs.find(at({0}))->first;
-    EXPECT_EQ(in_model, at({0, 0}));
-    EXPECT_EQ(in_sq, at({0}));
-    EXPECT_EQ(second->outputs.find(at({0, 0}))->first, in_model);
+TEST_F(TracingEvaluatorIntegrationTest, AHigherOrderPrimitiveOwnsTheInvocationsOfTheFunctionItApplies) {
+    // model(x) = apply_twice(increment, x)
+    const definition_t increment = make_increment();
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type});
+    const node_id applied = call(*syntax, apply_twice, {reference(*syntax, increment), param(*syntax, 0)});
+    syntax->set_root(applied);
+    size_t remaining_steps = 100;
+    const owned_t made = sut.evaluate(syntax, {std::any(4)}, remaining_steps);
+
+    record& call_record = made->get_record(applied);
+    EXPECT_EQ(std::any_cast<int>(call_record.output), 6);
+    ASSERT_EQ(call_record.subcalls.size(), 2u);
+    EXPECT_EQ(std::any_cast<int>(call_record.subcalls[0]->get_arguments().at(0)), 4);
+    EXPECT_EQ(std::any_cast<int>(call_record.subcalls[1]->get_arguments().at(0)), 5);
+    for (const owned_t& subcall : call_record.subcalls)
+        EXPECT_EQ(subcall->get_site(), (call_site{.caller = made.get(), .node = applied}));
+    // apply_twice itself, then twice: the call of increment and its two calls.
+    EXPECT_EQ(call_record.steps, 7u);
+    EXPECT_EQ(remaining_steps, 93u);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, AnInternedCallAtTwoPositionsMakesTwoSubcalls) {
-    const node* twice = nodes.intern(node{.content = node::call{.definition = &add, .children = {sq_x, sq_x}}});
-    const owned_t row = sut.evaluate(model_id, twice, {std::any(5), std::any(0)});
-    ASSERT_EQ(row->subcalls.size(), 2u);
-    EXPECT_NE(row->subcalls.at(at({0})).get(), row->subcalls.at(at({1})).get());
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 2u);
-    EXPECT_EQ(output(*row, nullptr), 50);
-}
-
-TEST_F(TracingEvaluatorIntegrationTest, ACandidateCheckedAgainstTheScratchRegistryLeavesMainUntouched) {
-    const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    const node* candidate = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p0}}});
+TEST_F(TracingEvaluatorIntegrationTest, AFunctionValueKeepsItsDefinitionAlive) {
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{});
     {
-        const owned_t checked = checking.evaluate(model_id, candidate, {std::any(3)});
-        EXPECT_EQ(output(*checked, nullptr), 9);
-        EXPECT_EQ(main.get_context_invocations(sq_id).size(), 2u);
-        EXPECT_EQ(scratch.get_context_invocations(sq_id).size(), 1u);
+        const definition_t increment = make_increment();
+        syntax->set_root(reference(*syntax, increment));
     }
-    EXPECT_TRUE(scratch.get_context_invocations(sq_id).empty());
-    EXPECT_TRUE(scratch.get_context_invocations(model_id).empty());
+    size_t remaining_steps = 100;
+    owned_t made = sut.evaluate(syntax, {}, remaining_steps);
+    const function_value output = std::any_cast<function_value>(made->get_record(syntax->get_root()).output);
+    made.reset();
+    syntax->erase_node(syntax->get_root());
+    EXPECT_NE(bodies.get(output.definition.get()), nullptr);
+    record owner{.output = {}, .steps = 0, .subcalls = {}};
+    EXPECT_EQ(std::any_cast<int>(applier.apply_function_value(output, owner, remaining_steps, {std::any(8)})), 9);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, AnAcceptedCandidatesSubcallIsImportedUnderItsRow) {
-    const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    const node* candidate = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p0}}});
-    owned_t checked = checking.evaluate(model_id, candidate, {std::any(3)});
-    owned_t result = std::move(checked->subcalls.at(nullptr));
-    main.import_invocation(result);
-    row->subcalls.at(at({0})) = std::move(result);
-    EXPECT_TRUE(scratch.get_context_invocations(sq_id).empty());
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 2u);
-    EXPECT_EQ(output(*row->subcalls.at(at({0})), nullptr), 9);
+TEST_F(TracingEvaluatorIntegrationTest, ABodyDefinitionLeavesTheBodyTableWhenNothingNamesIt) {
+    const function_definition* watched = nullptr;
+    {
+        const definition_t increment = make_increment();
+        watched = increment.get();
+        EXPECT_NE(bodies.get(watched), nullptr);
+    }
+    EXPECT_EQ(bodies.get(watched), nullptr);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, OutputsMatchDirectComputationOnManyRows) {
-    for (int first = -5; first <= 5; ++first) {
-        for (int second = -5; second <= 5; ++second) {
-            const owned_t row = sut.evaluate(model_id, root, {std::any(first), std::any(second)});
-            EXPECT_EQ(output(*row, nullptr), first * first + second * second);
-            EXPECT_EQ(output(*row, at({0})), first * first);
-            EXPECT_EQ(output(*row, at({1})), second * second);
+TEST_F(TracingEvaluatorIntegrationTest, AnInvocationOutlivesTheDefinitionOfItsBody) {
+    owned_t made;
+    {
+        const definition_t increment = make_increment();
+        size_t remaining_steps = 100;
+        record owner{.output = {}, .steps = 0, .subcalls = {}};
+        const std::any argument = 4;
+        increment->callable(owner, remaining_steps, &argument);
+        made = std::move(owner.subcalls.front());
+    }
+    EXPECT_EQ(std::any_cast<int>(made->get_record(made->get_callee()->get_root()).output), 5);
+}
+
+TEST_F(TracingEvaluatorIntegrationTest, RunningOutOfStepsAtAnyDepthThrowsAndLeavesNoInvocation) {
+    // model(x) = apply_twice(increment, x) * x spends 8 steps.
+    const definition_t increment = make_increment();
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type});
+    const node_id applied = call(*syntax, apply_twice, {reference(*syntax, increment), param(*syntax, 0)});
+    syntax->set_root(call(*syntax, multiply, {applied, param(*syntax, 0)}));
+    for (size_t step_budget = 0; step_budget < 8; ++step_budget) {
+        size_t remaining_steps = step_budget;
+        try {
+            sut.evaluate(syntax, {std::any(4)}, remaining_steps);
+            FAIL() << "budget " << step_budget;
+        } catch (const evaluation_failure& failure) {
+            EXPECT_EQ(failure.reason, evaluation_failure::reason_t::step_budget_exhausted);
         }
+        EXPECT_EQ(remaining_steps, 0u);
+        EXPECT_TRUE(registry.get_scratch_invocations(syntax.get()).empty());
+        EXPECT_TRUE(registry.get_scratch_invocations(bodies.get(increment.get())).empty());
     }
-    EXPECT_TRUE(main.get_context_invocations(model_id).empty());
-    EXPECT_TRUE(main.get_context_invocations(sq_id).empty());
+    size_t remaining_steps = 8;
+    const owned_t made = sut.evaluate(syntax, {std::any(4)}, remaining_steps);
+    EXPECT_EQ(std::any_cast<int>(made->get_record(syntax->get_root()).output), 24);
+    EXPECT_EQ(remaining_steps, 0u);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, EqualArgumentsMakeSeparateInvocations) {
-    const owned_t first = sut.evaluate(model_id, root, {std::any(2), std::any(2)});
-    const owned_t second = sut.evaluate(model_id, root, {std::any(2), std::any(2)});
-    EXPECT_EQ(main.get_context_invocations(model_id).size(), 2u);
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 4u);
-}
-
-TEST_F(TracingEvaluatorIntegrationTest, ABodyCalledFromTwoContextsGathersRowsFromBoth) {
-    const node* via_sq = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p0}}});
-    const context_id wrapper_id = bodies.insert(via_sq);
-    const function_definition wrapper{
-        .name = "wrapper",
-        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
-        .implementation = wrapper_id,
-    };
-    const node* top = nodes.intern(node{.content = node::call{.definition = &add, .children = {
-        sq_x,
-        nodes.intern(node{.content = node::call{.definition = &wrapper, .children = {p1}}}),
-    }}});
-    const owned_t row = sut.evaluate(model_id, top, {std::any(3), std::any(4)});
-    EXPECT_EQ(output(*row, nullptr), 25);
-    EXPECT_EQ(main.get_context_invocations(wrapper_id).size(), 1u);
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 2u);
-    std::vector<int> arguments;
-    for (const invocation* made : main.get_context_invocations(sq_id))
-        arguments.push_back(std::any_cast<int>(made->arguments.at(0)));
-    std::sort(arguments.begin(), arguments.end());
-    EXPECT_EQ(arguments, (std::vector<int>{3, 4}));
-}
-
-TEST_F(TracingEvaluatorIntegrationTest, AChainOfBodiesEachCallingTheNextIsTracedToTheBottom) {
-    std::vector<context_id> chain;
-    std::vector<std::unique_ptr<function_definition>> definitions;
-    const node* below = product;
-    context_id below_id = sq_id;
-    for (int depth = 0; depth < 100; ++depth) {
-        definitions.push_back(std::make_unique<function_definition>(function_definition{
-            .name = "level",
-            .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
-            .implementation = below_id,
-        }));
-        below = nodes.intern(node{.content = node::call{.definition = definitions.back().get(), .children = {p0}}});
-        below_id = bodies.insert(below);
-        chain.push_back(below_id);
-    }
-    const owned_t top = sut.evaluate(below_id, below, {std::any(6)});
-    EXPECT_EQ(output(*top, nullptr), 36);
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 1u);
-    for (const context_id level : chain)
-        EXPECT_EQ(main.get_context_invocations(level).size(), 1u);
-    const invocation* walk = top.get();
-    size_t depth = 0;
-    while (!walk->subcalls.empty()) {
-        walk = walk->subcalls.at(nullptr).get();
-        ++depth;
-    }
-    EXPECT_EQ(depth, 100u);
-    EXPECT_EQ(walk->context, sq_id);
-}
-
-TEST_F(TracingEvaluatorIntegrationTest, RewritingABodyInThePoolChangesTheNextTrace) {
-    const owned_t before = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    EXPECT_EQ(output(*before, nullptr), 25);
-    bodies.set(sq_id, nodes.intern(node{.content = node::call{.definition = &add, .children = {p0, p0}}}));
-    const owned_t after = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    EXPECT_EQ(output(*after, nullptr), 14);
-    EXPECT_EQ(output(*before, nullptr), 25);
-}
-
-TEST_F(TracingEvaluatorIntegrationTest, AFailureDeepInATraceLeavesTheRegistryClean) {
-    const node* halved = nodes.intern(node{.content = node::call{.definition = &checked_halve, .children = {p0}}});
-    const context_id halve_id = bodies.insert(halved);
-    const function_definition halve{
-        .name = "halve",
-        .signature = {.parameter_types = {typeid(int)}, .return_type = typeid(int)},
-        .implementation = halve_id,
-    };
-    const node* top = nodes.intern(node{.content = node::call{.definition = &add, .children = {
-        sq_x,
-        nodes.intern(node{.content = node::call{.definition = &halve, .children = {p1}}}),
-    }}});
-    EXPECT_THROW(sut.evaluate(model_id, top, {std::any(3), std::any(5)}), std::invalid_argument);
-    EXPECT_TRUE(main.get_context_invocations(model_id).empty());
-    EXPECT_TRUE(main.get_context_invocations(sq_id).empty());
-    EXPECT_TRUE(main.get_context_invocations(halve_id).empty());
-    const owned_t fine = sut.evaluate(model_id, top, {std::any(3), std::any(6)});
-    EXPECT_EQ(output(*fine, nullptr), 12);
-}
-
-TEST_F(TracingEvaluatorIntegrationTest, ARejectedCandidateLeavesBothRegistriesAsTheyWere) {
-    const owned_t row = sut.evaluate(model_id, root, {std::any(3), std::any(4)});
-    const node* candidate = nodes.intern(node{.content = node::call{.definition = &add, .children = {sq_x, sq_x}}});
-    {
-        const owned_t checked = checking.evaluate(model_id, candidate, {std::any(3), std::any(4)});
-        EXPECT_NE(output(*checked, nullptr), output(*row, nullptr));
-        EXPECT_EQ(scratch.get_context_invocations(sq_id).size(), 2u);
-    }
-    EXPECT_TRUE(scratch.get_context_invocations(sq_id).empty());
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 2u);
-    EXPECT_EQ(main.get_context_invocations(model_id).size(), 1u);
-}
-
-TEST_F(TracingEvaluatorIntegrationTest, AnAcceptedCandidatePerRowIsImportedUnderEachRow) {
-    std::vector<owned_t> rows;
-    for (const int value : {1, 2, 3})
-        rows.push_back(sut.evaluate(model_id, root, {std::any(value), std::any(value)}));
-    const node* candidate = nodes.intern(node{.content = node::call{.definition = &sq, .children = {p0}}});
-    for (owned_t& row : rows) {
-        owned_t checked = checking.evaluate(model_id, candidate, row->arguments);
-        owned_t result = std::move(checked->subcalls.at(nullptr));
-        main.import_invocation(result);
-        row->subcalls.at(at({1})) = std::move(result);
-    }
-    EXPECT_TRUE(scratch.get_context_invocations(sq_id).empty());
-    EXPECT_EQ(main.get_context_invocations(sq_id).size(), 6u);
-    for (const owned_t& row : rows) {
-        const int value = std::any_cast<int>(row->arguments.at(0));
-        EXPECT_EQ(output(*row->subcalls.at(at({1})), nullptr), value * value);
-    }
-    rows.clear();
-    EXPECT_TRUE(main.get_context_invocations(sq_id).empty());
+TEST_F(TracingEvaluatorIntegrationTest, ABodysTypeIsReadOffItsSyntax) {
+    const definition_t increment = make_increment();
+    EXPECT_EQ(increment->function_type, unary_type);
+    const std::shared_ptr<body> syntax = std::make_shared<body>(std::vector<const type*>{int_type});
+    syntax->set_root(reference(*syntax, increment));
+    const definition_t returns_function = body_definitions.make_body_definition("returns_function", syntax);
+    EXPECT_EQ(returns_function->function_type, function_type({int_type}, unary_type));
 }
