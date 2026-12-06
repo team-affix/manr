@@ -9,7 +9,7 @@
 
 // Finds what a cut covers by walking its body from the cut's root down to its frontier.
 struct cut_region_finder {
-    cut_region find_region(const cut& found) const;
+    cut_region find_region(const cut& searched) const;
 private:
     using set_t = std::unordered_set<node_id>;
 

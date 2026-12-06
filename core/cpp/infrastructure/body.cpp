@@ -7,7 +7,7 @@
 
 body::body(std::vector<const type*> parameter_types)
     : parameter_types_(std::move(parameter_types))
-    , root_(0)
+    , root_(std::nullopt)
     , nodes_()
     , parents_() {}
 
@@ -16,7 +16,7 @@ const std::vector<const type*>& body::get_parameter_types() const {
 }
 
 node_id body::get_root() const {
-    return root_;
+    return root_.value();
 }
 
 void body::set_root(node_id root) {
@@ -34,24 +34,24 @@ const std::unordered_map<node_id, node>& body::get_nodes() const {
 }
 
 void body::insert_node(node_id id, node inserted) {
-    const node::call* call = std::get_if<node::call>(&inserted.content);
-    if (call != nullptr)
-        for (const node_id child : call->children)
-            parents_[child] = id;
-    [[maybe_unused]] const bool was_inserted = nodes_.emplace(id, std::move(inserted)).second;
-    DEBUG_ASSERT(was_inserted);
+    DEBUG_ASSERT(!nodes_.contains(id));
+    const node& kept = nodes_.emplace(id, std::move(inserted)).first->second;
+    const node::call* call = std::get_if<node::call>(&kept.content);
+    if (call == nullptr) return;
+    for (const node_id child : call->children)
+        parents_[child] = id;
 }
 
 void body::erase_node(node_id id) {
     const auto found = nodes_.find(id);
     DEBUG_ASSERT(found != nodes_.end());
     const node::call* call = std::get_if<node::call>(&found->second.content);
-    if (call != nullptr)
-        for (const node_id child : call->children) {
-            const auto parent = parents_.find(child);
-            const bool still_its_child = parent != parents_.end() && parent->second == id;
-            if (still_its_child) parents_.erase(parent);
-        }
+    const std::vector<node_id> children = call == nullptr ? std::vector<node_id>() : call->children;
+    for (const node_id child : children) {
+        const auto parent = parents_.find(child);
+        const bool still_its_child = parent != parents_.end() && parent->second == id;
+        if (still_its_child) parents_.erase(parent);
+    }
     parents_.erase(id);
     nodes_.erase(found);
 }
@@ -60,7 +60,7 @@ void body::replace_node(node_id replaced, node_id replacement) {
     DEBUG_ASSERT(nodes_.contains(replacement));
     const auto parent = parents_.find(replaced);
     if (parent == parents_.end()) {
-        DEBUG_ASSERT(root_ == replaced);
+        DEBUG_ASSERT(root_.has_value() && root_.value() == replaced);
         root_ = replacement;
         parents_.erase(replacement);
         return;

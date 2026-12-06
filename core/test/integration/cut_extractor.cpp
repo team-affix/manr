@@ -24,6 +24,7 @@
 #include "infrastructure/data_row_store.hpp"
 #include "infrastructure/example_tracer.hpp"
 #include "infrastructure/function_value_applier.hpp"
+#include "infrastructure/invocation_accepter.hpp"
 #include "infrastructure/invocation_registry.hpp"
 #include "infrastructure/mention_detector.hpp"
 #include "infrastructure/model_tracer.hpp"
@@ -32,7 +33,9 @@
 #include "infrastructure/primitive_definition_maker.hpp"
 #include "infrastructure/replacement_preparer.hpp"
 #include "infrastructure/root_finder.hpp"
+#include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_propagator.hpp"
+#include "infrastructure/survivor_finder.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/type_pool.hpp"
 #include "infrastructure/type_table.hpp"
@@ -48,30 +51,34 @@ using body_definition_maker_t =
     body_definition_maker<evaluator_t, node_type_finder, type_pool, body_table, body_table>;
 using value_comparer_t = value_comparer<type_table>;
 using example_tracer_t = example_tracer<value_comparer_t>;
-using model_tracer_t = model_tracer<example_tracer_t, invocation_registry, data_row_store>;
+using invocation_accepter_t = invocation_accepter<invocation_registry>;
+using slack_finder_t = slack_finder<data_row_store, data_row_store>;
+using model_tracer_t = model_tracer<example_tracer_t, invocation_accepter_t, data_row_store, data_row_store>;
 using cut_signature_finder_t = cut_signature_finder<node_type_finder>;
-using cut_reader_t = cut_reader<cut_region_finder, cut_signature_finder_t, invocation_registry, cut_row_reader>;
+using cut_reader_t =
+    cut_reader<cut_region_finder, cut_signature_finder_t, invocation_registry, survivor_finder, cut_row_reader>;
 using mention_detector_t = mention_detector<body_table>;
 using replacement_preparer_t =
-    replacement_preparer<mention_detector_t, root_finder, data_row_store, example_tracer_t, invocation_registry,
-                         cut_row_reader>;
+    replacement_preparer<mention_detector_t, root_finder, slack_finder_t, example_tracer_t, invocation_registry,
+                         survivor_finder, cut_row_reader>;
 using step_propagator_t = step_propagator<data_row_store, data_row_store>;
 using cut_syntax_replacer_t = cut_syntax_replacer<node_id_maker>;
 using cut_replacer_t =
-    cut_replacer<cut_syntax_replacer_t, cut_record_replacer, invocation_registry, step_propagator_t>;
+    cut_replacer<cut_syntax_replacer_t, cut_record_replacer, invocation_accepter_t, step_propagator_t>;
 using call_syntax_inliner_t = call_syntax_inliner<body_table, node_id_maker>;
 using call_inliner_t =
-    call_inliner<call_syntax_inliner_t, call_record_inliner, invocation_registry, step_propagator_t>;
+    call_inliner<call_syntax_inliner_t, call_record_inliner, invocation_registry, survivor_finder,
+                 step_propagator_t>;
 using cut_syntax_extractor_t = cut_syntax_extractor<node_id_maker, body_definition_maker_t, cut_syntax_replacer_t>;
 using cut_record_extractor_t = cut_record_extractor<cut_record_replacer, invocation_registry, invocation_registry>;
 using cut_extractor_t =
-    cut_extractor<cut_region_finder, cut_signature_finder_t, invocation_registry, root_finder, data_row_store,
-                  cut_syntax_extractor_t, cut_record_extractor_t, step_propagator_t>;
+    cut_extractor<cut_region_finder, cut_signature_finder_t, invocation_registry, cut_row_reader, root_finder,
+                  slack_finder_t, cut_syntax_extractor_t, cut_record_extractor_t, step_propagator_t>;
 
 // Extracting a cut with every real component, alone and undone by inlining. Declared in dependency order: what is
 // destroyed last comes first.
 struct CutExtractorIntegrationTest : public ::testing::Test {
-    static constexpr size_t k_step_budget = 60;
+    size_t step_budget = 60;
 
     type_pool types;
     type_table descriptors;
@@ -86,24 +93,27 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     body_definition_maker_t body_definitions{evaluator, type_finder, types, bodies, bodies};
     value_comparer_t comparer{descriptors};
     example_tracer_t tracer{comparer};
-    model_tracer_t model_tracer{tracer, registry, data_rows};
+    invocation_accepter_t accepter{registry};
+    slack_finder_t slacks{data_rows, data_rows};
+    survivor_finder survivors;
+    model_tracer_t model_tracer{tracer, accepter, data_rows, data_rows};
     cut_region_finder region_finder;
     cut_signature_finder_t signature_finder{type_finder};
     cut_row_reader row_reader;
-    cut_reader_t reader{region_finder, signature_finder, registry, row_reader};
+    cut_reader_t reader{region_finder, signature_finder, registry, survivors, row_reader};
     mention_detector_t mentions{bodies};
     root_finder roots;
-    replacement_preparer_t preparer{mentions, roots, data_rows, tracer, registry, row_reader};
+    replacement_preparer_t preparer{mentions, roots, slacks, tracer, registry, survivors, row_reader};
     step_propagator_t propagator{data_rows, data_rows};
     cut_syntax_replacer_t syntax_replacer{ids};
     cut_record_replacer record_replacer;
-    cut_replacer_t replacer{syntax_replacer, record_replacer, registry, propagator};
+    cut_replacer_t replacer{syntax_replacer, record_replacer, accepter, propagator};
     call_syntax_inliner_t syntax_inliner{bodies, ids};
     call_record_inliner record_inliner;
-    call_inliner_t inliner{syntax_inliner, record_inliner, registry, propagator};
+    call_inliner_t inliner{syntax_inliner, record_inliner, registry, survivors, propagator};
     cut_syntax_extractor_t syntax_extractor{ids, body_definitions, syntax_replacer};
     cut_record_extractor_t record_extractor{record_replacer, registry, registry};
-    cut_extractor_t sut{region_finder, signature_finder, registry, roots, data_rows, syntax_extractor,
+    cut_extractor_t sut{region_finder, signature_finder, registry, row_reader, roots, slacks, syntax_extractor,
                         record_extractor, propagator};
 
     const type* int_type = types.intern(type{.content = std::type_index(typeid(int))});
@@ -144,8 +154,7 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
         descriptors.insert(typeid(int), type_descriptor{
             .equals = [](const std::any& left, const std::any& right) {
                 return std::any_cast<int>(left) == std::any_cast<int>(right);
-            },
-            .hash = [](const std::any& value) { return std::hash<int>{}(std::any_cast<int>(value)); }});
+            }});
     }
 
     const type* function_type(std::vector<const type*> parameter_types, const type* return_type) {
@@ -177,20 +186,21 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
         model = body_definitions.make_body_definition("model", syntax);
         for (example& seen : examples)
             seen.output = std::any_cast<int>(seen.inputs[0]) + offset;
-        ASSERT_TRUE(model_tracer.try_trace_model(*model, examples, k_step_budget));
+        ASSERT_TRUE(model_tracer.try_trace_model(*model, examples, step_budget));
     }
     // The maintained trace must be what evaluating the model afresh gives: same outputs, steps, invocations, sites
-    // and slack, a record for every node and no other; and nothing scratch may be left.
+    // and steps of the data row, a record for every node and no other; and nothing scratch may be left.
     void expect_trace_is_fresh() {
         const body* const syntax = bodies.get(model.get());
-        const std::vector<invocation*> rows = registry.get_body_invocations(syntax);
+        const std::vector<invocation*> rows = registry.get_accepted_invocations(syntax);
         ASSERT_EQ(rows.size(), examples.size());
         for (invocation* const row : rows) {
             const example seen{.inputs = row->get_arguments(), .output = row->get_record(syntax->get_root()).output};
-            size_t remaining_steps = k_step_budget;
+            size_t remaining_steps = step_budget;
             std::optional<record> fresh = tracer.try_trace(*model, seen, remaining_steps);
             ASSERT_TRUE(fresh.has_value());
-            EXPECT_EQ(data_rows.get_slack(row), remaining_steps);
+            EXPECT_EQ(data_rows.get_steps(row), step_budget - remaining_steps);
+            EXPECT_EQ(data_rows.get_steps(row), fresh.value().steps);
             EXPECT_EQ(row->get_site().caller, nullptr);
             expect_same(*row, *fresh.value().subcalls.front());
         }
@@ -215,8 +225,8 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     }
     size_t slack_sum() {
         size_t sum = 0;
-        for (invocation* const row : registry.get_body_invocations(bodies.get(model.get())))
-            sum += data_rows.get_slack(row);
+        for (invocation* const row : registry.get_accepted_invocations(bodies.get(model.get())))
+            sum += slacks.find_slack(row);
         return sum;
     }
 };
@@ -246,7 +256,7 @@ TEST_F(CutExtractorIntegrationTest, ACutBecomesAHelperAndACallToIt) {
     const node::call& planted = std::get<node::call>(syntax->get_node(outer.children.front()).content);
     EXPECT_EQ(planted.definition, helper);
     EXPECT_EQ(planted.children.front(), x);
-    EXPECT_EQ(registry.get_body_invocations(helper_body).size(), 3u);
+    EXPECT_EQ(registry.get_accepted_invocations(helper_body).size(), 3u);
     EXPECT_EQ(slack_sum(), slack_before - 3);
     expect_trace_is_fresh();
 }
@@ -354,7 +364,7 @@ TEST_F(CutExtractorIntegrationTest, ACutInABodyThatRunsInsideItselfIsExtractedIn
     const definition_t helper =
         sut.try_extract_cut(cut{.body = twice_syntax.get(), .root = outer, .frontier = {inner}}, "helper");
     ASSERT_NE(helper, nullptr);
-    EXPECT_EQ(registry.get_body_invocations(bodies.get(helper.get())).size(), 9u);
+    EXPECT_EQ(registry.get_accepted_invocations(bodies.get(helper.get())).size(), 9u);
     EXPECT_EQ(slack_sum(), slack_before - 9);
     expect_trace_is_fresh();
 
@@ -381,6 +391,6 @@ TEST_F(CutExtractorIntegrationTest, AnExtractedHelperCanStandInForAnotherCutThat
         reader.read_cut(cut{.body = syntax.get(), .root = root, .frontier = {planted}}), helper);
     ASSERT_TRUE(prepared.has_value());
     replacer.replace_cut(std::move(prepared.value()));
-    EXPECT_EQ(registry.get_body_invocations(bodies.get(helper.get())).size(), 6u);
+    EXPECT_EQ(registry.get_accepted_invocations(bodies.get(helper.get())).size(), 6u);
     expect_trace_is_fresh();
 }

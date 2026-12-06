@@ -12,7 +12,7 @@
 template<typename IFindType>
 struct cut_signature_finder {
     cut_signature_finder(IFindType& find_type);
-    function_signature find_signature(const cut& found, const cut_region& region) const;
+    function_signature find_signature(const cut& searched, const cut_region& region) const;
 private:
     IFindType& find_type_;
 };
@@ -25,9 +25,9 @@ CUT_SIGNATURE_FINDER::cut_signature_finder(IFindType& find_type)
     : find_type_(find_type) {}
 
 CUT_SIGNATURE_FINDER_TEMPLATE
-function_signature CUT_SIGNATURE_FINDER::find_signature(const cut& found, const cut_region& region) const {
-    const body& syntax = *found.body;
-    function_signature signature{.parameter_types = {}, .return_type = find_type_.find_type(syntax, found.root)};
+function_signature CUT_SIGNATURE_FINDER::find_signature(const cut& searched, const cut_region& region) const {
+    const body& syntax = *searched.body;
+    function_signature signature{.parameter_types = {}, .return_type = find_type_.find_type(syntax, searched.root)};
     for (const node_id edge : region.edges)
         signature.parameter_types.push_back(find_type_.find_type(syntax, edge));
     if (!region.reads_arguments) return signature;

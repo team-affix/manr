@@ -8,23 +8,24 @@
 #include "debug_assert.hpp"
 
 // Tells everything above an invocation that it now takes `added` more steps and `removed` fewer: the record that owns
-// it, the record that owns that one's invocation, and so on up to the data row, whose slack shrinks by the same.
-template<typename IGetSlack, typename ISetSlack>
+// it, the record that owns that one's invocation, and so on up to the data row. Whether a data row stays within its
+// budget is not decided here: a write changes several rows of one data row, and only their sum was shown to fit.
+template<typename IGetSteps, typename ISetSteps>
 struct step_propagator {
-    step_propagator(IGetSlack& get_slack, ISetSlack& set_slack);
+    step_propagator(IGetSteps& get_steps, ISetSteps& set_steps);
     void propagate_steps(invocation& from, size_t added, size_t removed);
 private:
-    IGetSlack& get_slack_;
-    ISetSlack& set_slack_;
+    IGetSteps& get_steps_;
+    ISetSteps& set_steps_;
 };
 
-#define STEP_PROPAGATOR_TEMPLATE template<typename IGetSlack, typename ISetSlack>
-#define STEP_PROPAGATOR step_propagator<IGetSlack, ISetSlack>
+#define STEP_PROPAGATOR_TEMPLATE template<typename IGetSteps, typename ISetSteps>
+#define STEP_PROPAGATOR step_propagator<IGetSteps, ISetSteps>
 
 STEP_PROPAGATOR_TEMPLATE
-STEP_PROPAGATOR::step_propagator(IGetSlack& get_slack, ISetSlack& set_slack)
-    : get_slack_(get_slack)
-    , set_slack_(set_slack) {}
+STEP_PROPAGATOR::step_propagator(IGetSteps& get_steps, ISetSteps& set_steps)
+    : get_steps_(get_steps)
+    , set_steps_(set_steps) {}
 
 STEP_PROPAGATOR_TEMPLATE
 void STEP_PROPAGATOR::propagate_steps(invocation& from, size_t added, size_t removed) {
@@ -36,9 +37,9 @@ void STEP_PROPAGATOR::propagate_steps(invocation& from, size_t added, size_t rem
         owner.steps = owner.steps + added - removed;
         current = site.caller;
     }
-    const size_t slack = get_slack_.get_slack(current);
-    DEBUG_ASSERT(slack + removed >= added);
-    set_slack_.set_slack(current, slack + removed - added);
+    const size_t steps = get_steps_.get_steps(current);
+    DEBUG_ASSERT(steps + added >= removed);
+    set_steps_.set_steps(current, steps + added - removed);
 }
 
 #undef STEP_PROPAGATOR_TEMPLATE

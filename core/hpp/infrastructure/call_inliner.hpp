@@ -14,31 +14,38 @@
 
 // Inlines a call to a body, with no evaluation: a law, so it holds on every input and needs no check. The caller's
 // syntax takes the callee's in place of the call, and in every invocation of the caller the callee invocation's
-// records take the call record's place. Each row then spends one call less, and what its unread arguments spent.
-// Returns false, changing nothing, when the syntax cannot be inlined. The records taken out are dropped at the end.
-template<typename ITryInlineSyntax, typename IInlineRecords, typename IGetBodyInvocations, typename IPropagateSteps>
+// records take the call record's place. Each row then spends one call less, and what its unread arguments spent. An
+// invocation of the caller made under an unread argument of another is left alone: it goes with that argument's
+// records, which are dropped at the end. Returns false, changing nothing, when the syntax cannot be inlined.
+template<typename ITryInlineSyntax, typename IInlineRecords, typename IGetAcceptedInvocations,
+         typename IFindSurvivors, typename IPropagateSteps>
 struct call_inliner {
     call_inliner(ITryInlineSyntax& try_inline_syntax, IInlineRecords& inline_records,
-                 IGetBodyInvocations& get_body_invocations, IPropagateSteps& propagate_steps);
+                 IGetAcceptedInvocations& get_accepted_invocations, IFindSurvivors& find_survivors,
+                 IPropagateSteps& propagate_steps);
     bool try_inline_call(body& caller, node_id call_node);
 private:
     ITryInlineSyntax& try_inline_syntax_;
     IInlineRecords& inline_records_;
-    IGetBodyInvocations& get_body_invocations_;
+    IGetAcceptedInvocations& get_accepted_invocations_;
+    IFindSurvivors& find_survivors_;
     IPropagateSteps& propagate_steps_;
 };
 
-#define CALL_INLINER_TEMPLATE                                                                         \
-    template<typename ITryInlineSyntax, typename IInlineRecords, typename IGetBodyInvocations, \
-             typename IPropagateSteps>
-#define CALL_INLINER call_inliner<ITryInlineSyntax, IInlineRecords, IGetBodyInvocations, IPropagateSteps>
+#define CALL_INLINER_TEMPLATE                                                                              \
+    template<typename ITryInlineSyntax, typename IInlineRecords, typename IGetAcceptedInvocations, \
+             typename IFindSurvivors, typename IPropagateSteps>
+#define CALL_INLINER \
+    call_inliner<ITryInlineSyntax, IInlineRecords, IGetAcceptedInvocations, IFindSurvivors, IPropagateSteps>
 
 CALL_INLINER_TEMPLATE
 CALL_INLINER::call_inliner(ITryInlineSyntax& try_inline_syntax, IInlineRecords& inline_records,
-                           IGetBodyInvocations& get_body_invocations, IPropagateSteps& propagate_steps)
+                           IGetAcceptedInvocations& get_accepted_invocations, IFindSurvivors& find_survivors,
+                           IPropagateSteps& propagate_steps)
     : try_inline_syntax_(try_inline_syntax)
     , inline_records_(inline_records)
-    , get_body_invocations_(get_body_invocations)
+    , get_accepted_invocations_(get_accepted_invocations)
+    , find_survivors_(find_survivors)
     , propagate_steps_(propagate_steps) {}
 
 CALL_INLINER_TEMPLATE
@@ -46,7 +53,8 @@ bool CALL_INLINER::try_inline_call(body& caller, node_id call_node) {
     const std::optional<inlined_call> inlined = try_inline_syntax_.try_inline_syntax(caller, call_node);
     if (!inlined.has_value()) return false;
 
-    const std::vector<invocation*> rows = get_body_invocations_.get_body_invocations(&caller);
+    const std::vector<invocation*> rows = find_survivors_.find_survivors(
+        get_accepted_invocations_.get_accepted_invocations(&caller), inlined.value().unread);
     std::vector<record> dropped;
     for (invocation* const row : rows) {
         size_t removed_steps = k_call_steps;

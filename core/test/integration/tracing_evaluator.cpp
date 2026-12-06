@@ -157,7 +157,7 @@ TEST_F(TracingEvaluatorIntegrationTest, EveryInvocationMadeIsScratchUnderItsBody
     EXPECT_EQ(std::any_cast<int>(made->get_record(syntax->get_root()).output), 6);
     EXPECT_EQ(registry.get_scratch_invocations(bodies.get(increment.get())).size(), 2u);
     EXPECT_EQ(registry.get_scratch_invocations(syntax.get()).size(), 1u);
-    EXPECT_TRUE(registry.get_body_invocations(syntax.get()).empty());
+    EXPECT_TRUE(registry.get_accepted_invocations(syntax.get()).empty());
 }
 
 TEST_F(TracingEvaluatorIntegrationTest, AHigherOrderPrimitiveOwnsTheInvocationsOfTheFunctionItApplies) {

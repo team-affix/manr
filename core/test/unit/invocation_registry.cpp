@@ -34,12 +34,12 @@ TEST_F(InvocationRegistryTest, AMadeInvocationHoldsItsBodyAndArguments) {
 TEST_F(InvocationRegistryTest, AMadeInvocationIsScratch) {
     const owned_t made = sut.make_invocation(model, {});
     EXPECT_EQ(sut.get_scratch_invocations(model.get()), (rows_t{made.get()}));
-    EXPECT_TRUE(sut.get_body_invocations(model.get()).empty());
+    EXPECT_TRUE(sut.get_accepted_invocations(model.get()).empty());
 }
 
 TEST_F(InvocationRegistryTest, ABodyNeverInvokedHasNoInvocations) {
     EXPECT_TRUE(sut.get_scratch_invocations(model.get()).empty());
-    EXPECT_TRUE(sut.get_body_invocations(model.get()).empty());
+    EXPECT_TRUE(sut.get_accepted_invocations(model.get()).empty());
 }
 
 TEST_F(InvocationRegistryTest, BodiesKeepSeparateInvocationsInTheOrderMade) {
@@ -52,36 +52,34 @@ TEST_F(InvocationRegistryTest, BodiesKeepSeparateInvocationsInTheOrderMade) {
 
 TEST_F(InvocationRegistryTest, AnAcceptedInvocationIsNoLongerScratch) {
     const owned_t made = sut.make_invocation(model, {});
-    sut.accept_invocation(made.get());
+    sut.set_accepted(made.get());
     EXPECT_TRUE(sut.get_scratch_invocations(model.get()).empty());
-    EXPECT_EQ(sut.get_body_invocations(model.get()), (rows_t{made.get()}));
+    EXPECT_EQ(sut.get_accepted_invocations(model.get()), (rows_t{made.get()}));
 }
 
-TEST_F(InvocationRegistryTest, AcceptingAnInvocationAcceptsEverythingItCalled) {
+TEST_F(InvocationRegistryTest, AcceptingAnInvocationLeavesWhatItCalledScratch) {
     owned_t root = sut.make_invocation(model, {});
     owned_t middle = sut.make_invocation(helper, {});
-    owned_t inner = sut.make_invocation(helper, {});
-    const rows_t helpers{middle.get(), inner.get()};
-    middle->place_record(1, owning(std::move(inner)));
+    const rows_t helpers{middle.get()};
     root->place_record(2, owning(std::move(middle)));
-    sut.accept_invocation(root.get());
-    EXPECT_TRUE(sut.get_scratch_invocations(helper.get()).empty());
-    EXPECT_EQ(sut.get_body_invocations(helper.get()), helpers);
+    sut.set_accepted(root.get());
+    EXPECT_EQ(sut.get_scratch_invocations(helper.get()), helpers);
+    EXPECT_TRUE(sut.get_accepted_invocations(helper.get()).empty());
 }
 
 TEST_F(InvocationRegistryTest, AcceptingOneInvocationLeavesTheOthersScratch) {
     const owned_t first = sut.make_invocation(model, {});
     const owned_t second = sut.make_invocation(model, {});
     const owned_t third = sut.make_invocation(model, {});
-    sut.accept_invocation(first.get());
+    sut.set_accepted(first.get());
     EXPECT_EQ(sut.get_scratch_invocations(model.get()), (rows_t{third.get(), second.get()}));
-    EXPECT_EQ(sut.get_body_invocations(model.get()), (rows_t{first.get()}));
+    EXPECT_EQ(sut.get_accepted_invocations(model.get()), (rows_t{first.get()}));
 }
 
 TEST_F(InvocationRegistryTest, AcceptingAnInvocationTwiceThrowsInDebug) {
     const owned_t made = sut.make_invocation(model, {});
-    sut.accept_invocation(made.get());
-    EXPECT_THROW(sut.accept_invocation(made.get()), std::logic_error);
+    sut.set_accepted(made.get());
+    EXPECT_THROW(sut.set_accepted(made.get()), std::logic_error);
 }
 
 TEST_F(InvocationRegistryTest, ADestroyedScratchInvocationLeaves) {
@@ -96,11 +94,11 @@ TEST_F(InvocationRegistryTest, ADestroyedAcceptedInvocationLeaves) {
     owned_t first = sut.make_invocation(model, {});
     const owned_t second = sut.make_invocation(model, {});
     const owned_t third = sut.make_invocation(model, {});
-    sut.accept_invocation(first.get());
-    sut.accept_invocation(second.get());
-    sut.accept_invocation(third.get());
+    sut.set_accepted(first.get());
+    sut.set_accepted(second.get());
+    sut.set_accepted(third.get());
     first.reset();
-    EXPECT_EQ(sut.get_body_invocations(model.get()), (rows_t{third.get(), second.get()}));
+    EXPECT_EQ(sut.get_accepted_invocations(model.get()), (rows_t{third.get(), second.get()}));
 }
 
 TEST_F(InvocationRegistryTest, InvocationsMadeWhileOthersLiveAreAppended) {
@@ -119,11 +117,10 @@ TEST_F(InvocationRegistryTest, DestroyingAnInvocationDestroysEverythingItCalled)
         owned_t middle = sut.make_invocation(helper, {});
         middle->place_record(1, owning(sut.make_invocation(helper, {})));
         root->place_record(2, owning(std::move(middle)));
-        sut.accept_invocation(root.get());
-        EXPECT_EQ(sut.get_body_invocations(helper.get()).size(), 2u);
+        EXPECT_EQ(sut.get_scratch_invocations(helper.get()).size(), 2u);
     }
-    EXPECT_TRUE(sut.get_body_invocations(model.get()).empty());
-    EXPECT_TRUE(sut.get_body_invocations(helper.get()).empty());
+    EXPECT_TRUE(sut.get_scratch_invocations(model.get()).empty());
+    EXPECT_TRUE(sut.get_scratch_invocations(helper.get()).empty());
 }
 
 TEST_F(InvocationRegistryTest, DroppingATakenRecordUnwindsOnlyThatSubtree) {

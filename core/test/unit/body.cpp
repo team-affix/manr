@@ -1,4 +1,5 @@
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <typeindex>
 #include <vector>
@@ -42,6 +43,10 @@ TEST_F(BodyTest, TheRootIsTheNodeSet) {
     sut.insert_node(1, param(0));
     sut.set_root(1);
     EXPECT_EQ(sut.get_root(), 1u);
+}
+
+TEST_F(BodyTest, ABodyWithNoRootSetHasNone) {
+    EXPECT_THROW(sut.get_root(), std::bad_optional_access);
 }
 
 TEST_F(BodyTest, SettingAMissingRootThrowsInDebug) {

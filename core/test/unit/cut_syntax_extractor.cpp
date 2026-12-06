@@ -24,7 +24,7 @@ struct MockReplaceSyntax {
 };
 
 // The source is f(g(p0, r), p1) over nodes: 1 = p0, 2 = a reference, 3 = g(1, 2), 4 = p1, 5 = f(3, 4). New IDs
-// start at 100.
+// start at 100: the edges' params first, then the interior's copies.
 struct CutSyntaxExtractorTest : public ::testing::Test {
     NiceMock<MockMakeNodeId> make_node_id;
     NiceMock<MockMakeBodyDefinition> make_body_definition;
@@ -68,19 +68,19 @@ struct CutSyntaxExtractorTest : public ::testing::Test {
 
 }
 
-TEST_F(CutSyntaxExtractorTest, TheHelpersBodyIsTheInteriorCopiedParentsFirstOverAParamPerEdge) {
+TEST_F(CutSyntaxExtractorTest, TheHelpersBodyIsTheInteriorCopiedInItsOrderOverAParamPerEdge) {
     // The cut is f(3, 4) and p1, down to the edge 3: helper(e, a, b) = f(e, b).
     const cut extracted{.body = &source, .root = 5, .frontier = {3}};
     const cut_region region{.interior = {5, 4}, .edges = {3}, .reads_arguments = true};
     const function_signature signature{.parameter_types = {&third_type, &first_type, &second_type},
                                        .return_type = &first_type};
     const extracted_cut made = sut.extract_syntax(extracted, region, signature, "helper");
-    EXPECT_EQ(made.copied, (std::vector<std::pair<node_id, node_id>>{{5, 100}, {4, 102}}));
-    EXPECT_EQ(made.edge_params, (std::vector<node_id>{101}));
+    EXPECT_EQ(made.copied, (std::vector<std::pair<node_id, node_id>>{{5, 101}, {4, 102}}));
+    EXPECT_EQ(made.edge_params, (std::vector<node_id>{100}));
     EXPECT_EQ(helper_body->get_parameter_types(), signature.parameter_types);
-    EXPECT_EQ(helper_body->get_root(), 100u);
-    EXPECT_EQ(children(100), (std::vector<node_id>{101, 102}));
-    EXPECT_EQ(helper_body->get_node(101), (node{.content = node::param{.index = 0}}));
+    EXPECT_EQ(helper_body->get_root(), 101u);
+    EXPECT_EQ(children(101), (std::vector<node_id>{100, 102}));
+    EXPECT_EQ(helper_body->get_node(100), (node{.content = node::param{.index = 0}}));
     EXPECT_EQ(helper_body->get_nodes().size(), 3u);
 }
 
@@ -94,15 +94,15 @@ TEST_F(CutSyntaxExtractorTest, AParamOfTheSourceMovesPastTheEdgesParams) {
 }
 
 TEST_F(CutSyntaxExtractorTest, EdgesBecomeParamsInTheEdgesOrderAndReferencesAreCopied) {
-    // The cut is g(1, 2) with both children as edges... then with the reference inside.
+    // The cut is g(1, 2) down to the edge 1, with the reference inside.
     const cut extracted{.body = &source, .root = 3, .frontier = {1}};
     const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
     const function_signature signature{.parameter_types = {&first_type, &first_type, &second_type},
                                        .return_type = &first_type};
     const extracted_cut made = sut.extract_syntax(extracted, region, signature, "helper");
-    EXPECT_EQ(made.copied, (std::vector<std::pair<node_id, node_id>>{{3, 100}, {2, 102}}));
+    EXPECT_EQ(made.copied, (std::vector<std::pair<node_id, node_id>>{{3, 101}, {2, 102}}));
     EXPECT_EQ(helper_body->get_node(102), (node{.content = node::reference{.definition = named}}));
-    EXPECT_EQ(children(100), (std::vector<node_id>{101, 102}));
+    EXPECT_EQ(children(101), (std::vector<node_id>{100, 102}));
 }
 
 TEST_F(CutSyntaxExtractorTest, TwoEdgesGetTheirParamsInOrder) {
@@ -110,9 +110,9 @@ TEST_F(CutSyntaxExtractorTest, TwoEdgesGetTheirParamsInOrder) {
     const cut_region region{.interior = {5}, .edges = {3, 4}, .reads_arguments = false};
     const function_signature signature{.parameter_types = {&third_type, &second_type}, .return_type = &first_type};
     const extracted_cut made = sut.extract_syntax(extracted, region, signature, "helper");
-    EXPECT_EQ(made.edge_params, (std::vector<node_id>{101, 102}));
-    EXPECT_EQ(helper_body->get_node(101), (node{.content = node::param{.index = 0}}));
-    EXPECT_EQ(helper_body->get_node(102), (node{.content = node::param{.index = 1}}));
+    EXPECT_EQ(made.edge_params, (std::vector<node_id>{100, 101}));
+    EXPECT_EQ(helper_body->get_node(100), (node{.content = node::param{.index = 0}}));
+    EXPECT_EQ(helper_body->get_node(101), (node{.content = node::param{.index = 1}}));
 }
 
 TEST_F(CutSyntaxExtractorTest, TheDefinitionIsMadeFromTheFinishedBodyUnderTheName) {
@@ -122,7 +122,7 @@ TEST_F(CutSyntaxExtractorTest, TheDefinitionIsMadeFromTheFinishedBodyUnderTheNam
     EXPECT_CALL(make_body_definition, make_body_definition(std::string("named"), _))
         .WillOnce([this](std::string, std::shared_ptr<body> syntax) {
             EXPECT_EQ(syntax->get_nodes().size(), 3u);
-            EXPECT_EQ(syntax->get_root(), 100u);
+            EXPECT_EQ(syntax->get_root(), 102u);
             helper_body = std::move(syntax);
             return helper;
         });

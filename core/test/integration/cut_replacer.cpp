@@ -18,6 +18,7 @@
 #include "infrastructure/data_row_store.hpp"
 #include "infrastructure/example_tracer.hpp"
 #include "infrastructure/function_value_applier.hpp"
+#include "infrastructure/invocation_accepter.hpp"
 #include "infrastructure/invocation_registry.hpp"
 #include "infrastructure/mention_detector.hpp"
 #include "infrastructure/model_tracer.hpp"
@@ -26,7 +27,9 @@
 #include "infrastructure/primitive_definition_maker.hpp"
 #include "infrastructure/replacement_preparer.hpp"
 #include "infrastructure/root_finder.hpp"
+#include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_propagator.hpp"
+#include "infrastructure/survivor_finder.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/type_pool.hpp"
 #include "infrastructure/type_table.hpp"
@@ -42,22 +45,25 @@ using body_definition_maker_t =
     body_definition_maker<evaluator_t, node_type_finder, type_pool, body_table, body_table>;
 using value_comparer_t = value_comparer<type_table>;
 using example_tracer_t = example_tracer<value_comparer_t>;
-using model_tracer_t = model_tracer<example_tracer_t, invocation_registry, data_row_store>;
+using invocation_accepter_t = invocation_accepter<invocation_registry>;
+using slack_finder_t = slack_finder<data_row_store, data_row_store>;
+using model_tracer_t = model_tracer<example_tracer_t, invocation_accepter_t, data_row_store, data_row_store>;
 using cut_signature_finder_t = cut_signature_finder<node_type_finder>;
-using cut_reader_t = cut_reader<cut_region_finder, cut_signature_finder_t, invocation_registry, cut_row_reader>;
+using cut_reader_t =
+    cut_reader<cut_region_finder, cut_signature_finder_t, invocation_registry, survivor_finder, cut_row_reader>;
 using mention_detector_t = mention_detector<body_table>;
 using replacement_preparer_t =
-    replacement_preparer<mention_detector_t, root_finder, data_row_store, example_tracer_t, invocation_registry,
-                         cut_row_reader>;
+    replacement_preparer<mention_detector_t, root_finder, slack_finder_t, example_tracer_t, invocation_registry,
+                         survivor_finder, cut_row_reader>;
 using step_propagator_t = step_propagator<data_row_store, data_row_store>;
 using cut_syntax_replacer_t = cut_syntax_replacer<node_id_maker>;
 using cut_replacer_t =
-    cut_replacer<cut_syntax_replacer_t, cut_record_replacer, invocation_registry, step_propagator_t>;
+    cut_replacer<cut_syntax_replacer_t, cut_record_replacer, invocation_accepter_t, step_propagator_t>;
 
 // Reading, preparing and writing a replacement with every real component. Declared in dependency order: what is
 // destroyed last comes first.
 struct CutReplacerIntegrationTest : public ::testing::Test {
-    static constexpr size_t k_step_budget = 60;
+    size_t step_budget = 60;
 
     type_pool types;
     type_table descriptors;
@@ -72,18 +78,21 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     body_definition_maker_t body_definitions{evaluator, type_finder, types, bodies, bodies};
     value_comparer_t comparer{descriptors};
     example_tracer_t tracer{comparer};
-    model_tracer_t model_tracer{tracer, registry, data_rows};
+    invocation_accepter_t accepter{registry};
+    slack_finder_t slacks{data_rows, data_rows};
+    survivor_finder survivors;
+    model_tracer_t model_tracer{tracer, accepter, data_rows, data_rows};
     cut_region_finder region_finder;
     cut_signature_finder_t signature_finder{type_finder};
     cut_row_reader row_reader;
-    cut_reader_t reader{region_finder, signature_finder, registry, row_reader};
+    cut_reader_t reader{region_finder, signature_finder, registry, survivors, row_reader};
     mention_detector_t mentions{bodies};
     root_finder roots;
-    replacement_preparer_t preparer{mentions, roots, data_rows, tracer, registry, row_reader};
+    replacement_preparer_t preparer{mentions, roots, slacks, tracer, registry, survivors, row_reader};
     step_propagator_t propagator{data_rows, data_rows};
     cut_syntax_replacer_t syntax_replacer{ids};
     cut_record_replacer record_replacer;
-    cut_replacer_t sut{syntax_replacer, record_replacer, registry, propagator};
+    cut_replacer_t sut{syntax_replacer, record_replacer, accepter, propagator};
 
     const type* int_type = types.intern(type{.content = std::type_index(typeid(int))});
     const type* constant_type = function_type({}, int_type);
@@ -123,8 +132,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
         descriptors.insert(typeid(int), type_descriptor{
             .equals = [](const std::any& left, const std::any& right) {
                 return std::any_cast<int>(left) == std::any_cast<int>(right);
-            },
-            .hash = [](const std::any& value) { return std::hash<int>{}(std::any_cast<int>(value)); }});
+            }});
     }
 
     const type* function_type(std::vector<const type*> parameter_types, const type* return_type) {
@@ -156,20 +164,21 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
         model = body_definitions.make_body_definition("model", syntax);
         for (example& seen : examples)
             seen.output = std::any_cast<int>(seen.inputs[0]) + offset;
-        ASSERT_TRUE(model_tracer.try_trace_model(*model, examples, k_step_budget));
+        ASSERT_TRUE(model_tracer.try_trace_model(*model, examples, step_budget));
     }
     // The maintained trace must be what evaluating the model afresh gives: same outputs, steps, invocations, sites
-    // and slack, a record for every node and no other; and nothing scratch may be left.
+    // and steps of the data row, a record for every node and no other; and nothing scratch may be left.
     void expect_trace_is_fresh() {
         const body* const syntax = bodies.get(model.get());
-        const std::vector<invocation*> rows = registry.get_body_invocations(syntax);
+        const std::vector<invocation*> rows = registry.get_accepted_invocations(syntax);
         ASSERT_EQ(rows.size(), examples.size());
         for (invocation* const row : rows) {
             const example seen{.inputs = row->get_arguments(), .output = row->get_record(syntax->get_root()).output};
-            size_t remaining_steps = k_step_budget;
+            size_t remaining_steps = step_budget;
             std::optional<record> fresh = tracer.try_trace(*model, seen, remaining_steps);
             ASSERT_TRUE(fresh.has_value());
-            EXPECT_EQ(data_rows.get_slack(row), remaining_steps);
+            EXPECT_EQ(data_rows.get_steps(row), step_budget - remaining_steps);
+            EXPECT_EQ(data_rows.get_steps(row), fresh.value().steps);
             EXPECT_EQ(row->get_site().caller, nullptr);
             expect_same(*row, *fresh.value().subcalls.front());
         }
@@ -194,8 +203,8 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     }
     size_t slack_sum() {
         size_t sum = 0;
-        for (invocation* const row : registry.get_body_invocations(bodies.get(model.get())))
-            sum += data_rows.get_slack(row);
+        for (invocation* const row : registry.get_accepted_invocations(bodies.get(model.get())))
+            sum += slacks.find_slack(row);
         return sum;
     }
 };
@@ -208,7 +217,7 @@ TEST_F(CutReplacerIntegrationTest, TheTracedModelIsFresh) {
                                          call(*syntax, one, {})}));
     trace_model(syntax, 2);
     expect_trace_is_fresh();
-    EXPECT_EQ(slack_sum(), 3 * (k_step_budget - 5));
+    EXPECT_EQ(slack_sum(), 3 * (step_budget - 5));
 }
 
 TEST_F(CutReplacerIntegrationTest, ACutIsReplacedByACallToACandidateThatAgrees) {
@@ -241,7 +250,7 @@ TEST_F(CutReplacerIntegrationTest, ACutIsReplacedByACallToACandidateThatAgrees) 
     expect_trace_is_fresh();
     // Four steps freed and three spent (the call, add, two) in each of three rows.
     EXPECT_EQ(slack_sum(), slack_before + 3);
-    EXPECT_EQ(registry.get_body_invocations(candidate_syntax.get()).size(), 3u);
+    EXPECT_EQ(registry.get_accepted_invocations(candidate_syntax.get()).size(), 3u);
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateThatDisagreesOnOneRowIsRefusedAndLeavesNothing) {
@@ -467,7 +476,7 @@ TEST_F(CutReplacerIntegrationTest, ABodyThatRunsInsideItselfIsReplacedAtEveryDep
     const body_t syntax = make_body({int_type});
     syntax->set_root(call(*syntax, twice, {reference(*syntax, bump), param(*syntax, 0)}));
     trace_model(syntax, 4);
-    EXPECT_EQ(registry.get_body_invocations(twice_syntax.get()).size(), 9u);
+    EXPECT_EQ(registry.get_accepted_invocations(twice_syntax.get()).size(), 9u);
 
     const cut_trace trace = reader.read_cut(cut{.body = twice_syntax.get(), .root = outer, .frontier = {}});
     // Only the outermost invocation of each data row survives the replacement.
@@ -478,7 +487,7 @@ TEST_F(CutReplacerIntegrationTest, ABodyThatRunsInsideItselfIsReplacedAtEveryDep
     EXPECT_EQ(prepared.value().rows.size(), 9u);
     sut.replace_cut(std::move(prepared.value()));
 
-    EXPECT_EQ(registry.get_body_invocations(twice_syntax.get()).size(), 9u);
+    EXPECT_EQ(registry.get_accepted_invocations(twice_syntax.get()).size(), 9u);
     EXPECT_TRUE(registry.get_scratch_invocations(twice_syntax.get()).empty());
     EXPECT_EQ(twice_syntax->get_nodes().size(), 3u);
     expect_trace_is_fresh();
@@ -506,7 +515,7 @@ TEST_F(CutReplacerIntegrationTest, ARefusedCandidateForABodyThatRunsInsideItself
     EXPECT_FALSE(preparer.try_prepare(trace, apply).has_value());
     EXPECT_TRUE(registry.get_scratch_invocations(twice_syntax.get()).empty());
     EXPECT_TRUE(registry.get_scratch_invocations(bump_syntax.get()).empty());
-    EXPECT_EQ(registry.get_body_invocations(twice_syntax.get()).size(), 9u);
+    EXPECT_EQ(registry.get_accepted_invocations(twice_syntax.get()).size(), 9u);
     expect_trace_is_fresh();
 }
 
@@ -542,6 +551,91 @@ TEST_F(CutReplacerIntegrationTest, ReplacementsChain) {
     expect_trace_is_fresh();
 
     // The first candidate is named by nothing now: its definition, body and invocations are gone.
-    EXPECT_TRUE(registry.get_body_invocations(plus_two_syntax.get()).empty());
+    EXPECT_TRUE(registry.get_accepted_invocations(plus_two_syntax.get()).empty());
     EXPECT_EQ(syntax->get_nodes().size(), 3u);
+}
+
+TEST_F(CutReplacerIntegrationTest, RowsOfOneDataRowShareWhatTheCutFreesWhicheverIsWrittenFirst) {
+    // relay(f, x) = apply(f, x); model(x) = first(relay(slow, x), relay(increment, x)) takes its whole budget of 21.
+    // The apply is cut. It frees 13 steps in one row and 4 in the other; the candidate takes 5 in each, so one row
+    // alone takes more than it frees and only the two together fit.
+    step_budget = 21;
+    const body_t increment_syntax = make_body({int_type});
+    increment_syntax->set_root(call(*increment_syntax, add,
+                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
+    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
+    const body_t slow_syntax = make_body({int_type});
+    node_id value = call(*slow_syntax, add, {param(*slow_syntax, 0), call(*slow_syntax, one, {})});
+    for (size_t count = 0; count < 3; ++count)
+        value = call(*slow_syntax, first, {value, call(*slow_syntax, add, {param(*slow_syntax, 0),
+                                                                         call(*slow_syntax, one, {})})});
+    slow_syntax->set_root(value);
+    const definition_t slow = body_definitions.make_body_definition("slow", slow_syntax);
+    const body_t relay_syntax = make_body({unary_type, int_type});
+    const node_id relayed_function = param(*relay_syntax, 0);
+    const node_id relayed_value = param(*relay_syntax, 1);
+    const node_id applied = call(*relay_syntax, apply, {relayed_function, relayed_value});
+    relay_syntax->set_root(applied);
+    const definition_t relay = body_definitions.make_body_definition("relay", relay_syntax);
+    const body_t syntax = make_body({int_type});
+    syntax->set_root(call(*syntax, first, {call(*syntax, relay, {reference(*syntax, slow), param(*syntax, 0)}),
+                                           call(*syntax, relay, {reference(*syntax, increment), param(*syntax, 0)})}));
+    trace_model(syntax, 1);
+    ASSERT_EQ(slack_sum(), 0u);
+
+    // candidate(f, x) = first(x + 1, one): 5 steps with its call.
+    const body_t candidate_syntax = make_body({unary_type, int_type});
+    candidate_syntax->set_root(call(*candidate_syntax, first,
+                                    {call(*candidate_syntax, add,
+                                          {param(*candidate_syntax, 1), call(*candidate_syntax, one, {})}),
+                                     call(*candidate_syntax, one, {})}));
+    const definition_t candidate = body_definitions.make_body_definition("candidate", candidate_syntax);
+    std::optional<cut_replacement> prepared = preparer.try_prepare(
+        reader.read_cut(cut{.body = relay_syntax.get(), .root = applied,
+                            .frontier = {relayed_function, relayed_value}}),
+        candidate);
+    ASSERT_TRUE(prepared.has_value());
+    sut.replace_cut(std::move(prepared.value()));
+    EXPECT_EQ(slack_sum(), 3 * 7u);
+    expect_trace_is_fresh();
+}
+
+TEST_F(CutReplacerIntegrationTest, ACandidateOneStepOverWhatADataRowsRowsFreeTogetherIsRefused) {
+    // The same model with a budget of 21; a candidate of 9 steps a row takes 18 where 17 are freed.
+    step_budget = 21;
+    const body_t increment_syntax = make_body({int_type});
+    increment_syntax->set_root(call(*increment_syntax, add,
+                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
+    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
+    const body_t slow_syntax = make_body({int_type});
+    node_id value = call(*slow_syntax, add, {param(*slow_syntax, 0), call(*slow_syntax, one, {})});
+    for (size_t count = 0; count < 3; ++count)
+        value = call(*slow_syntax, first, {value, call(*slow_syntax, add, {param(*slow_syntax, 0),
+                                                                         call(*slow_syntax, one, {})})});
+    slow_syntax->set_root(value);
+    const definition_t slow = body_definitions.make_body_definition("slow", slow_syntax);
+    const body_t relay_syntax = make_body({unary_type, int_type});
+    const node_id relayed_function = param(*relay_syntax, 0);
+    const node_id relayed_value = param(*relay_syntax, 1);
+    const node_id applied = call(*relay_syntax, apply, {relayed_function, relayed_value});
+    relay_syntax->set_root(applied);
+    const definition_t relay = body_definitions.make_body_definition("relay", relay_syntax);
+    const body_t syntax = make_body({int_type});
+    syntax->set_root(call(*syntax, first, {call(*syntax, relay, {reference(*syntax, slow), param(*syntax, 0)}),
+                                           call(*syntax, relay, {reference(*syntax, increment), param(*syntax, 0)})}));
+    trace_model(syntax, 1);
+
+    // candidate(f, x) = first(first(first(x + 1, one), one), one): 9 steps with its call.
+    const body_t candidate_syntax = make_body({unary_type, int_type});
+    node_id result = call(*candidate_syntax, add, {param(*candidate_syntax, 1), call(*candidate_syntax, one, {})});
+    for (size_t count = 0; count < 3; ++count)
+        result = call(*candidate_syntax, first, {result, call(*candidate_syntax, one, {})});
+    candidate_syntax->set_root(result);
+    const definition_t candidate = body_definitions.make_body_definition("candidate", candidate_syntax);
+    EXPECT_FALSE(preparer.try_prepare(reader.read_cut(cut{.body = relay_syntax.get(), .root = applied,
+                                                          .frontier = {relayed_function, relayed_value}}),
+                                      candidate)
+                     .has_value());
+    EXPECT_TRUE(registry.get_scratch_invocations(candidate_syntax.get()).empty());
+    expect_trace_is_fresh();
 }

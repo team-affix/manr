@@ -77,6 +77,14 @@ TEST_F(InvocationTest, ATakenRecordLeavesAndKeepsWhatItOwns) {
     EXPECT_EQ(taken.subcalls.front().get(), subcall);
 }
 
+TEST_F(InvocationTest, WhatATakenRecordOwnsHasNoCaller) {
+    record placed = leaf(1);
+    placed.subcalls.push_back(registry.make_invocation(syntax, {}));
+    sut->place_record(3, std::move(placed));
+    const record taken = sut->take_record(3);
+    EXPECT_EQ(taken.subcalls.front()->get_site().caller, nullptr);
+}
+
 TEST_F(InvocationTest, TakingAMissingRecordThrowsInDebug) {
     EXPECT_THROW(sut->take_record(3), std::logic_error);
 }

@@ -13,8 +13,9 @@
 
 // One run of a body on one row of arguments: a record for every node of the body. It keeps its body alive. The
 // invocations its records own form a tree under it, and destroying it destroys them. The invocation alone sets a
-// site, when a record or a subcall is put into it, so an owned invocation and its owner cannot disagree. Made by the
-// invocation registry.
+// site: to itself when a record or a subcall is put into it, to none when a record is taken out. So an owned
+// invocation and its owner cannot disagree, and what a taken record owns has no caller. Made by the invocation
+// registry.
 struct invocation {
     invocation(std::shared_ptr<const body> callee, std::vector<std::any> arguments);
     const std::shared_ptr<const body>& get_callee() const;

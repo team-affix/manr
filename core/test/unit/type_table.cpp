@@ -1,5 +1,4 @@
 #include <any>
-#include <functional>
 #include <stdexcept>
 #include <string>
 #include <typeindex>
@@ -14,13 +13,11 @@ struct TypeTableTest : public ::testing::Test {
         .equals = [](const std::any& left, const std::any& right) {
             return std::any_cast<int>(left) == std::any_cast<int>(right);
         },
-        .hash = [](const std::any& value) { return std::hash<int>{}(std::any_cast<int>(value)); },
     };
     type_descriptor string_descriptor{
         .equals = [](const std::any& left, const std::any& right) {
             return std::any_cast<std::string>(left) == std::any_cast<std::string>(right);
         },
-        .hash = [](const std::any& value) { return std::hash<std::string>{}(std::any_cast<std::string>(value)); },
     };
 };
 
@@ -31,7 +28,6 @@ TEST_F(TypeTableTest, GetReturnsTheDescriptorInsertedUnderTheType) {
     const type_descriptor& found = sut.get(typeid(int));
     EXPECT_TRUE(found.equals(std::any(5), std::any(5)));
     EXPECT_FALSE(found.equals(std::any(5), std::any(6)));
-    EXPECT_EQ(found.hash(std::any(5)), std::hash<int>{}(5));
 }
 
 TEST_F(TypeTableTest, EachTypeGetsItsOwnDescriptor) {

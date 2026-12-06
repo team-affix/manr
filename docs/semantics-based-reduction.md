@@ -194,7 +194,7 @@ there, and every node of a context must have an output in each of its invocation
     signature of what it references, never by its C++ type, which every function value shares.
 - Types are built bottom-up from types that already exist, so no type contains itself: there are no recursive types.
 - Signatures hold only interned types, so fitting functions together compares pointers and nothing else.
-- Each base type has one **type descriptor**, made by the domain that defines the type: its equality and its hash.
+- Each base type has one **type descriptor**, made by the domain that defines the type: its equality.
   They live in one **type table**, keyed by `std::type_index`, and are only ever found there.
   A type is inserted once. Function types have none, since function values are never compared.
 - Every node has one type: what its definition returns, its param's type in its body, or, for a reference, its
@@ -204,8 +204,8 @@ there, and every node of a context must have an output in each of its invocation
   equality.
 - Canonical forms are the type's own business: a rational type stores itself normalized, so `2/4` equals `1/2`.
   Interning, for pointer-fast equality (strings, trees), is an efficiency choice left to the domain's type.
-- Equality is needed when a candidate's outputs are compared with the recorded ones; hashing when rows are
-  deduplicated, which nothing does yet.
+- Equality is needed when a candidate's outputs are compared with the recorded ones. A hash joins the descriptor
+  when something deduplicates rows; nothing does yet.
 
 ### Function values
 
@@ -318,8 +318,8 @@ What evaluation leaves behind is the **trace**.
 - A **record** is what one node did there: its **output**, its **steps**, and the invocations made there, which it
   owns. A call to a body makes one; a higher-order primitive makes one per application of a function it was handed.
 - An invocation knows its **site**: the invocation and node whose record owns it. The invocation sets it whenever a
-  record is put into it, so the two cannot disagree. A **data row** is a model invocation no record owns, one per row
-  of `D`.
+  record is put into it, and clears it when one is taken out, so the two cannot disagree. A **data row** is a model
+  invocation no record owns, one per row of `D`.
 - Records own invocations, so the trace is a forest under the data rows. Destroying a record destroys everything made
   under it, and each invocation destroyed leaves its context's rows.
 - Invocations are not deduplicated: two calls with equal arguments are two invocations.
@@ -340,7 +340,8 @@ Programs that terminate but run too long must be refused, deterministically.
 - Every data row has the same **budget**. A counter starts there and drops with every step; at zero the evaluation
   is abandoned by throwing. A record's steps are what the counter dropped by while its node's callable ran: its own
   call and everything that call ran, its children not.
-- A data row's **slack** is what its trace left of the budget.
+- A data row keeps the steps it takes, as the record of the model's own call would. Its **slack** is the budget
+  less those steps: never stored, so it cannot drift.
 - A partial function returns an optional. The only failures are limits: the budget, and a primitive refusing to build
   a value past its size limit.
 
@@ -354,11 +355,15 @@ Reading, preparing and writing are separate, and only writing changes the model.
 - **Preparing** calls the candidate on every row, into scratch. Each data row has one counter for all its rows: its
   slack plus the steps the cut frees there, so the candidate may spend what the cut frees and what the row has left.
   A call can run the cut's body again, through a function it is handed; those invocations hold the cut too, so the
-  candidate is called on them as well, their freed steps going back to the same counter. One disagreement, or a
-  counter at zero, refuses the candidate and drops everything made.
+  candidate is called on them as well, their freed steps going back to the same counter. That refund comes after
+  the call that made them, so the counter is conservative: it can refuse a candidate that would fit, never accept
+  one that does not. One disagreement, or a counter at zero, refuses the candidate and drops everything made.
+- A data row's rows are judged together: one may take more than it frees if another frees more than it takes.
 - **Writing** evaluates nothing. The cut's nodes become one call node. In every row the interior's records are taken
   out and the finished record of the candidate's call is put in; what it made is accepted; every record above, up to
-  the data row's slack, is told the difference in steps. The records taken out are dropped at the end.
+  the data row, is told the difference in steps. The records taken out are dropped at the end.
+- A write that takes records out neither reads nor changes the invocations made under them: they go with the
+  records. Reading a cut and inlining a call both leave them out.
 
 ### Branches
 
@@ -407,7 +412,7 @@ size measure, and the search.
 
 - **Primitives**: function definitions, usually typed C++ functions erased to the value signature. Primitives exist
   only for very common concepts (`reverse` on lists); everything else is built from them.
-- **Types**, each with its type descriptor: equality and hash. Value equality is only meaningful when values are
+- **Types**, each with its type descriptor: equality. Value equality is only meaningful when values are
   canonical: `2/4` and `1/2` must compare equal, sets need an order. Values that are not finite data need a finite
   observation: an infinite sequence is compared on a prefix. Function values are not canonical and are never compared.
 - **Laws** of its primitives, including the definitional ones (unfold a primitive into its definition, fold a

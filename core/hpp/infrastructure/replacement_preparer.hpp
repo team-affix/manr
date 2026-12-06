@@ -21,13 +21,16 @@
 // in every row and must give what the cut gave. Each data row has one counter for all of its rows: its slack plus the
 // steps the cut's interior took there, so the candidate may spend what the cut frees and what the row had left, and
 // no more. A candidate can run the cut's body again, through a function it is handed; those invocations hold the cut
-// too, so the candidate is called on them as well, under the same counter. Returns nothing, and leaves nothing
-// behind, if the candidate has the wrong type, reaches the cut's body, disagrees anywhere, or runs out of steps.
-template<typename IDetectMention, typename IFindRoot, typename IGetSlack, typename ITryTrace,
-         typename IGetScratchInvocations, typename IReadRows>
+// too, so the candidate is called on them as well, under the same counter, which first gets back what their
+// interiors took. That refund comes after the call that made them, so a candidate that only fits once it is refunded
+// is refused: the counter is conservative, never generous. Returns nothing, and leaves nothing behind, if the
+// candidate has the wrong type, reaches the cut's body, disagrees anywhere, or runs out of steps.
+template<typename IDetectMention, typename IFindRoot, typename IFindSlack, typename ITryTrace,
+         typename IGetScratchInvocations, typename IFindSurvivors, typename IReadRows>
 struct replacement_preparer {
-    replacement_preparer(IDetectMention& detect_mention, IFindRoot& find_root, IGetSlack& get_slack,
-                         ITryTrace& try_trace, IGetScratchInvocations& get_scratch_invocations, IReadRows& read_rows);
+    replacement_preparer(IDetectMention& detect_mention, IFindRoot& find_root, IFindSlack& find_slack,
+                         ITryTrace& try_trace, IGetScratchInvocations& get_scratch_invocations,
+                         IFindSurvivors& find_survivors, IReadRows& read_rows);
     std::optional<cut_replacement> try_prepare(const cut_trace& trace,
                                                std::shared_ptr<const function_definition> candidate);
 private:
@@ -35,27 +38,31 @@ private:
 
     IDetectMention& detect_mention_;
     IFindRoot& find_root_;
-    IGetSlack& get_slack_;
+    IFindSlack& find_slack_;
     ITryTrace& try_trace_;
     IGetScratchInvocations& get_scratch_invocations_;
+    IFindSurvivors& find_survivors_;
     IReadRows& read_rows_;
 };
 
-#define REPLACEMENT_PREPARER_TEMPLATE                                                              \
-    template<typename IDetectMention, typename IFindRoot, typename IGetSlack, typename ITryTrace, \
-             typename IGetScratchInvocations, typename IReadRows>
-#define REPLACEMENT_PREPARER \
-    replacement_preparer<IDetectMention, IFindRoot, IGetSlack, ITryTrace, IGetScratchInvocations, IReadRows>
+#define REPLACEMENT_PREPARER_TEMPLATE                                                               \
+    template<typename IDetectMention, typename IFindRoot, typename IFindSlack, typename ITryTrace, \
+             typename IGetScratchInvocations, typename IFindSurvivors, typename IReadRows>
+#define REPLACEMENT_PREPARER                                                                                  \
+    replacement_preparer<IDetectMention, IFindRoot, IFindSlack, ITryTrace, IGetScratchInvocations, \
+                         IFindSurvivors, IReadRows>
 
 REPLACEMENT_PREPARER_TEMPLATE
-REPLACEMENT_PREPARER::replacement_preparer(IDetectMention& detect_mention, IFindRoot& find_root, IGetSlack& get_slack,
-                                           ITryTrace& try_trace, IGetScratchInvocations& get_scratch_invocations,
-                                           IReadRows& read_rows)
+REPLACEMENT_PREPARER::replacement_preparer(IDetectMention& detect_mention, IFindRoot& find_root,
+                                           IFindSlack& find_slack, ITryTrace& try_trace,
+                                           IGetScratchInvocations& get_scratch_invocations,
+                                           IFindSurvivors& find_survivors, IReadRows& read_rows)
     : detect_mention_(detect_mention)
     , find_root_(find_root)
-    , get_slack_(get_slack)
+    , find_slack_(find_slack)
     , try_trace_(try_trace)
     , get_scratch_invocations_(get_scratch_invocations)
+    , find_survivors_(find_survivors)
     , read_rows_(read_rows) {}
 
 REPLACEMENT_PREPARER_TEMPLATE
@@ -71,7 +78,7 @@ std::optional<cut_replacement> REPLACEMENT_PREPARER::try_prepare(
         invocation* const root = find_root_.find_root(*row.row);
         roots.push_back(root);
         const auto counter = counters.emplace(root, 0);
-        if (counter.second) counter.first->second = get_slack_.get_slack(root);
+        if (counter.second) counter.first->second = find_slack_.find_slack(root);
         counter.first->second += row.freed_steps;
     }
 
@@ -83,8 +90,9 @@ std::optional<cut_replacement> REPLACEMENT_PREPARER::try_prepare(
     return prepared;
 }
 
-// Traces the candidate on one row, then on the rows of the cut's body that the call made, whose interiors' steps go
-// back to the same counter first. `read_count` is how many scratch invocations of the cut's body were read so far.
+// Traces the candidate on one row, then on the rows of the cut's body that the call made and the replacement would
+// not remove. `read_count` is how many scratch invocations of the cut's body were read so far: nothing is destroyed
+// or accepted while preparing, so the ones a call made are the ones listed after them.
 REPLACEMENT_PREPARER_TEMPLATE
 bool REPLACEMENT_PREPARER::try_trace_row(cut_replacement& prepared, const cut_row& row, size_t& counter,
                                          size_t& read_count) {
@@ -96,7 +104,8 @@ bool REPLACEMENT_PREPARER::try_trace_row(cut_replacement& prepared, const cut_ro
     const std::vector<invocation*>& scratch = get_scratch_invocations_.get_scratch_invocations(prepared.replaced.body);
     const std::vector<invocation*> made(scratch.begin() + read_count, scratch.end());
     read_count = scratch.size();
-    for (const cut_row& nested : read_rows_.read_rows(prepared.replaced, prepared.region, made)) {
+    const std::vector<invocation*> survivors = find_survivors_.find_survivors(made, prepared.region.interior);
+    for (const cut_row& nested : read_rows_.read_rows(prepared.replaced, prepared.region, survivors)) {
         counter += nested.freed_steps;
         if (!try_trace_row(prepared, nested, counter, read_count)) return false;
     }

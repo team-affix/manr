@@ -5,7 +5,7 @@
 #include <unordered_map>
 #include "value_objects/type_descriptor.hpp"
 
-// The one place a base type's equality and hash are found, keyed by the C++ type of its values. Each type is inserted
+// The one place a base type's equality is found, keyed by the C++ type of its values. Each type is inserted
 // once.
 struct type_table {
     type_table();

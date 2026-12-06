@@ -24,14 +24,18 @@ struct MockDetectMention {
 struct MockFindRoot {
     MOCK_METHOD(invocation*, find_root, (invocation&));
 };
-struct MockGetSlack {
-    MOCK_METHOD(size_t, get_slack, (const invocation*));
+struct MockFindSlack {
+    MOCK_METHOD(size_t, find_slack, (const invocation*));
 };
 struct MockTryTrace {
     MOCK_METHOD(std::optional<record>, try_trace, (const function_definition&, const example&, size_t&));
 };
 struct MockGetScratchInvocations {
     MOCK_METHOD(const std::vector<invocation*>&, get_scratch_invocations, (const body*));
+};
+struct MockFindSurvivors {
+    MOCK_METHOD(std::vector<invocation*>, find_survivors,
+                (const std::vector<invocation*>&, const std::vector<node_id>&));
 };
 struct MockReadRows {
     MOCK_METHOD(std::vector<cut_row>, read_rows, (const cut&, const cut_region&, const std::vector<invocation*>&));
@@ -43,13 +47,15 @@ struct ReplacementPreparerTest : public ::testing::Test {
     invocation_registry registry;
     NiceMock<MockDetectMention> detect_mention;
     NiceMock<MockFindRoot> find_root;
-    NiceMock<MockGetSlack> get_slack;
+    NiceMock<MockFindSlack> find_slack;
     NiceMock<MockTryTrace> try_trace;
     NiceMock<MockGetScratchInvocations> get_scratch_invocations;
+    NiceMock<MockFindSurvivors> find_survivors;
     NiceMock<MockReadRows> read_rows;
-    replacement_preparer<NiceMock<MockDetectMention>, NiceMock<MockFindRoot>, NiceMock<MockGetSlack>,
-                         NiceMock<MockTryTrace>, NiceMock<MockGetScratchInvocations>, NiceMock<MockReadRows>>
-        sut{detect_mention, find_root, get_slack, try_trace, get_scratch_invocations, read_rows};
+    replacement_preparer<NiceMock<MockDetectMention>, NiceMock<MockFindRoot>, NiceMock<MockFindSlack>,
+                         NiceMock<MockTryTrace>, NiceMock<MockGetScratchInvocations>, NiceMock<MockFindSurvivors>,
+                         NiceMock<MockReadRows>>
+        sut{detect_mention, find_root, find_slack, try_trace, get_scratch_invocations, find_survivors, read_rows};
 
     type int_type{.content = std::type_index(typeid(int))};
     function_signature signature{.parameter_types = {&int_type}, .return_type = &int_type};
@@ -79,9 +85,14 @@ struct ReplacementPreparerTest : public ::testing::Test {
         ON_CALL(find_root, find_root(Ref(*row_b))).WillByDefault(Return(first_root.get()));
         ON_CALL(find_root, find_root(Ref(*row_c))).WillByDefault(Return(second_root.get()));
         ON_CALL(detect_mention, detect_mention(_, _)).WillByDefault(Return(false));
-        ON_CALL(get_slack, get_slack(first_root.get())).WillByDefault(Return(10));
-        ON_CALL(get_slack, get_slack(second_root.get())).WillByDefault(Return(20));
+        ON_CALL(find_slack, find_slack(first_root.get())).WillByDefault(Return(10));
+        ON_CALL(find_slack, find_slack(second_root.get())).WillByDefault(Return(20));
         ON_CALL(get_scratch_invocations, get_scratch_invocations(syntax.get())).WillByDefault(ReturnRef(scratch));
+        // Everything made survives, unless a test says otherwise.
+        ON_CALL(find_survivors, find_survivors(_, _))
+            .WillByDefault([](const std::vector<invocation*>& invocations, const std::vector<node_id>&) {
+                return invocations;
+            });
         ON_CALL(read_rows, read_rows(_, _, _)).WillByDefault([](const cut&, const cut_region&,
                                                                const std::vector<invocation*>&) {
             return std::vector<cut_row>();
@@ -216,6 +227,22 @@ TEST_F(ReplacementPreparerTest, TheRootOfARowMadeByACallIsNeverSought) {
         });
     EXPECT_CALL(find_root, find_root(_)).Times(3);
     EXPECT_CALL(find_root, find_root(Ref(*nested))).Times(0);
+    ASSERT_TRUE(sut.try_prepare(trace, candidate).has_value());
+}
+
+TEST_F(ReplacementPreparerTest, OnlyTheInvocationsThatSurviveTheCutsRemovalAreRead) {
+    owned_t removed = registry.make_invocation(syntax, {});
+    ON_CALL(try_trace, try_trace(_, _, _))
+        .WillByDefault([this, &removed](const function_definition&, const example& seen, size_t&) {
+            if (std::any_cast<int>(seen.inputs[0]) == 2) scratch = {nested.get(), removed.get()};
+            return std::optional<record>(record{.output = seen.output, .steps = 3, .subcalls = {}});
+        });
+    EXPECT_CALL(find_survivors, find_survivors(_, _)).Times(::testing::AnyNumber());
+    EXPECT_CALL(find_survivors,
+                find_survivors(std::vector<invocation*>{nested.get(), removed.get()}, trace.region.interior))
+        .WillOnce(Return(std::vector<invocation*>{nested.get()}));
+    EXPECT_CALL(read_rows, read_rows(_, _, std::vector<invocation*>{})).Times(::testing::AnyNumber());
+    EXPECT_CALL(read_rows, read_rows(_, _, std::vector<invocation*>{nested.get()})).Times(1);
     ASSERT_TRUE(sut.try_prepare(trace, candidate).has_value());
 }
 

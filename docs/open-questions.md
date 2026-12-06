@@ -13,6 +13,11 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 ## Tracing
 
+- **Stale reads.** A cut trace and a prepared replacement are stale once anything is written, and hold addresses
+  of invocations a write may destroy. Nothing detects a stale one; how the search holds them decides whether a
+  stamp is needed.
+- **The conservative counter.** When a candidate runs the cut's body again, the steps that inner cut frees are
+  credited only after the call that made it, so a candidate that fits only with that refund is refused.
 - **Memory.** One record per node per invocation, and values are copied into each. Fine for small data; to be
   measured with the first domain.
 - **Walking up the calls.** Finding a row's data row, and telling everything above a row about new steps, walks the

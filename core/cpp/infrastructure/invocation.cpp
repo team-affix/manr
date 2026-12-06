@@ -41,6 +41,8 @@ record invocation::take_record(node_id node) {
     DEBUG_ASSERT(found != records_.end());
     record taken = std::move(found->second);
     records_.erase(found);
+    for (const std::unique_ptr<invocation, invocation_releaser>& subcall : taken.subcalls)
+        subcall->site_ = call_site{.caller = nullptr, .node = 0};
     return taken;
 }
 

@@ -11,17 +11,18 @@
 #include "infrastructure/invocation_releaser.hpp"
 
 // Makes invocations and knows, for each body, every invocation of it alive. An invocation is scratch from when it is
-// made until it is accepted: prospective work makes scratch invocations, which are either dropped or, once the work
-// is kept, accepted together with everything they called. A body's invocations of one kind are listed in the order
-// made, except that a destroyed one's place is taken by the last. An invocation leaves when it is destroyed, through
-// its deleter. The registry must outlive its invocations.
+// made until it is set accepted: prospective work makes scratch invocations, which are either dropped or, once the
+// work is kept, accepted. A body's scratch invocations are listed in the order made for as long as none of them is
+// destroyed or accepted; otherwise, and among accepted invocations, there is no order. A list is valid until the next
+// invocation of that body is made, accepted or destroyed. An invocation leaves when it is destroyed, through its
+// deleter. The registry must outlive its invocations.
 struct invocation_registry {
     invocation_registry();
     std::unique_ptr<invocation, invocation_releaser> make_invocation(std::shared_ptr<const body> callee,
                                                                      std::vector<std::any> arguments);
-    const std::vector<invocation*>& get_body_invocations(const body* callee) const;
+    const std::vector<invocation*>& get_accepted_invocations(const body* callee) const;
     const std::vector<invocation*>& get_scratch_invocations(const body* callee) const;
-    void accept_invocation(invocation* accepted);
+    void set_accepted(invocation* accepted);
     void erase_invocation(invocation* released);
 private:
     struct place {

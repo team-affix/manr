@@ -50,23 +50,26 @@ std::unique_ptr<invocation, invocation_releaser> TRACING_EVALUATOR::evaluate(
 TRACING_EVALUATOR_TEMPLATE
 std::any TRACING_EVALUATOR::evaluate_node(invocation& made, node_id id, size_t& remaining_steps) {
     const node& e = made.get_callee()->get_node(id);
-    record computed{.output = {}, .steps = 0, .subcalls = {}};
-
     if (const node::param* param = std::get_if<node::param>(&e.content)) {
-        computed.output = made.get_arguments().at(param->index);
-    } else if (const node::reference* reference = std::get_if<node::reference>(&e.content)) {
-        computed.output = function_value{.definition = reference->definition, .captured = {}};
-    } else {
-        const node::call& call = std::get<node::call>(e.content);
-        std::vector<std::any> values;
-        values.reserve(call.children.size());
-        for (const node_id child : call.children)
-            values.push_back(evaluate_node(made, child, remaining_steps));
-        const size_t steps_before = remaining_steps;
-        computed.output = call.definition->callable(computed, remaining_steps, values.data());
-        computed.steps = steps_before - remaining_steps;
+        std::any output = made.get_arguments().at(param->index);
+        made.place_record(id, record{.output = output, .steps = 0, .subcalls = {}});
+        return output;
+    }
+    if (const node::reference* reference = std::get_if<node::reference>(&e.content)) {
+        std::any output = function_value{.definition = reference->definition, .captured = {}};
+        made.place_record(id, record{.output = output, .steps = 0, .subcalls = {}});
+        return output;
     }
 
+    const node::call& call = std::get<node::call>(e.content);
+    std::vector<std::any> values;
+    values.reserve(call.children.size());
+    for (const node_id child : call.children)
+        values.push_back(evaluate_node(made, child, remaining_steps));
+    record computed{.output = {}, .steps = 0, .subcalls = {}};
+    const size_t steps_before = remaining_steps;
+    computed.output = call.definition->callable(computed, remaining_steps, values.data());
+    computed.steps = steps_before - remaining_steps;
     std::any output = computed.output;
     made.place_record(id, std::move(computed));
     return output;

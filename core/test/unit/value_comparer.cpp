@@ -22,8 +22,7 @@ struct ValueComparerTest : public ::testing::Test {
     type_descriptor int_descriptor{
         .equals = [](const std::any& left, const std::any& right) {
             return std::any_cast<int>(left) == std::any_cast<int>(right);
-        },
-        .hash = {}};
+        }};
 };
 
 }

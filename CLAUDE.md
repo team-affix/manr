@@ -25,7 +25,7 @@ short:
 - **Objective.** Smallest node count over a fixed set of primitives.
 - **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`), cheap to copy.
   A type is interned: a base type is a C++ type, keyed by `std::type_index`, and a function type is a signature of
-  types, so no type is recursive. A base type's descriptor (equality, hash) is found only in the type table. A
+  types, so no type is recursive. A base type's descriptor (its equality) is found only in the type table. A
   **node** is a **param** (an index into its body's arguments), a **call** (a definition, plus children) or a
   **reference** (a definition as a function value); every node has a globally unique ID, never reused. A **function
   definition** is a name, a function type and an erased callable, and runs the same way whether it is a primitive or
@@ -34,8 +34,8 @@ short:
   canonical and never compared.
 - **Trace.** Running a body makes an **invocation**: one **record** per node (output, steps, the invocations made
   there, which it owns). An invocation is scratch until accepted. A **step** is one call of a definition; each data
-  row has a budget and keeps its **slack**. Prospective work never writes: it makes scratch, which is dropped or
-  accepted.
+  row has a budget and keeps the steps it takes; its **slack** is the difference. Prospective work never writes: it
+  makes scratch, which is dropped or accepted.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: types, definitions, syntax, evaluation and the trace, the step budget, cuts, the rule,
   the laws between contexts; later enumeration and search. A domain adds primitives, types, laws, synthesizers

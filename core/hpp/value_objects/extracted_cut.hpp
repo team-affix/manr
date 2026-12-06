@@ -1,6 +1,7 @@
 #ifndef EXTRACTED_CUT_HPP
 #define EXTRACTED_CUT_HPP
 
+#include <compare>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@ struct extracted_cut {
     planted_call planted;
     std::vector<std::pair<node_id, node_id>> copied;
     std::vector<node_id> edge_params;
+    auto operator<=>(const extracted_cut&) const = default;
 };
 
 #endif

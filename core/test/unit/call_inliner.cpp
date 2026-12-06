@@ -34,8 +34,12 @@ struct MockInlineRecords {
     }
     std::vector<owned_t> owned_next;
 };
-struct MockGetBodyInvocations {
-    MOCK_METHOD(const std::vector<invocation*>&, get_body_invocations, (const body*));
+struct MockGetAcceptedInvocations {
+    MOCK_METHOD(const std::vector<invocation*>&, get_accepted_invocations, (const body*));
+};
+struct MockFindSurvivors {
+    MOCK_METHOD(std::vector<invocation*>, find_survivors,
+                (const std::vector<invocation*>&, const std::vector<node_id>&));
 };
 struct MockPropagateSteps {
     MOCK_METHOD(void, propagate_steps, (invocation&, size_t, size_t));
@@ -48,11 +52,12 @@ struct CallInlinerTest : public ::testing::Test {
     invocation_registry registry;
     NiceMock<MockTryInlineSyntax> try_inline_syntax;
     NiceMock<MockInlineRecords> inline_records;
-    NiceMock<MockGetBodyInvocations> get_body_invocations;
+    NiceMock<MockGetAcceptedInvocations> get_accepted_invocations;
+    NiceMock<MockFindSurvivors> find_survivors;
     NiceMock<MockPropagateSteps> propagate_steps;
-    call_inliner<NiceMock<MockTryInlineSyntax>, NiceMock<MockInlineRecords>, NiceMock<MockGetBodyInvocations>,
-                 NiceMock<MockPropagateSteps>>
-        sut{try_inline_syntax, inline_records, get_body_invocations, propagate_steps};
+    call_inliner<NiceMock<MockTryInlineSyntax>, NiceMock<MockInlineRecords>, NiceMock<MockGetAcceptedInvocations>,
+                 NiceMock<MockFindSurvivors>, NiceMock<MockPropagateSteps>>
+        sut{try_inline_syntax, inline_records, get_accepted_invocations, find_survivors, propagate_steps};
 
     std::shared_ptr<body> caller = std::make_shared<body>(std::vector<const type*>{});
     std::shared_ptr<const body> taken_body = std::make_shared<const body>(std::vector<const type*>{});
@@ -69,7 +74,11 @@ struct CallInlinerTest : public ::testing::Test {
             row->place_record(1, record{.output = {}, .steps = 4, .subcalls = {}});
         }
         ON_CALL(try_inline_syntax, try_inline_syntax(_, _)).WillByDefault(Return(std::optional<inlined_call>(inlined)));
-        ON_CALL(get_body_invocations, get_body_invocations(caller.get())).WillByDefault(ReturnRef(rows));
+        ON_CALL(get_accepted_invocations, get_accepted_invocations(caller.get())).WillByDefault(ReturnRef(rows));
+        ON_CALL(find_survivors, find_survivors(_, _))
+            .WillByDefault([](const std::vector<invocation*>& invocations, const std::vector<node_id>&) {
+                return invocations;
+            });
     }
 };
 
@@ -121,6 +130,15 @@ TEST_F(CallInlinerTest, TheUnreadArgumentsStepsAreReadBeforeTheirRecordsAreTaken
     EXPECT_CALL(propagate_steps, propagate_steps(Ref(*second_row), 0, 8)).Times(1);
     EXPECT_TRUE(sut.try_inline_call(*caller, 4));
     EXPECT_TRUE(first_row->get_records().empty());
+}
+
+TEST_F(CallInlinerTest, AnInvocationMadeUnderAnUnreadArgumentIsLeftAlone) {
+    EXPECT_CALL(find_survivors, find_survivors(rows, inlined.unread))
+        .WillOnce(Return(std::vector<invocation*>{second_row.get()}));
+    EXPECT_CALL(inline_records, inline_row(Ref(*second_row), _, _)).Times(1);
+    EXPECT_CALL(inline_records, inline_row(Ref(*first_row), _, _)).Times(0);
+    EXPECT_CALL(propagate_steps, propagate_steps(Ref(*second_row), _, _)).Times(1);
+    EXPECT_TRUE(sut.try_inline_call(*caller, 4));
 }
 
 TEST_F(CallInlinerTest, ACallerNeverInvokedIsInlinedInSyntaxAlone) {

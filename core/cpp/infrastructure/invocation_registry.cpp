@@ -19,7 +19,7 @@ std::unique_ptr<invocation, invocation_releaser> invocation_registry::make_invoc
     return made;
 }
 
-const std::vector<invocation*>& invocation_registry::get_body_invocations(const body* callee) const {
+const std::vector<invocation*>& invocation_registry::get_accepted_invocations(const body* callee) const {
     const auto found = accepted_.find(callee);
     return found == accepted_.end() ? no_invocations_ : found->second;
 }
@@ -29,16 +29,13 @@ const std::vector<invocation*>& invocation_registry::get_scratch_invocations(con
     return found == scratch_.end() ? no_invocations_ : found->second;
 }
 
-void invocation_registry::accept_invocation(invocation* accepted) {
+void invocation_registry::set_accepted(invocation* accepted) {
     place& found = places_.at(accepted);
     DEBUG_ASSERT(found.scratch);
     remove(scratch_, accepted, found.index);
     vec_t& listed = accepted_[accepted->get_callee().get()];
     found = place{.scratch = false, .index = listed.size()};
     listed.push_back(accepted);
-    for (const auto& [node, kept] : accepted->get_records())
-        for (const std::unique_ptr<invocation, invocation_releaser>& subcall : kept.subcalls)
-            accept_invocation(subcall.get());
 }
 
 void invocation_registry::erase_invocation(invocation* released) {

@@ -24,7 +24,7 @@ TEST_F(InvocationReleaserTest, ItRemovesTheInvocationFromTheRegistryAndFreesIt) 
 
 TEST_F(InvocationReleaserTest, ItReleasesAnAcceptedInvocationToo) {
     invocation* const released = registry.make_invocation(syntax, {}).release();
-    registry.accept_invocation(released);
+    registry.set_accepted(released);
     sut(released);
-    EXPECT_TRUE(registry.get_body_invocations(syntax.get()).empty());
+    EXPECT_TRUE(registry.get_accepted_invocations(syntax.get()).empty());
 }

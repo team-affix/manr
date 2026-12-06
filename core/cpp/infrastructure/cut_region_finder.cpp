@@ -4,12 +4,12 @@
 #include "value_objects/node.hpp"
 #include "debug_assert.hpp"
 
-cut_region cut_region_finder::find_region(const cut& found) const {
-    const set_t frontier(found.frontier.begin(), found.frontier.end());
+cut_region cut_region_finder::find_region(const cut& searched) const {
+    const set_t frontier(searched.frontier.begin(), searched.frontier.end());
     cut_region region{.interior = {}, .edges = {}, .reads_arguments = false};
-    DEBUG_ASSERT(!frontier.contains(found.root));
-    visit_node(*found.body, found.root, frontier, region);
-    DEBUG_ASSERT(region.edges.size() == found.frontier.size());
+    DEBUG_ASSERT(!frontier.contains(searched.root));
+    visit_node(*searched.body, searched.root, frontier, region);
+    DEBUG_ASSERT(region.edges.size() == searched.frontier.size());
     return region;
 }
 

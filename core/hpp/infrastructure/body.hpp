@@ -1,6 +1,7 @@
 #ifndef BODY_HPP
 #define BODY_HPP
 
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include "value_objects/node.hpp"
@@ -26,7 +27,7 @@ private:
     using parent_map_t = std::unordered_map<node_id, node_id>;
 
     std::vector<const type*> parameter_types_;
-    node_id root_;
+    std::optional<node_id> root_;
     node_map_t nodes_;
     parent_map_t parents_;
 };

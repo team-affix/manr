@@ -35,7 +35,7 @@ struct MockReplaceRecords {
     std::vector<record> placed;
 };
 struct MockAcceptInvocation {
-    MOCK_METHOD(void, accept_invocation, (invocation*));
+    MOCK_METHOD(void, accept_invocation, (invocation&));
 };
 struct MockPropagateSteps {
     MOCK_METHOD(void, propagate_steps, (invocation&, size_t, size_t));
@@ -108,10 +108,10 @@ TEST_F(CutReplacerTest, ARowsInvocationsAreAcceptedAndItsStepsPropagatedBeforeTh
         InSequence ordered;
         EXPECT_CALL(replace_syntax, replace_syntax(_, _, _)).WillOnce(Return(planted));
         EXPECT_CALL(replace_records, replace(Ref(*first_row), _, _, _));
-        EXPECT_CALL(accept_invocation, accept_invocation(first_made));
+        EXPECT_CALL(accept_invocation, accept_invocation(Ref(*first_made)));
         EXPECT_CALL(propagate_steps, propagate_steps(Ref(*first_row), 6, 2));
         EXPECT_CALL(replace_records, replace(Ref(*second_row), _, _, _));
-        EXPECT_CALL(accept_invocation, accept_invocation(second_made));
+        EXPECT_CALL(accept_invocation, accept_invocation(Ref(*second_made)));
         EXPECT_CALL(propagate_steps, propagate_steps(Ref(*second_row), 3, 8));
     }
     sut.replace_cut(std::move(replacement));
