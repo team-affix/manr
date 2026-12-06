@@ -11,29 +11,35 @@ short:
 
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no
   residual goals. The start state is synthesis on the data at the root, falling back to a lookup table.
-- **The one rule.** A term `t` (any term, not necessarily a cut) can replace a cut `j` iff `t ≡ j (mod I_j)`, where
-  `I_j` is the set of input tuples seen at `j` while the root is evaluated on the data (under a wiring of `t`'s inputs
-  to `j`'s inputs). A cut names positions (child-index paths from the body's root), never nodes, so one occurrence of
-  a shared node can be cut alone. A cut's inputs are the edges it severs; every leaf takes all of the context's
-  arguments as implicit inputs, so a cut containing a leaf has them all. `t` may ignore inputs; subtrees left unread
-  are removed. `t` is checked by evaluating it on demand. Laws within one context are the same rule, holding on every
-  input. There are other kinds of rewrite that need no cuts, domain-free (laws that move computation between contexts:
-  inlining, floating a `let`) or domain-specific.
+- **The one rule.** A candidate `t`, a function definition, can replace a cut `j` iff `t ≡ j (mod I_j)`, where `I_j`
+  is the set of input tuples seen at `j` while the root is evaluated on the data. A cut names nodes by ID (its root
+  and its frontier); a body is a tree, so the same subterm twice is two nodes. A cut's inputs are the edges it severs;
+  every leaf takes all of the context's arguments as implicit inputs, so a cut containing a leaf has them all. `t`
+  takes them in order and may ignore some. `t` is checked by calling it on every row, into scratch; writing then
+  swaps the cut for one call to `t` with no evaluation, and inlining the call (a law) leaves `t`'s syntax in place.
+  Laws within one context are the same rule, holding on every input. Laws that move computation between contexts
+  (inlining a call, extracting a cut) need no cuts and no check.
 - **Extension** (`I_B ⊇ I_A` and equal outputs on `I_A`) implies the rule, is read off the trace with no evaluation,
   and is transitive.
 - **Detectors are eager**: they resolve unknowns internally and emit a finished term, or nothing.
 - **Objective.** Smallest node count over a fixed set of primitives.
-- **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`). A type is
-  interned: a base type is a C++ type, keyed by `std::type_index`, and a function type is a signature of types, so a
-  function value is typed by what it references and no type is recursive. A base type's descriptor, a `type` (equality,
-  hash, printer), is found only in the type table. A **node** (syntax) is a **param** (an index into its body's
-  arguments) or a **call** (a pointer to a function definition, plus children). A **function definition** is a primitive
-  (name, signature, erased callable) or a body (name, signature, a context ID into the pool, which maps it to the body's
-  syntax). Bodies sit in a **flat pool** and are **pure**: no captures in syntax; capturing happens at runtime by
-  partial application. Function values are not canonical and never compared.
+- **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`), cheap to copy.
+  A type is interned: a base type is a C++ type, keyed by `std::type_index`, and a function type is a signature of
+  types, so no type is recursive. A base type's descriptor (equality, hash) is found only in the type table. A
+  **node** is a **param** (an index into its body's arguments), a **call** (a definition, plus children) or a
+  **reference** (a definition as a function value); every node has a globally unique ID, never reused. A **function
+  definition** is a name, a function type and an erased callable, and runs the same way whether it is a primitive or
+  a body. A **body** is one function's syntax (parameter types, a tree of nodes); its address is its identity, it is
+  **pure** (capturing happens at runtime by partial application), and no body reaches itself. Function values are not
+  canonical and never compared.
+- **Trace.** Running a body makes an **invocation**: one **record** per node (output, steps, the invocations made
+  there, which it owns). An invocation is scratch until accepted. A **step** is one call of a definition; each data
+  row has a budget and keeps its **slack**. Prospective work never writes: it makes scratch, which is dropped or
+  accepted.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
-- **The core is domain-free**: values, definitions, syntax, evaluation and tracing, cuts, the rule, enumeration,
-  search. A domain adds primitives, types, laws, synthesizers (above all for constants) and cheap filters.
+- **The core is domain-free**: types, definitions, syntax, evaluation and the trace, the step budget, cuts, the rule,
+  the laws between contexts; later enumeration and search. A domain adds primitives, types, laws, synthesizers
+  (above all for constants) and cheap filters.
 
 The earlier syntax-based system (holes `?n`, piecewise catch-alls, binders, modules per domain, solvers, benchmarks)
 was removed. Its last state is `d416c62` on `master`.
@@ -44,10 +50,10 @@ Three layers, each depending only on those above it. Today only `core/` exists; 
 grows into.
 
 ```
-core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, nodes and their pool, the function pool,
-core/cpp/...                              node positions and their pool, cuts and their inputs, replacing a cut,
-core/test/{unit,integration}              invocations and their registry, and the tracing evaluator; next: seen
-                                          inputs, the check. core/test/main.cpp is the GTest entry
+core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, nodes, bodies, invocations and their
+core/cpp/...                              registry, the tracing evaluator, tracing a model, reading a cut, preparing
+core/test/{unit,integration}              and writing a replacement, inlining a call, extracting a cut; next: the
+                                          search. core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      vocabulary (<prefix>_symbols) and the domain's values
   hpp/rules/                              laws and detectors, one per file
@@ -66,8 +72,10 @@ docs/                                     design notes
 The shapes inside `rules/` and `synthesizers/` (their one public function) are not fixed yet; decide them with the
 first domain.
 
-- Nodes are hash-consed: pointer equality is structural equality. This is for memory only; nothing may rely on
-  it. Bodies are not contracted.
+- `body` and `invocation` are passive stores that keep their own links (a node's parent, an owned invocation's
+  site): edit them only through their mutators. Bodies are not contracted.
+- Every integration test ends by comparing the kept trace with a fresh evaluation (`expect_trace_is_fresh`): keep
+  that for anything that writes.
 - Integers are `integer` (`core/hpp/value_objects/integer.hpp`, Boost's `cpp_int`): exact, never overflows. Don't use
   built-in integer types for literal values.
 - **No named variables**: a param is an index into its body's arguments (`0 … n−1`). Don't add a named variable,
@@ -78,7 +86,7 @@ first domain.
 
 - `make core_debug_fast && ./build/core_debug_fast`, or `make run_tests`. `--gtest_filter=...` narrows a run.
 - `make run_valgrind` runs the tests under Valgrind and fails on any lost block or memory error. Run it after every
-  change that touches ownership: node positions and invocations are freed by custom deleters (`new`/`delete`).
+  change that touches ownership: invocations and body definitions are freed by custom deleters (`new`/`delete`).
 - The makefile `find`s every `.cpp` under `core/`: a new file is picked up automatically. The first module brings
   back the modules library, its test binary and include-path discovery (`modules/*/hpp`, `solvers/*/hpp`), so later
   modules need no registering.

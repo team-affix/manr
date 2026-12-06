@@ -28,7 +28,7 @@ Soundness is preserved by induction: the start state fits `D`, and every rewrite
 
 ## Cuts and seen inputs
 
-The model is a body in a flat pool of pure function bodies (see "Representation"). Evaluating it on every input in `D`
+The model is a body, one of a flat set of pure function bodies (see "Representation"). Evaluating it on every input in `D`
 sends values along its edges.
 
 - A **cut** is a connected set of nodes within one context. The edge leaving it is its output. Its **inputs** are the
@@ -43,18 +43,14 @@ sends values along its edges.
   tuples than `D` has rows: a cut inside the body a `map` runs sees one tuple per element.
 - The **root** is the cut of the whole model. It contains leaves, so its inputs are the model's arguments: its seen
   inputs are the inputs of `D`, and its outputs are the labels. Fitting the data is the rule below applied at the root.
-- A cut names **positions**, never nodes. A position is the child index taken at each call on the way down from the
-  body's root, stored as its parent position and its own child index. A cut is its **root** (a position inside it,
-  whose output is the cut's output) and its **frontier** (the positions just below its severed edges, outside it, one
-  input each, ordered left to right).
-- Positions are interned, and unlike nodes they rely on it: equal positions are one object, compared and hashed by
-  address. A position lives as long as something holds it, then leaves its pool.
-- Cuts are drawn in the uncontracted tree, where every node has one parent, so a cut has one output. Two occurrences
-  of a shared node are two positions: either can be cut, or replaced, alone. Hash-consing shares storage; it does not
-  share parents.
+- A cut names **nodes** by their IDs. Every node has its own ID, unique across all bodies and never reused. A cut is
+  its **root** (a node inside it, whose output is the cut's output) and its **frontier** (the nodes just below its
+  severed edges, outside it, one input each, read left to right).
+- A body is a tree: every node has one parent, so a cut has one output. Nothing is shared between two places in a
+  body; the same subterm twice is two nodes, and either can be cut, or replaced, alone.
 
 A cut's term (its symbolic definition) is a function of its inputs and is the same wherever it appears. Its seen
-inputs belong to its position: they depend on the context, and change when the tree around it is rewritten.
+inputs belong to where it sits: they depend on the context, and change when the tree around it is rewritten.
 
 ## The rule
 
@@ -68,13 +64,13 @@ domain-specific.
 - **`t` need not be a cut.** It is any term: a cut taken from this expression or another, a primitive, or a term a
   synthesizer builds from `j`'s seen inputs and the outputs it must produce on them. It does not have to appear
   anywhere already.
-- **`t` is checked by evaluating it on demand**, on the tuples of `I_j`. Nothing about `t` is stored in advance.
-- **The replacement.** The nodes of `j` are replaced by `t`, and `t` reads only `j`'s inputs, explicit or implicit.
-  It need not read all of them.
-- **The wiring** maps each of `t`'s inputs to one of `j`'s inputs. `t` may ignore some, and may read one twice. When
-  `t` is proposed for `j` (by a synthesizer, or by enumerating over the input types) the wiring is given. When `t` is
-  another cut of the same expression, finding the wiring is part of the check.
-- **Cleanup.** A subtree whose edge `t` does not read is left with no parent, and is removed. This is not part of the
+- **`t` is a function definition**, the **candidate**: it takes `j`'s inputs in order (the edges left to right, then,
+  if `j` holds a leaf, every argument of the body) and returns `j`'s output. It may ignore some and read one twice.
+- **`t` is checked by calling it**, on what `j` saw in every row. Nothing about `t` is stored in advance.
+- **The replacement** is in two steps. First the nodes of `j` are replaced by one call to the candidate over `j`'s
+  inputs. Then, as a law, the call is inlined ("Laws between contexts"), which leaves the candidate's syntax where `j`
+  was.
+- **Cleanup.** An input the candidate does not read is removed when the call is inlined. This is not part of the
   rule: each subtree has one owner, it fed only `j`, and it is pure, so removing it changes no other value.
 - **Why it is sound.** `t` reproduces `j`'s outputs on everything that reaches `j`, so every value outside `j` is
   unchanged, and the root still fits `D`.
@@ -85,9 +81,17 @@ domain-specific.
 ### Laws between contexts
 
 A cut never crosses a context, so the rule only rewrites within one. Some rewrites change which context a node lives
-in: inlining a body, floating a `let`, fusing two `map`s into one body. These are laws: they hold on every input, so
-they need no cuts and no seen inputs. They are rewrites of a kind other than the rule. They are domain-free; whether
-they live in the core or in a module off the core is not decided.
+in. These are laws: they hold on every input, so they need no check and no evaluation. They are rewrites of a kind
+other than the rule, and domain-free. The core has two, mirror images of each other:
+
+- **Inlining a call** to a body: copies of the callee's nodes take the call's place, each param replaced by its
+  argument. An argument no param reads is removed. A param read more than once needs its argument more than once: a
+  read of one of the caller's own arguments is duplicated, a computation never is, so such a call is not inlined.
+- **Extracting a cut** into a helper: the cut's nodes move into a new body whose params are the cut's inputs, and a
+  call to it takes the cut's place.
+
+Both move records between invocations as they move nodes between bodies ("Invocations"), so the trace stays exact.
+Others (floating a `let`, fusing two `map`s) are not built.
 
 ### Extension: the case read from the trace
 
@@ -120,7 +124,7 @@ The rule does not care about size; the objective does.
 - **Nested cuts.** Replacing an inner cut leaves the outer cut's function on its seen inputs unchanged.
 - **Overlapping cuts** that are not nested share nodes. Replacing one changes the other's interior, so the other must
   be checked again. Its seen inputs are still valid; its term and its cost are not.
-- **Incremental tracing.** After a replacement at `j`, only `j`'s interior needs tracing again.
+- **Incremental tracing.** A replacement at `j` evaluates the candidate on `j`'s rows and nothing else.
 
 ## Where replacements come from
 
@@ -160,11 +164,11 @@ comes back, it does not fire.
 
 Free variables existed to put off a choice: a rule that produced a subterm could not know that a later rule needed a
 specific value somewhere inside it, so it left a hole for the later rule to fill. With matching modulo the seen
-inputs, the later rule does not need the value to be there syntactically. It asks whether the position behaves like
+inputs, the later rule does not need the value to be there syntactically. It asks whether the cut behaves like
 the value it needs on what reaches it, and if so replaces it and fires. The choice is verified, not deferred.
 
-The freedom holes gave comes back as semantics: a position no data reaches agrees with anything, and a position
-reached by few tuples is weakly constrained. "Don't care" is measured by what reaches a position, not declared.
+The freedom holes gave comes back as semantics: a cut no data reaches agrees with anything, and a cut
+reached by few tuples is weakly constrained. "Don't care" is measured by what reaches a cut, not declared.
 
 What this gives up: expression-level existentials (`(?0 + 1)^2 - ?0^2` reducing to `1` by choosing `?0`), data with
 unknown inputs, and unknowns coupled across distant positions handled by different rules. Unknown outputs cost
@@ -178,7 +182,7 @@ There are two spaces, kept separate:
 - **Values**: what flows along the edges at runtime, and what invocations hold.
 
 Nothing converts syntax to a value. There is no `quote`: quoted nodes would sit in a context without being evaluated
-there, and every position of a context must have an output in each of its invocations. Data never contains functions.
+there, and every node of a context must have an output in each of its invocations. Data never contains functions.
 
 ### Values
 
@@ -190,82 +194,82 @@ there, and every position of a context must have an output in each of its invoca
     signature of what it references, never by its C++ type, which every function value shares.
 - Types are built bottom-up from types that already exist, so no type contains itself: there are no recursive types.
 - Signatures hold only interned types, so fitting functions together compares pointers and nothing else.
-- Each base type has one descriptor, the struct **`type`**, made by the domain that defines the type: its equality,
-  its hash and its printer. They live in one **type table**, keyed by `std::type_index`, and are only ever found there.
+- Each base type has one **type descriptor**, made by the domain that defines the type: its equality and its hash.
+  They live in one **type table**, keyed by `std::type_index`, and are only ever found there.
   A type is inserted once. Function types have none, since function values are never compared.
-- Every column has one type, the return type of its producer (or, for a param, the type at that position in its body's
-  signature), so the descriptor is looked up once per column, not per value.
+- Every node has one type: what its definition returns, its param's type in its body, or, for a reference, its
+  definition's function type.
+- Values are copied at every call and into every record, so a type's values must be cheap to copy.
 - Two values of the same type are equal when the descriptor's equality says so. The core only ever calls that
   equality.
 - Canonical forms are the type's own business: a rational type stores itself normalized, so `2/4` equals `1/2`.
   Interning, for pointer-fast equality (strings, trees), is an efficiency choice left to the domain's type.
-- Equality and hashing are needed when a cut's rows are deduplicated, and when the check compares a candidate's
-  outputs with the recorded ones.
+- Equality is needed when a candidate's outputs are compared with the recorded ones; hashing when rows are
+  deduplicated, which nothing does yet.
 
 ### Function values
 
-- Function values are values made at runtime. They never contain a body's syntax.
-- Each body has a **reference**: a nullary definition whose value is that body's function value. It is evaluated like
-  any constant.
+- A **function value** is a definition and the arguments captured so far. It is made at runtime, keeps its definition
+  alive, and never contains syntax.
+- A **reference** node names a definition and evaluates to its function value, with nothing captured.
 - **Partial application** is an ordinary primitive on values: it takes a function value and a value, and returns a new
   function value that holds that value. This is how a function captures at runtime (see "Capturing at runtime").
-- **`eval`**, in the core, is the one bridge from a value to syntax: it takes a function value and arguments and runs
-  the body it names. A primitive that receives a function value (`map`, `fold`) runs it through `eval`.
+- **Applying** a function value runs its definition on the captured arguments followed by the rest. A primitive that
+  receives a function value (`map`, `fold`) applies it, passing on the record and the step counter it was handed, so
+  the invocations made belong to the primitive's own call.
 - **Function values are not canonical.** Two function values are never compared directly, and never count as the same.
   A function can only be compared by what it does when it is used: the canonical values it produces.
 
 ### Definitions
 
-Everything a node can call is a **function definition**. There are two kinds:
+Everything a call or a reference names is a **function definition**: a name, a function type and a **callable**. Every
+definition runs the same way, by its callable; the evaluator never asks which kind it is.
 
-- A **primitive**: a name, a signature (the parameter types and the return type), and a callable that takes the
-  argument values and returns a value. A typed C++ function is wrapped by type erasure: the wrapper unwraps the argument
-  values into C++ types, calls the function, and wraps the result back into a value. The signature comes from the C++
-  types.
-- A **body**: a name, a signature, and a **context ID** into the function pool. The pool maps the ID to the body's
-  syntax, and the evaluator runs that syntax. The definition never holds the syntax itself: a body's syntax changes as
-  it is rewritten, and each search state has its own pool, while the definition is shared by all of them and never
-  changes.
-
-- A primitive is created once, by the module that defines it, and lives as long as that module. Its address is its
-  identity: primitives have no ids and no central registry, so modules cannot collide. Context IDs are handed out by
-  the pool.
+- A **primitive**'s callable is the domain's own. A typed C++ function is wrapped by type erasure: the wrapper unwraps
+  the argument values into C++ types, calls the function, and wraps the result back into a value.
+- A **body**'s callable evaluates the body's syntax on the arguments. The definition's type is read off the body, so
+  the two cannot disagree.
+- Every callable is charged one step per call ("The step budget"), in one place.
+- A definition is held by what names it: nodes, function values, and, for primitives, the module that made them. It
+  goes when nothing names it. Its address is its identity: there are no ids and no central registry, so modules
+  cannot collide.
 - **Signatures are monomorphic.** Every type is an exact type, so fitting functions together is an equality test,
   never type inference. A primitive that works over many types (`if`, `apply`, `fold`, `partial`) is written once as a
   C++ template and expanded at compile time into one definition per type. The runtime stays simple; the binary grows.
 - A **literal** is a nullary primitive that holds its value: `37` is a definition named `37` that returns 37.
   Synthesizers create literals on demand.
-- No definition uses inheritance. Primitives and bodies differ only in their data.
+- No definition uses inheritance.
 
 ### Syntax
 
-A **node** (the C++ type `node`) is one piece of syntax, one of two things:
+A **node** is one piece of syntax, one of three things:
 
 - A **param**: an index, no children. In a body with `n` parameters, params are `0 … n−1`, filled by the arguments at
-  the call site: the 0th argument goes in for param 0, and so on.
-- A **call**: a pointer to a function definition, and the argument nodes as children.
+  the call site.
+- A **call**: a definition, and the argument nodes as children.
+- A **reference**: a definition, no children.
 
-- Printing reads the definition's name. A law matches a primitive by comparing the definition pointer with the one its
-  module holds.
+- Printing reads the definition's name. A law matches a primitive by comparing the definition's address with the one
+  its module holds.
 - Calls are not curried: `fold` runs its function on two inputs at once.
-- Nodes are hash-consed: within the syntax, pointer equality is structural equality. This is for memory only.
-  Nothing may rely on it: a pool that does not intern must give the same results.
 - Bodies are not contracted. Two bodies with the same syntax stay two definitions, and one body can be used from many
-  places. Swapping one body for an identical one is a rewrite like any other.
-- A call to a body with arguments is a `let`. Compression will produce it. Which part of the system produces it is not
-  decided; possibly the core, since it is not domain-specific.
+  places.
+- A call to a body with arguments is a `let`.
 
-### The function pool and contexts
+### Bodies and contexts
 
-- Bodies live in a **flat function pool**, indexed by context ID. There is no nesting: no body is defined inside
-  another.
-- Each search state has its own pool. Rewriting a body changes only that state's entry for its ID, so every call node
-  that points to the body's definition stays valid in every state.
-- **Every body is pure**: it reads only its own params. Syntax has no captures.
+- A **body** is the syntax of one function: the types of its parameters and a tree of nodes. Its address is the
+  function's identity. The body keeps each node's parent itself, so a parent and its children cannot disagree.
+- Bodies are flat: no body is defined inside another. **Every body is pure**: it reads only its own params. Syntax
+  has no captures.
+- **No body reaches itself** through calls and references: there is no recursion in syntax. A candidate that reaches
+  the cut's body is refused. A body can still run inside itself at runtime, through a function value it is handed.
+- The **body table** maps a body's definition to its body, for work on syntax (following a call into its callee).
+  Evaluation never reads it.
 - The **model** is a body. Its params are the inputs of `D`.
-- A **context** is one body. Contexts are flat: iterating over every context is iterating over the pool.
-- A body used from several places is one context; its rows come from every invocation, whoever calls it.
-- The same subterm in a different context has a different column.
+- A **context** is one body. A body used from several places is one context; its rows come from every invocation,
+  whoever calls it.
+- There is one live state, changed in place. How a search keeps or undoes states is not decided.
 
 ### Capturing at runtime
 
@@ -307,35 +311,54 @@ would mean comparing functions, which cannot be done.
 
 ### Invocations
 
-What evaluation leaves behind is the **invocation tree**.
+What evaluation leaves behind is the **trace**.
 
-- An **invocation** is one call of a context (a body) on one row of arguments. It holds those arguments, the output
-  of every position of the body on that row, and, for each call position, the invocation that call made: its
-  **subcalls**. A context's **rows** are its invocations.
-- Everything in an invocation is keyed by position, never by node, so an interned node at two positions has two
-  outputs and, if it calls a body, two subcalls. Interning saves memory and changes nothing here.
-- An invocation owns its subcalls, so the invocations form a tree. Its roots are the model's invocations, one per row
+- An **invocation** is one run of a body on one row of arguments. It holds those arguments and one **record** for
+  every node of the body. A context's **rows** are its invocations.
+- A **record** is what one node did there: its **output**, its **steps**, and the invocations made there, which it
+  owns. A call to a body makes one; a higher-order primitive makes one per application of a function it was handed.
+- An invocation knows its **site**: the invocation and node whose record owns it. The invocation sets it whenever a
+  record is put into it, so the two cannot disagree. A **data row** is a model invocation no record owns, one per row
   of `D`.
-- There are no separate columns: a position's column is its output across its context's invocations. A position's
-  inputs on a row are its children's outputs in the same invocation, so every row is complete on its own and nothing
-  has to line up across invocations.
-- Invocations are not deduplicated: two calls with equal arguments are two invocations. Deduplication would save work
-  in small domains, and may come later as an optimization; it changes no row.
-- **Argument unwinding.** A replacement removes the outputs and subcalls of the positions it replaces, in every
-  invocation of its context. Destroying a subcall destroys everything it called, and every invocation destroyed leaves
-  its context's rows, so its cuts see fewer tuples: always sound.
-- The **invocation registry** knows every live invocation of each context, wherever it sits in the tree: a body used
-  from many places has rows under all of them. An invocation leaves the registry when it is destroyed.
-- **Checks use a scratch registry.** Checking a candidate makes invocations of every body it calls. Those rows must
-  never be read as real, so checks evaluate against a scratch registry. A rejected candidate's invocations are
-  dropped; an accepted candidate's are imported by the main registry, so nothing is evaluated twice. So the main
-  registry never holds a row of an unaccepted candidate, by construction.
-- **Checks run on full rows.** A cut's seen inputs are not deduplicated for a check: row `i` comes from invocation `i`
-  of the cut's context, so each result is imported under the invocation it came from, with no copies.
+- Records own invocations, so the trace is a forest under the data rows. Destroying a record destroys everything made
+  under it, and each invocation destroyed leaves its context's rows.
+- Invocations are not deduplicated: two calls with equal arguments are two invocations.
+- The **invocation registry** knows every live invocation of each body, wherever it sits. An invocation is **scratch**
+  from when it is made until it is **accepted**. Prospective work makes scratch invocations only; they are dropped
+  with whatever owns them, or accepted when the work is written. So no row of an unaccepted candidate is ever read
+  as real.
 - A context has its own row count, unrelated to its caller's: more (a body run per element by `map` or `fold`), fewer,
   or none.
-- The seen inputs of any cut are read invocation by invocation: on each, the outputs at its frontier positions, and,
-  if it contains a leaf, the invocation's arguments; its output is the output at its root position there.
+- The seen inputs of a cut are read invocation by invocation: the outputs at its frontier nodes, and, if it contains a
+  leaf, the invocation's arguments; its output is the output at its root there.
+
+### The step budget
+
+Programs that terminate but run too long must be refused, deterministically.
+
+- A **step** is one call of a definition. It is charged inside the callable, so nothing can run uncharged.
+- Every data row has the same **budget**. A counter starts there and drops with every step; at zero the evaluation
+  is abandoned by throwing. A record's steps are what the counter dropped by while its node's callable ran: its own
+  call and everything that call ran, its children not.
+- A data row's **slack** is what its trace left of the budget.
+- A partial function returns an optional. The only failures are limits: the budget, and a primitive refusing to build
+  a value past its size limit.
+
+### Replacing a cut
+
+Reading, preparing and writing are separate, and only writing changes the model.
+
+- **Reading** a cut gives its region (interior, edges, whether it holds a leaf), its signature, and a row for every
+  invocation of its body: what the cut saw, what it gave, and the steps its interior took. An invocation made by the
+  cut's interior in another invocation of the same body gets no row: the replacement removes it.
+- **Preparing** calls the candidate on every row, into scratch. Each data row has one counter for all its rows: its
+  slack plus the steps the cut frees there, so the candidate may spend what the cut frees and what the row has left.
+  A call can run the cut's body again, through a function it is handed; those invocations hold the cut too, so the
+  candidate is called on them as well, their freed steps going back to the same counter. One disagreement, or a
+  counter at zero, refuses the candidate and drops everything made.
+- **Writing** evaluates nothing. The cut's nodes become one call node. In every row the interior's records are taken
+  out and the finished record of the candidate's call is put in; what it made is accepted; every record above, up to
+  the data row's slack, is told the difference in steps. The records taken out are dropped at the end.
 
 ### Branches
 
@@ -357,34 +380,34 @@ An arm that is never run has no rows: its seen set is empty.
 
 ### Evaluation
 
-The generic rule, in the core. Running a body on arguments makes an invocation and evaluates its root position:
+Running a body on arguments makes an invocation and evaluates its root:
 
 1. Evaluate the children (the arguments), recursively, on the C++ stack.
-2. Evaluate the current node on the results. A param reads the invocation's argument. A primitive's callable is run,
-   and is opaque. A call to a body makes a new invocation of it on the argument values, kept as a subcall at this
-   position; its output is that invocation's root output.
-3. Keep the output in the invocation, at this position.
+2. A param's record is the invocation's argument; a reference's is a function value. A call runs its definition's
+   callable on the children's outputs, handing it the record being computed and the step counter.
+3. Put the record into the invocation, at this node.
 
-- Each position is evaluated on its own, so a subterm repeated within one body is evaluated once per position.
-
-- The core expects every function to terminate. It has no concept of budgets.
+- Only a body's own callable evaluates it. Everything else, the tracer and higher-order primitives included, calls
+  definitions.
 
 ## Core and domains
 
 **The core is domain-free.** It owns:
 
-- values, the type table, function definitions, nodes, the function pool, `eval`, the printer and the cost
-  measure;
-- evaluation, and the invocation tree it leaves behind;
-- cuts: enumerating bounded cuts and reading their seen inputs;
-- the rule: wiring and the check `t ≡ j (mod I_j)`, with extension as the fast path;
-- the lookup synthesizer, the enumerator (the floor), and the search over replacements.
+- types and their pool, the type table, function definitions, nodes, bodies and the body table;
+- evaluation, the trace it leaves behind, and the step budget;
+- cuts: reading their region, signature and rows;
+- the rule: preparing a replacement and writing it;
+- the laws between contexts: inlining a call, extracting a cut.
+
+Not built yet: enumerating cuts, the enumerator, the lookup synthesizer, extension as a fast path, the printer, the
+size measure, and the search.
 
 **A domain supplies:**
 
 - **Primitives**: function definitions, usually typed C++ functions erased to the value signature. Primitives exist
   only for very common concepts (`reverse` on lists); everything else is built from them.
-- **Types**, each with its `type`: equality, hash, printer. Value equality is only meaningful when values are
+- **Types**, each with its type descriptor: equality and hash. Value equality is only meaningful when values are
   canonical: `2/4` and `1/2` must compare equal, sets need an order. Values that are not finite data need a finite
   observation: an infinite sequence is compared on a prefix. Function values are not canonical and are never compared.
 - **Laws** of its primitives, including the definitional ones (unfold a primitive into its definition, fold a
@@ -406,7 +429,8 @@ The setting is the one logic synthesis works in (cut-based resynthesis), and its
 | Here | Logic synthesis | Meaning |
 |---|---|---|
 | cut | cut, window | a connected set of nodes, the edges it severs its inputs |
-| position | — | a path of child indices from a body's root; cuts are named by positions |
+| candidate | — | the function definition offered in a cut's place |
+| record | — | what one node did in one invocation: output, steps, invocations made |
 | seen inputs `I_j` | care set | the input tuples that reach the cut |
 | `t ≡ j (mod I_j)` | equivalence up to satisfiability don't-cares | agreement on the care set |
 | — | observability don't-cares | tuples whose output never reaches the root; not used yet |
