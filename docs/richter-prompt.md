@@ -172,10 +172,8 @@ not bind you. Report any other disagreement.
 ### 2.5 Infrastructure roles
 
 - A14. Every infra is **active** or **passive**, never both.
-  - **Active**: the doer of one verb, named for the doer (`normalizer`, `parser`), exactly **one** public function
-    which is the verb (`normalize`, `parse`; `<verb>_<object>` allowed). Functor protocols for standard containers
-    may use `operator()`. The verb is plain and conventional. If you cannot name one short clear verb, split or
-    redesign: never settle for a compound or vague name.
+  - **Active**: the doer of one verb, with exactly **one** public function, that verb (named as A22 says).
+    Constructor and destructor aside, nothing else is public.
   - **Passive**: a simple store; public functions are only plain accessors/mutators; no searching, deciding,
     computing or transforming. Interning (find-or-insert) is allowed; reaching for collaborators to build what it
     stores is not. A store that keeps links between its entries keeps them itself, so callers cannot desynchronize
@@ -211,6 +209,21 @@ not bind you. Report any other disagreement.
 - A21. **Paired operations are exact mirror images** (same participants, reverse order); asymmetry signals a wrong
   design. Two types that play the same role have the same shape: same public surface, same names for analogous
   operations.
+
+### 2.9 Naming
+
+- A22. **Every piece of the architecture has a very short, strong, sensible name that says accurately what it does**:
+  every type, infrastructure, value object, rule, synthesizer, manifest and runtime, and every public function. Names
+  use plain, conventional programming words a reader understands at once; never vague, invented or catch-all words
+  (`manager`, `handler`, `helper`, `util`, `data`, `info`, `process`, `do`), and never a name that says less or more
+  than the thing does. A name that cannot be made short and accurate means the design is wrong: split the type or
+  rethink its job until it can.
+- A23. **An active infrastructure is named as the doer of its verb, and its one public function is exactly that
+  verb**: `parser::parse`, `normalizer::normalize`, `evaluator::evaluate`. When the verb names its object, the doer
+  names it too: `cut_reader::read_cut`, `literal_maker::make_literal`. Never the verb itself as the type name
+  (`parse`), never a concept (`normal_forms`), and never a public function named anything but the type's verb. The
+  one exception is a functor handed to a standard container or algorithm (a hasher, a comparer), whose verb is
+  `operator()`.
 
 ---
 
