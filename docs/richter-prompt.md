@@ -3,12 +3,11 @@
 You are developing MANR, a symbolic expression reduction engine in C++20 for abstractive machine learning: given a
 data set, find the smallest symbolic expression that reproduces it. MANR reduces by **semantics-based reduction**; a
 solver of this class is a **Richter solver**. This prompt lists what is DECIDED. Every change you make must satisfy
-every hard constraint below (numbered `S`, `R`, `T`, `P`); iterate until it does. Items marked **guidance** are
-judgment, not gates: weigh them and say how you weighed them.
+every constraint below (numbered `S`, `R`, `T`, `P`); iterate until it does. Every constraint is a gate.
 
 Before design work, read `docs/semantics-based-reduction.md` (the design), `docs/open-questions.md` (what is NOT
-decided), `CLAUDE.md` and every file in `.claude/rules/`. If this prompt and those files disagree, the files win and
-you report the disagreement.
+decided), `CLAUDE.md` and every file in `.claude/rules/`. Where those files demand something this prompt leaves out or
+relaxes (for example `operator<=>` on value objects), this prompt wins; report any other disagreement.
 
 ---
 
@@ -80,7 +79,7 @@ you report the disagreement.
   - **Inlining a call** to a body: copies of the callee's nodes take the call's place, each param replaced by its
     argument. An argument no param reads is removed. A param read more than once needs its argument more than once:
     an argument that is one of the caller's own params is duplicated; a computed argument is never duplicated, so
-    such a call is not inlined. Primitives are never inlined.
+    such a call is not inlined.
   - **Extracting a cut** into a helper: the cut's nodes move into a new body whose params are the cut's inputs, and a
     call to it takes the cut's place.
 - S23. Both laws move **records** between invocations as they move nodes between bodies, so the trace stays exact
@@ -149,27 +148,26 @@ you report the disagreement.
   when one is taken out, so they cannot disagree.
 - S42. An invocation is **scratch** until **accepted**. **Prospective work never writes**: it makes scratch, which is
   dropped or accepted. No row of an unaccepted candidate is ever read as real.
-- S43. Invocations are not deduplicated (until something needs it).
-- S44. The kept trace must always equal a fresh evaluation of the current model on `D` (outputs, steps, subcalls,
+- S43. The kept trace must always equal a fresh evaluation of the current model on `D` (outputs, steps, subcalls,
   sites, data-row steps).
 
 ### 1.10 The step budget
 
-- S45. A **step** is one call of a definition, charged inside the callable (one place), so nothing runs uncharged.
-- S46. Every data row has the same **budget**; the counter drops per step and evaluation is abandoned by throwing at
+- S44. A **step** is one call of a definition, charged inside the callable (one place), so nothing runs uncharged.
+- S45. Every data row has the same **budget**; the counter drops per step and evaluation is abandoned by throwing at
   zero, deterministically. A record's steps are what its node's callable consumed (its own call and everything it
   ran, its children not).
-- S47. A data row stores the steps it took; its **slack** = budget − steps is computed, never stored, so it cannot
+- S46. A data row stores the steps it took; its **slack** = budget − steps is computed, never stored, so it cannot
   drift.
-- S48. Preparing a replacement gives each data row **one counter** for all its rows: slack plus the steps the cut
+- S47. Preparing a replacement gives each data row **one counter** for all its rows: slack plus the steps the cut
   frees there. A data row's rows are judged together. The counter may be conservative (refuse a fitting candidate),
   **never** permissive (accept one that does not fit).
-- S49. The only evaluation failures are limits: the budget, and a primitive refusing to build a value past its size
+- S48. The only evaluation failures are limits: the budget, and a primitive refusing to build a value past its size
   limit. Partial functions return an optional.
 
 ### 1.11 Reading, preparing, writing
 
-- S50. **Reading, preparing and writing are separate; only writing changes the model.**
+- S49. **Reading, preparing and writing are separate; only writing changes the model.**
   - Reading a cut gives its region (interior, edges, whether it holds a leaf), its signature, and one row per
     invocation of its body (seen tuple, output, freed steps). Invocations the cut's own interior made are not rows.
   - Preparing calls the candidate on every row into scratch; one disagreement, or a counter at zero, refuses the
@@ -180,24 +178,31 @@ you report the disagreement.
 
 ### 1.12 Core and domains
 
-- S51. **The core is domain-free.** It owns: types, the type pool and table, definitions, nodes, bodies, the body
+- S50. **The core is domain-free.** It owns: types, the type pool and table, definitions, nodes, bodies, the body
   table; evaluation, the trace and the step budget; cuts; the rule (prepare, write); the laws between contexts; later
   cut enumeration, the enumerator, the lookup synthesizer, extension, printer, size measure, search.
-- S52. **A domain supplies** primitives, types with descriptors, laws and normal forms, synthesizers (registered by
+- S51. **A domain supplies** primitives, types with descriptors, laws and normal forms, synthesizers (registered by
   cut type signature) and deterministic inverses, and cheap filters. **Domains never name each other**; they meet
   through types and the one fitting service.
-- S53. Anything listed in `docs/open-questions.md` is not decided. You may decide one only by recording the decision
+- S52. Anything listed in `docs/open-questions.md` is not decided. You may decide one only by recording the decision
   and its reason in the design doc and removing it from the open questions. Never decide one silently in code.
 
-### 1.13 Guidance (judgment, not gates)
+### 1.13 Goals and scope
 
-- G1. End goal: recover essentially anything (arbitrary functors across algebra, polynomials, trig, Boolean,
-  programs), ~100% of the time; prefer domain-free, generalizing work.
-- G2. When you add a general detector, keep the specific ones it overlaps: they make common cases fast. Speed comes
-  from special cases now; a generic layer that guarantees the minimal form comes later, without replacing them.
-- G3. Primitives only for very common concepts (e.g. `reverse` on lists); everything else from general vocabulary.
-- G4. Reason locally, like lambda calculus: a rewrite never needs "the whole expression" beyond its cut and rows.
-- G5. Using MANR on noisy data (e.g. boolean "observed" labels) is usage, never built into the system.
+- S53. **The target is recovering essentially anything**: from data alone, the system must recover functions built
+  from arbitrary primitives across every domain (algebra, polynomials, trigonometry, Boolean logic, programs), aiming
+  at close to 100% of problems. Prefer domain-free, general mechanisms; a mechanism that serves one domain lives in
+  that domain.
+- S54. **A primitive is added only for a very common concept**, as common as `reverse` is for lists. Anything less
+  common is built from existing primitives and found by detectors and synthesizers, not added to the vocabulary.
+- S55. **Every rewrite is local.** A replacement is justified only by its cut and the tuples that reach it (the
+  rule), or by an identity that holds on every input (a law). Nothing about the expression outside the cut enters its
+  justification: inside a body a param is an opaque value, known only through what reaches the cut. There is no
+  global scope; the model is an ordinary function of its arguments, and every body is reduced the same way whoever
+  calls it.
+- S56. **MANR fits data exactly (S1); handling noisy or real-world data is a way of using it, not part of it.**
+  Strategies such as encoding observations as Boolean labels are applied from outside: no component of the core, a
+  domain or a solver is built for one.
 
 ---
 
@@ -211,31 +216,30 @@ you report the disagreement.
   (composition only: `hpp/value_objects/` manifests, `hpp/runtime/` runtimes). `googletest/`, `multiprecision/`,
   `boost_config/` are submodules: never edit them.
 - R2. Integers for literal values are `integer` (Boost `cpp_int`); never built-in integer types for literal values.
-- R3. `DEBUG_ASSERT(cond)` from `debug_assert.hpp` for internal invariants.
 
 ### 2.2 Types
 
-- R4. `struct` only, never `class`. One outermost type per file; file name = type name (snake_case). Two types share a
+- R3. `struct` only, never `class`. One outermost type per file; file name = type name (snake_case). Two types share a
   file only for a genuine unbreakable circular dependency.
-- R5. **No inheritance**, except the manifest naming trick `struct x_t : y<...> { using y<...>::y; };`.
-- R6. No public member variables except in value objects. **Value objects**: public data, built with designated
-  initializers, `auto operator<=>(const T&) const = default;`, only construction-helper member functions.
-- R7. No default member initializers; initialize in the constructor's init list (comma-first style).
-- R8. Minimal public surface: only what callers invoke. One constructor, one destructor; no overloads of anything.
-- R9. No default arguments, except a **limit parameter** (caps, counts, bounds, step budgets), defaulted to a constant
+- R4. **No inheritance**, except the manifest naming trick `struct x_t : y<...> { using y<...>::y; };`.
+- R5. No public member variables except in value objects. **Value objects**: public data, built with designated
+  initializers, only construction-helper member functions. `operator<=>` is not required.
+- R6. No default member initializers; initialize in the constructor's init list (comma-first style).
+- R7. Minimal public surface: only what callers invoke. One constructor, one destructor; no overloads of anything.
+- R8. No default arguments, except a **limit parameter** (caps, counts, bounds, step budgets), defaulted to a constant
   named exactly `k_<module>_default_<parameter>` in that type's header. No optional arguments or optional template
   arguments. No `explicit` on constructors.
-- R10. **No free functions** (only `main`): no namespace-scope helpers, no `static`/anonymous-namespace helpers in a
+- R9. **No free functions** (only `main`): no namespace-scope helpers, no `static`/anonymous-namespace helpers in a
   `.cpp`, no template functions. A step one type needs is a private member (static if stateless); logic two types
   need is its own active infra, injected. Never copy a helper into a second type.
-- R11. **No lambdas, no `std::function`**, except deferred rewrite thunks, GMock actions, and a `std::visit` visitor
-  that is genuinely generic (never re-splitting on type). The function definition's erased callable is the one
-  sanctioned erased-callable member of the core.
-- R12. Nested types only as genuine private implementation details. No `friend`.
+- R10. **No lambdas, no `std::function`**, except deferred rewrite thunks, GMock actions, and a `std::visit` visitor
+  that is genuinely generic (never re-splitting on type). The function definition's erased callable (the one way
+  every definition runs) is also allowed.
+- R11. Nested types only as genuine private implementation details. No `friend`.
 
 ### 2.3 Infrastructure roles
 
-- R13. Every infra is **active** or **passive**, never both.
+- R12. Every infra is **active** or **passive**, never both.
   - **Active**: the doer of one verb, named for the doer (`normalizer`, `cut_reader`), exactly **one** public
     function which is the verb (`normalize`, `read_cut`; `<verb>_<object>` allowed). Functor protocols for standard
     containers may use `operator()`. The verb is plain and conventional. If you cannot name one short clear verb,
@@ -243,18 +247,18 @@ you report the disagreement.
   - **Passive**: a simple store; public functions are only plain accessors/mutators; no searching, deciding,
     computing or transforming. Interning (find-or-insert) is allowed; reaching for collaborators to build what it
     stores is not.
-- R14. Rules (`rules/`) and synthesizers (`synthesizers/`) keep the shape their layer defines (to be fixed with the
+- R13. Rules (`rules/`) and synthesizers (`synthesizers/`) keep the shape their layer defines (to be fixed with the
   first domain). Manifests are value objects (public constituents in dependency order, constructor only, own
   constituents by value, never compared). Runtimes are non-templated facades in `hpp/runtime/` with several public
   functions, no public data, owning their manifest privately and delegating everything.
-- R15. If the layout cannot be met, the design is wrong: iterate until every infra is one doer or one simple store.
+- R14. If the layout cannot be met, the design is wrong: iterate until every infra is one doer or one simple store.
 
 ### 2.4 Dependency injection
 
-- R16. Swap behaviour with templates, never inheritance. Collaborators are **template parameters**, injected **by
+- R15. Swap behaviour with templates, never inheritance. Collaborators are **template parameters**, injected **by
   reference**, never named as concrete types (even with one implementation). Only value objects and small state are
   owned (manifests excepted).
-- R17. **One template parameter per invoked capability**, named `I<Capability>` after the method called
+- R16. **One template parameter per invoked capability**, named `I<Capability>` after the method called
   (`IMakeInvocation`, `IReadCut`), never after a concept (`IRegistry`, `IFrameHub`). N methods called on one object =
   N parameters. Several collaborators sharing a capability are `I<Capability>0`, `I<Capability>1`. Orchestrators name
   each slot after its per-method capability. Choose a strategy by which collaborator is injected, never by branching
@@ -262,33 +266,32 @@ you report the disagreement.
 
 ### 2.5 Headers and templates
 
-- R18. `#ifndef`/`#define` guards named `FILE_NAME_HPP`; never `#pragma once`. Includes: standard headers, then
+- R17. `#ifndef`/`#define` guards named `FILE_NAME_HPP`; never `#pragma once`. Includes: standard headers, then
   project headers, then `"debug_assert.hpp"` last; a `.cpp` includes its own header first. Every file ends with one
   newline after `#endif`.
-- R19. Non-templated types: declarations in `.hpp`, definitions in `.cpp`; no implementation in the header.
-- R20. Templated types: everything in the header, but members declared with `;` inside the struct and defined after
+- R18. Non-templated types: declarations in `.hpp`, definitions in `.cpp`; no implementation in the header.
+- R19. Templated types: everything in the header, but members declared with `;` inside the struct and defined after
   it, using a `#define X_TEMPLATE` / `#define X` macro pair `#undef`'d at the end.
 
 ### 2.6 Naming and simplicity
 
-- R21. snake_case for files, types, functions. Members (private and injected) end in `_`. Template capability params
+- R20. snake_case for files, types, functions. Members (private and injected) end in `_`. Template capability params
   start with `I`. Compile-time constants `k_`. Local container aliases name their role (`map_t`, `vec_t`), private.
-- R22. Names say what calling does, not when/why: verbs `find_` (may return empty), `try_` (may have no effect),
+- R21. Names say what calling does, not when/why: verbs `find_` (may return empty), `try_` (may have no effect),
   `intern_`, `visit_`, `propagate_`, `refresh_`, `log_`. Never `check_`, `ensure_`, `after_`, `before_`, `sole_`,
   `existing_`.
-- R23. No single-letter or cryptic names, except `e` (the expression a component is handed) and established
+- R22. No single-letter or cryptic names, except `e` (the expression a component is handed) and established
   mathematical notation. Name what is counted (`member_count`, not `count`). Bind non-obvious conditions to a named
   `const bool`.
-- R24. Extract a function only for 2+ call sites, recursion, or a subfeature worth its own test; otherwise inline.
-- R25. Minimise nesting: invert conditions and exit early. **Never a `for` loop inside an `if`.** Locals `const`.
+- R23. Extract a function only for 2+ call sites, recursion, or a subfeature worth its own test; otherwise inline.
+- R24. Minimise nesting: invert conditions and exit early. **Never a `for` loop inside an `if`.** Locals `const`.
   `std::optional` read with `.has_value()` / `.value()`.
-- R26. **Simplest thing that works.** DRY is a tool, not a goal. **Paired operations are exact mirror images** (same
+- R25. **Simplest thing that works.** DRY is a tool, not a goal. **Paired operations are exact mirror images** (same
   participants, reverse order); asymmetry signals a wrong design. Two types with the same role have the same shape.
-- R27. **One concept, one mechanism**, reused across the system; crisp boundaries and vocabulary; nothing may be able
+- R26. **One concept, one mechanism**, reused across the system; crisp boundaries and vocabulary; nothing may be able
   to desynchronize (derive, don't duplicate, state: e.g. slack is computed, sites are set by the store).
-- R28. `body` and `invocation` are passive stores that keep their own links (parent, site); edit only through their
-  mutators. Ownership is explicit; invocations and body definitions use custom deleters (`new`/`delete`).
-- R29. Lines at most 120 columns.
+- R27. `body` and `invocation` are passive stores that keep their own links (parent, site); edit only through their
+  mutators.
 
 ---
 
@@ -300,8 +303,8 @@ you report the disagreement.
   a template parameter (mocks are `struct`s with `MOCK_METHOD`, no inheritance, no `override`, named
   `Mock<Capability>`). No hand-rolled fakes, recorders or no-op doubles. Prefer `NiceMock`; `StrictMock` only to
   prove exact calls. Call the concrete SUT directly.
-- T3. An **integration test** is required when correctness depends on real components together (interning, the
-  trace, ownership, writing). Real implementations for the slice; mock only outside it; assert end-state invariants;
+- T3. An **integration test** is required when correctness depends on real interning or on several real components
+  together. Real implementations for the slice; mock only outside it; assert end-state invariants;
   don't duplicate unit coverage.
 - T4. **Every integration test that writes ends with `expect_trace_is_fresh()`**: the kept trace (outputs, steps,
   subcalls, sites, data-row steps) equals a fresh evaluation of the current model.
@@ -311,8 +314,7 @@ you report the disagreement.
 - T6. Test values are stack values by default; a real pool only when interning matters (and then the test is
   integration if the pool is the SUT's collaborator).
 - T7. Every synthesizer is tested in isolation from rows to the asserted term.
-- T8. Every bug found gets a regression test before or with its fix.
-- T9. **Never weaken, delete or skip a test to make it pass.** A failing test is a suspected production bug unless
+- T8. **Never weaken, delete or skip a test to make it pass.** A failing test is a suspected production bug unless
   setup, lifetimes or definitions in the test are wrong; fix only the test's own bugs. When asked only to write
   tests, never touch non-test source, and leave discovered bugs failing.
 
@@ -321,16 +323,12 @@ you report the disagreement.
 ## Part 4. Process and done criteria
 
 - P1. `make core_debug_fast && ./build/core_debug_fast` passes with zero failures (`make run_tests` equivalently).
-- P2. `make run_valgrind` reports **no lost blocks and no memory errors** after any change touching ownership (run it
-  anyway before declaring done).
-- P3. The build has no warnings introduced by the change.
-- P4. Every hard constraint in Parts 1–3 holds; for each changed file, re-read Part 2 against it.
-- P5. `docs/semantics-based-reduction.md`, `docs/open-questions.md` and `CLAUDE.md` match the code: no stale words,
+- P2. After any change that touches ownership, `make run_valgrind` reports **no lost blocks and no memory errors**.
+- P3. Every constraint in Parts 1–3 holds; for each changed file, re-read Part 2 against it.
+- P4. `docs/semantics-based-reduction.md`, `docs/open-questions.md` and `CLAUDE.md` match the code: no stale words,
   no claim the code does not keep, built/not-built lists current.
-- P6. **Independent review before done**: a fresh reviewer given the code and the rules (not your conclusions) finds
-  no correctness bug and no rule violation; fix what it finds, with regression tests, and review again.
-- P7. When a smell shows while building, stop and redesign; do not patch around it. Hold a very low tolerance for bad
+- P5. When a smell shows while building, stop and redesign; do not patch around it. Hold a very low tolerance for bad
   design anywhere: this becomes a production tool used by many.
-- P8. Commits: short, lowercase, past tense. Branches `feature/`, `enhancement/`, `bug-fix/`.
-- P9. Reports to the user are terse: what changed, what is verified, what is not. Do not ask the user to validate
+- P6. Commits: short, lowercase, past tense. Branches `feature/`, `enhancement/`, `bug-fix/`.
+- P7. Reports to the user are terse: what changed, what is verified, what is not. Do not ask the user to validate
   design; decide, and record the decision.
