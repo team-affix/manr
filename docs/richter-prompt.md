@@ -271,26 +271,68 @@ not bind you. Report any other disagreement.
 
 ## Part 4. Test requirements
 
-- T1. GoogleTest + GoogleMock. `<package>/test/unit/<component>.cpp` (`ComponentTest`) and
-  `<package>/test/integration/<component>.cpp` (`*IntegrationTest`); flat directories; `test/main.cpp` per package.
-- T2. **Every new public behaviour has a unit test**: exactly one real SUT, every collaborator a GMock mock passed as
-  a template parameter (mocks are `struct`s with `MOCK_METHOD`, no inheritance, no `override`, named
-  `Mock<Capability>`). No hand-rolled fakes, recorders or no-op doubles. Prefer `NiceMock`; `StrictMock` only to
-  prove exact calls. Call the concrete SUT directly.
-- T3. An **integration test** is required when correctness depends on real interning or on several real components
-  together. Real implementations for the slice; mock only outside it; assert end-state invariants; don't duplicate
-  unit coverage.
-- T4. **Tests check, after every kind of rewrite, that the kept trace equals a fresh evaluation** of the current
-  model on `D` (A6).
-- T5. Fixtures: one `struct … : ::testing::Test` per component holding the SUT, mocks and shared inputs; mocks and
-  fixture in an anonymous namespace; `TEST_F` with behaviour-sentence names. Helpers few and flat (no helper calls a
-  helper).
-- T6. Test values are stack values by default; a real pool only when interning matters (and then the test is
-  integration if the pool is the SUT's collaborator).
-- T7. Each synthesizer has unit tests in isolation that give it rows and assert the returned term.
-- T8. **Never weaken, delete or skip a test to make it pass.** A failing test is a suspected production bug unless
+Test code follows these rules, not Part 3.
+
+### 4.1 Coverage
+
+- T1. **Every public function of every non-test type has tests.**
+- T2. **Every evaluation path of every public function is tested**: every outcome of every branch, every early
+  return, every failure (an exception thrown, an empty optional returned, a candidate refused), and every loop run
+  zero times, once and more than once. Collections and recursive or infinite structures are not enumerated by size or
+  shape beyond that: one representative per path is enough.
+- T3. **The whole system is tested end to end**: for each solver, tests drive its runtime from a data set to a
+  recovered model and assert that the model fits the data exactly and has the expected size. There is at least one
+  such test for every domain and for the lookup-table fallback.
+- T4. **Tests check, after every kind of rewrite** (a replacement, each law between contexts, each domain law), that
+  the model's outputs on `D` are unchanged and that the kept trace equals a fresh evaluation of the current model on
+  `D` (I6, A6).
+- T5. Each synthesizer has unit tests in isolation that give it rows and assert the returned term, and a test where it
+  returns nothing.
+- T6. Each law and detector has tests where it fires and tests where it does not.
+
+### 4.2 Unit tests
+
+- T7. A **unit test** verifies exactly one real component, the SUT. Every collaborator is a GMock mock passed as the
+  SUT's template parameter; no second real infrastructure type is wired in. Call the concrete SUT directly.
+- T8. Prefer observable outcomes; use `EXPECT_CALL` for delegation contracts and `ON_CALL` for default stubs. Avoid
+  `Times(0)` on unrelated methods unless the test is about a call that must not happen.
+- T9. Test values (expressions, rows, values) are built on the stack by default. A real interning store is used only
+  when the behaviour depends on interning; if the SUT is given that store as a collaborator, the test is an
+  integration test.
+
+### 4.3 Integration tests
+
+- T10. An **integration test** is required when correctness depends on real interning or on several real components
+  together (the trace, ownership, writing a rewrite). It uses real implementations for every type in the slice,
+  mocks only types outside it, and asserts end-state and cross-component invariants.
+- T11. Integration tests do not duplicate unit coverage: each checks something that only appears when the real
+  components work together.
+
+### 4.4 Mocks
+
+- T12. Every test double is a GMock mock: a `struct` exposing `MOCK_METHOD`s, supplied as a template parameter, with
+  no inheritance and no `override`, named `Mock` + the capability (`MockParse`). No hand-rolled `fake_*`,
+  `recording_*` or `noop_*` doubles, and no mutable recording fields where `EXPECT_CALL` can assert the same contract.
+- T13. `NiceMock` by default; `StrictMock` (or a plain mock) only to prove an exact sequence or count of calls.
+- T14. A collaborator's overloaded or `unique_ptr`-taking methods are mocked as the GMock rules require: distinct
+  mock names forwarding to one another, and double parentheses around `unique_ptr` parameters.
+
+### 4.5 Layout and fixtures
+
+- T15. GoogleTest + GoogleMock. Unit tests in `<package>/test/unit/<component>.cpp` with fixture `ComponentTest`;
+  integration tests in `<package>/test/integration/<component>.cpp` with fixture `*IntegrationTest`; both directories
+  flat; `<package>/test/main.cpp` is each package's entry point.
+- T16. One fixture `struct … : public ::testing::Test` per component (or integration slice), holding the SUT, its
+  mocks and shared inputs, so test bodies do not rebuild them. Mocks and fixtures live in an anonymous namespace.
+  `TEST_F` over bare `TEST`; names are behaviour sentences. Helpers are few and flat: a fixture member or a small
+  named struct, and no helper calls another helper.
+
+### 4.6 Integrity
+
+- T17. **Never weaken, delete or skip a test to make it pass.** A failing test is a suspected production bug unless
   setup, lifetimes or definitions in the test are wrong; fix only the test's own bugs. When asked only to write
   tests, never touch non-test source, and leave discovered bugs failing.
+- T18. The whole test suite passes under `make run_valgrind` with no lost blocks and no memory errors.
 
 ---
 
