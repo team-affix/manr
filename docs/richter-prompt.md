@@ -195,10 +195,9 @@ you report the disagreement.
   programs), ~100% of the time; prefer domain-free, generalizing work.
 - G2. When you add a general detector, keep the specific ones it overlaps: they make common cases fast. Speed comes
   from special cases now; a generic layer that guarantees the minimal form comes later, without replacing them.
-- G3. Most rules should strictly shrink the expression; justify a same-size rewrite; growth only inside a detector.
-- G4. Primitives only for very common concepts (e.g. `reverse` on lists); everything else from general vocabulary.
-- G5. Reason locally, like lambda calculus: a rewrite never needs "the whole expression" beyond its cut and rows.
-- G6. Using MANR on noisy data (e.g. boolean "observed" labels) is usage, never built into the system.
+- G3. Primitives only for very common concepts (e.g. `reverse` on lists); everything else from general vocabulary.
+- G4. Reason locally, like lambda calculus: a rewrite never needs "the whole expression" beyond its cut and rows.
+- G5. Using MANR on noisy data (e.g. boolean "observed" labels) is usage, never built into the system.
 
 ---
 
