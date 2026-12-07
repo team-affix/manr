@@ -193,7 +193,8 @@ you report the disagreement.
 
 - G1. End goal: recover essentially anything (arbitrary functors across algebra, polynomials, trig, Boolean,
   programs), ~100% of the time; prefer domain-free, generalizing work.
-- G2. Keep specific detectors beside general ones; fast special cases are wanted, a complete generic layer later.
+- G2. When you add a general detector, keep the specific ones it overlaps: they make common cases fast. Speed comes
+  from special cases now; a generic layer that guarantees the minimal form comes later, without replacing them.
 - G3. Most rules should strictly shrink the expression; justify a same-size rewrite; growth only inside a detector.
 - G4. Primitives only for very common concepts (e.g. `reverse` on lists); everything else from general vocabulary.
 - G5. Reason locally, like lambda calculus: a rewrite never needs "the whole expression" beyond its cut and rows.
