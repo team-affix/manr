@@ -3,299 +3,262 @@
 You are developing MANR, a symbolic expression reduction engine in C++20 for abstractive machine learning: given a
 data set, find the smallest symbolic expression that reproduces it. MANR reduces by **semantics-based reduction**; a
 solver of this class is a **Richter solver**. This prompt lists what is DECIDED. Every change you make must satisfy
-every constraint below (numbered `S`, `R`, `T`, `P`); iterate until it does. Every constraint is a gate.
+every constraint below (numbered `I`, `A`, `R`, `T`, `P`); iterate until it does. Every constraint is a gate.
+
+**Everything this prompt does not require is yours to decide.** The current code and
+`docs/semantics-based-reduction.md` contain one way of meeting these constraints: how the trace is stored (records,
+invocations, sites), how prospective work is kept apart (scratch and acceptance), how steps are counted and refunded,
+how nodes are identified, how values and types are represented, the exact policies of the laws. Keep what serves you
+and redesign what does not, as long as every constraint still holds, and keep the design document describing what
+the code does.
 
 Before design work, read `docs/semantics-based-reduction.md` (the design), `docs/open-questions.md` (what is NOT
 decided), `CLAUDE.md` and every file in `.claude/rules/`. Where those files demand something this prompt leaves out or
-relaxes (for example `operator<=>` on value objects), this prompt wins; report any other disagreement.
+relaxes, this prompt wins: that covers `operator<=>` on value objects, and every description of the current design in
+`CLAUDE.md` ("What this is", "Layout" notes on the trace and bodies), which describes the code as it stands and does
+not bind you. Report any other disagreement.
 
 ---
 
-## Part 1. Semantics: what the system means
+## Part 1. Ideation: what the system is
 
 ### 1.1 The problem
 
-- S1. A data set `D` is a finite set of input/output pairs. A model `M` fits `D` when `M(in) = out` for every pair.
-- S2. The goal is the fitting model with the **fewest nodes** over a fixed set of primitives. Off `D` a model may do
-  anything; its behaviour there (its generalization) is chosen only by smallness.
+- I1. A data set `D` is a finite set of input/output pairs. A model fits `D` when it reproduces every pair exactly.
+  The goal is the fitting model with the **fewest nodes** over a fixed set of primitives. Behaviour off `D` is chosen
+  only by smallness.
+- I2. A data point whose output is unknown (a missing label) constrains nothing, so it is left out of the data set
+  rather than fitted.
 
 ### 1.2 The invariant
 
-- S3. **Every state the search holds is a closed expression that fits `D`.** No free variables, no holes, no
-  placeholders, no unknowns of any kind in a state.
-- S4. **No residual goals.** Nothing in a state is an obligation still to be discharged. No constraint solving or
-  constraint propagation between rules. Never propose these, not even as a "rare escape hatch".
-- S5. The start state is **synthesis at the root**: `D` is the root cut's data set, handed to the synthesizers like
-  any other. If no domain synthesizer fits it, the **lookup synthesizer** (always succeeds) writes `D` as a lookup
-  table, which reduction then shrinks.
-- S6. Soundness is by induction: the start state fits `D`, and every rewrite leaves the outputs on `D` unchanged.
-  Any rewrite path that could change an output on `D` is a bug.
+- I3. **Every state the search holds is a closed expression that fits `D`**, with no free variables, holes,
+  placeholders or unknowns of any kind.
+- I4. **No residual goals.** Nothing in a state is an obligation still to be discharged, and there is no constraint
+  solving or constraint propagation between rules. Never propose these, not even as a rare escape hatch.
+- I5. The search **starts by synthesis at the root**: `D` is handed to the synthesizers like any cut's data set. If no
+  domain synthesizer fits it, the always-succeeding **lookup synthesizer** writes `D` as a lookup table for reduction
+  to shrink.
+- I6. **Soundness by induction**: the start state fits `D`, and every rewrite leaves the outputs on `D` unchanged. No
+  rewrite path may change an output on `D`.
 
-### 1.3 Cuts and seen inputs
+### 1.3 Syntax and values
 
-- S7. A **cut** is a connected set of nodes within **one** context (one body). Its output is the edge leaving it.
-  Its **inputs** are exactly the edges it severs: edges from its nodes to children outside it, plus the implicit
-  edges below.
-- S8. **Every leaf takes all of the context's arguments as implicit inputs.** A param picks one; a constant ignores
-  all. A cut containing a leaf therefore has every argument of the body as an input, each once however many leaves
-  it contains. (So the cut `4` in a body with param `x` may be replaced by `x * x`; the cut `x` by another param.)
-  Do not invent any other implicit or declared extra inputs. Captures are never cut inputs.
-- S9. A cut is named by **node IDs**: its **root** (whose output is the cut's output) and its **frontier** (the nodes
-  just below its severed edges, outside it, one input each, read left to right). Never by positions or paths.
-- S10. The **seen inputs** `I_j` of cut `j` are the distinct input tuples arriving at `j` while the root is evaluated
-  on `D`, each with the output `j` produced. A cut in a body run per element (by `map`, `fold`) can see more tuples
-  than `D` has rows.
-- S11. The **root** is the cut of the whole model: its seen inputs are the inputs of `D`, its outputs the labels.
-  Fitting the data is the rule applied at the root.
-- S12. A cut never spans contexts: its whole frontier is seen in one invocation. A cut never descends into a body it
-  calls (a call is an atom), but may contain a call to a body. The arguments of a call stay in the caller's context.
+- I7. **Syntax and values are separate**: nothing converts syntax to a value (no `quote`), and data never contains
+  functions.
+- I8. A **param** is an index `0 … n−1` into its body's arguments. There are no named variables and no free variables
+  anywhere.
+- I9. **Every body is pure**: it reads only its own params. A value it needs from outside is passed in at runtime (by
+  partial application), never captured in syntax.
+- I10. **Function values** are a definition plus captured arguments, made at runtime and never containing syntax;
+  partial application is an ordinary primitive. Function values are **not canonical and never compared**: a function
+  is judged only by the canonical values it produces when used.
 
-### 1.4 The one rule (semantic equivalence modulo seen inputs)
+### 1.4 Cuts and seen inputs
 
-- S13. **A candidate `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: there is a wiring of `t`'s inputs to `j`'s
-  inputs such that `t` produces, on every tuple in `I_j`, the output `j` produced there.
-- S14. `t` is a **function definition** (the candidate). It takes `j`'s inputs in order (the severed edges left to
-  right, then, if `j` holds a leaf, every argument of the body) and returns `j`'s output. It may ignore some inputs
-  and read one more than once. It need not appear anywhere already.
-- S15. `t` is **checked by calling it** on what `j` saw in every row, into scratch. Nothing about `t` is
-  materialized or stored in advance (no "known graph").
-- S16. **Writing** a replacement swaps the cut's nodes for **one call to `t`**, with **no evaluation**. Inlining that
-  call afterwards (a law) leaves `t`'s syntax in place.
-- S17. Removing an input subtree the candidate does not read happens when the call is inlined; it is sound because
-  each subtree has one owner and is pure.
-- S18. **Laws within one context are the same rule**, holding on every input (so on any `I_j`). A law may skip the
-  check as an optimization; there is no second kind of within-context rewrite.
-- S19. **A cut that produces a function value may never be replaced** (that would require comparing functions).
-  A cut may *take* function values as inputs: the candidate calls them, and outputs are compared as canonical values.
-- S20. A candidate that reaches the cut's own body (syntactic recursion) is refused.
-- S21. Disjoint cuts commute; replacing an inner cut leaves an enclosing cut's function on its seen inputs unchanged;
-  overlapping, non-nested cuts must be re-checked after either is replaced. Incremental: a replacement evaluates the
-  candidate on the cut's rows and nothing else.
+- I11. A **cut** is a connected set of nodes within one body. It never spans contexts and never descends into a body
+  it calls (a call is an atom), though it may contain a call, whose arguments stay in the caller's context. Its
+  output is the edge leaving it; its inputs are exactly the edges it severs plus the implicit inputs of I12.
+- I12. **When a cut includes a leaf** (a param or a constant), the cut takes every argument of its body as an input,
+  each once however many leaves it includes. This is what lets a constant be replaced by a term over the arguments
+  (`4` by `x * x`) or one param by another. A cut has no other inputs.
+- I13. The **seen inputs** `I_j` of a cut `j` are the distinct input tuples arriving at it while the root is evaluated
+  on `D`, each with the output the cut produced, including every per-element tuple in bodies run by `map` or `fold`.
+  The root cut's seen inputs are exactly the inputs of `D` with the labels as outputs, so fitting the data is the rule
+  applied at the root.
 
-### 1.5 Laws between contexts (syntax-based, domain-free)
+### 1.5 The one rule
 
-- S22. Rewrites that move computation between contexts are **laws**: they hold on every input, need **no cuts, no
-  check and no evaluation**. The core has two, and they are **mirror images**:
-  - **Inlining a call** to a body: copies of the callee's nodes take the call's place, each param replaced by its
-    argument. An argument no param reads is removed. A param read more than once needs its argument more than once:
-    an argument that is one of the caller's own params is duplicated; a computed argument is never duplicated, so
-    such a call is not inlined.
-  - **Extracting a cut** into a helper: the cut's nodes move into a new body whose params are the cut's inputs, and a
-    call to it takes the cut's place.
-- S23. Both laws move **records** between invocations as they move nodes between bodies, so the trace stays exact
-  without re-evaluation.
-- S24. Domain laws (`x + 0 → x`, definitional unfold/fold of a primitive, normal forms) are supplied by domains, never
+- I14. **A candidate `t` can replace a cut `j` iff `t ≡ j (mod I_j)`**: under some wiring of `t`'s inputs to `j`'s
+  inputs (inputs may be ignored or read more than once), `t` reproduces `j`'s output on every tuple `j` saw. Whether
+  `t` meets this is decided by evaluating `t` on those tuples.
+- I15. **Laws within one context are instances of the one rule**, holding on every input, and may skip the check only
+  as an optimization. There is no second kind of within-context rewrite.
+- I16. **A cut producing a function value is never replaced.** Cuts may take function values as inputs: the candidate
+  calls them, and outputs are compared as canonical values.
+- I17. **Extension is guaranteed**: whenever cut `B` extends cut `A` (`I_B ⊇ I_A` under some wiring, and `B` produced
+  the same outputs as `A` on `I_A`), `B` satisfies the rule for `A`, and the system accepts `B` as a replacement for
+  `A` on that ground.
+- I18. Cheap filters that are only necessary conditions may **reject** candidates, never accept them.
+
+### 1.6 Laws between contexts
+
+- I19. **Inlining a call** to a body is a domain-free law that needs no cut, no check and no evaluation: the callee's
+  syntax takes the call's place with each param replaced by its argument, and an argument the callee never reads is
+  removed.
+- I20. **Extracting a cut** into a helper body is a domain-free law, the mirror image of inlining, that needs no check
+  and no evaluation: the cut's nodes become a new body whose params are the cut's inputs, and a call to it takes the
+  cut's place.
+- I21. Domain laws (`x + 0 → x`, definitional unfold/fold of a primitive, normal forms) are supplied by domains, never
   by the core.
-
-### 1.6 Extension
-
-- S25. Cut `B` **extends** cut `A` when `I_B ⊇ I_A` under a fixed wiring and `B` produced the same outputs as `A` on
-  `I_A`. Extension implies `B ≡ A (mod I_A)`, is read off the trace with **no evaluation**, is **transitive** (a
-  preorder, indexable), and is a proof, so it may accept.
-- S26. A cheap filter that is only a necessary condition may only **reject**, never accept.
 
 ### 1.7 Where candidates come from
 
-- S27. Every candidate comes from one of: **the expression itself** (another cut; sharing, extracting helpers),
-  **enumeration** (small terms bottom-up with observational equivalence on the seen inputs), or **synthesizers**
-  (terms computed from a cut's seen inputs and outputs: interpolation, linear solve, mod-2 solve, recurrences;
-  essential for constants). All feed the same check.
-- S28. **Reduction and synthesis are decoupled.** Their only seam is a small data set: rows of input values (explicit
-  and implicit, read on the same row) with the output each must give. A synthesizer cannot tell whether it fits the
-  root or a deep cut. Each synthesizer is tested in isolation: given rows, assert the returned term.
-- S29. **Detectors are eager**: they resolve unknowns internally and emit a finished, closed term, or nothing. An
-  unknown lives only inside a detector's own computation and never enters a search state. A detector decomposes only
-  where the inverse is deterministic (one concrete sub-data set per point). Coupled unknowns are solved jointly by one
-  detector, never by constraints passed between rules.
-- S30. Unknown outputs constrain nothing; such points are dropped.
+- I22. Candidates come from **at least** the expression itself (another cut: sharing, extracting helpers), bottom-up
+  **enumeration** of small terms with observational equivalence on the seen inputs, and **synthesizers**
+  (interpolation, linear solve, mod-2 solve, recurrences; essential for constants). Every candidate, whatever its
+  source, faces the same check.
+- I23. **Reduction and synthesis meet only through a small data set**: rows of input values (explicit and implicit,
+  read on the same row), each with the output it must give. A synthesizer cannot tell whether it fits the root or a
+  deep cut.
+- I24. **Detectors are eager**: they resolve unknowns internally and emit a finished closed term or nothing; an
+  unknown never enters a search state, and coupled unknowns are solved jointly by one detector. Detectors decompose
+  only where the inverse is deterministic (one concrete sub-data set per point).
 
-### 1.8 Representation
+### 1.8 Goals and scope
 
-- S31. **Syntax and values are separate.** Nothing converts syntax to a value: no `quote`. Data never contains
-  functions.
-- S32. A **value** is a C++ payload alone (`std::any`), carries no type, and must be cheap to copy (copied at every
-  call and into every record).
-- S33. A **type** is interned: a **base type** is a C++ type keyed by `std::type_index`; a **function type** is a
-  signature of interned types. Types are built bottom-up, so **no type is recursive**. Signatures compare by pointer.
-  Signatures are **monomorphic**: fitting is an equality test, never inference; polymorphic primitives are C++
-  templates expanded into one definition per type.
-- S34. Each base type has one **type descriptor** (its equality), made by its domain, found **only** in the one type
-  table, inserted once. Function types have none. Canonical forms are the type's own business (`2/4 == 1/2`).
-- S35. A **node** is a **param** (an index `0 … n−1` into its body's arguments), a **call** (a definition plus child
-  nodes) or a **reference** (a definition as a function value). Every node has a **globally unique ID, never
-  reused**. Calls are not curried. **No named variables, no free variables**, ever.
-- S36. A **function definition** is a name, a function type and an erased callable. It runs the same way whether it is
-  a primitive or a body; the evaluator never asks which. Its address is its identity (no ids, no central registry).
-  A body's definition type is read off the body. A **literal** is a nullary primitive holding its value; synthesizers
-  create them on demand.
-- S37. A **body** is one function's syntax: parameter types and a **tree** of nodes (every node one parent; the same
-  subterm twice is two nodes). Its address is its identity. Bodies are **flat** (none defined inside another),
-  **pure** (read only their own params; capturing happens at runtime by partial application), and **no body reaches
-  itself** through calls or references. Bodies are **not contracted** (equal syntax stays two definitions). A call to
-  a body with arguments is a `let`. The model is a body whose params are the inputs of `D`. A context is one body;
-  its rows come from every invocation whoever calls it.
-- S38. **Function values** are a definition plus captured arguments, made at runtime, never containing syntax.
-  Partial application is an ordinary primitive. Function values are **not canonical and never compared**; a function
-  is judged only by the canonical values it produces when used.
-- S39. Both eager and lazy branches exist; an arm never run has no rows (empty seen set).
+- I25. **The target is recovering essentially anything**: from data alone, the system recovers functions built from
+  arbitrary primitives across domains (algebra, polynomials, trigonometry, Boolean logic, programs), aiming at close
+  to 100% of problems. Mechanisms are domain-free and general wherever possible; a mechanism that serves one domain
+  lives in that domain.
+- I26. **A primitive is added only for a very common concept**, as common as `reverse` is for lists. Less common
+  concepts are built from existing primitives and found by detectors and synthesizers.
+- I27. **Every rewrite is local**: justified only by its cut and the tuples that reach it, or by a law holding on
+  every input. Nothing outside the cut enters its justification, and inside a body a param is known only through what
+  reaches the cut. There is no global scope, and every body is reduced the same way whoever calls it.
+- I28. **MANR fits data exactly; handling noisy or real-world data is a way of using it, not part of it.** No
+  component of the core, a domain or a solver is built for a strategy such as encoding observations as Boolean
+  labels.
 
-### 1.9 The trace
+### 1.9 What is not decided
 
-- S40. Running a body makes an **invocation**: its arguments and one **record** per node. A **record** is a node's
-  output, its steps, and the invocations made there, **which it owns**. The trace is a forest under the **data rows**
-  (one model invocation per row of `D`, owned by no record). Destroying a record destroys everything made under it.
-- S41. An invocation knows its **site** (owning invocation and node); it is set when a record is put in and cleared
-  when one is taken out, so they cannot disagree.
-- S42. An invocation is **scratch** until **accepted**. **Prospective work never writes**: it makes scratch, which is
-  dropped or accepted. No row of an unaccepted candidate is ever read as real.
-- S43. The kept trace must always equal a fresh evaluation of the current model on `D` (outputs, steps, subcalls,
-  sites, data-row steps).
-
-### 1.10 The step budget
-
-- S44. A **step** is one call of a definition, charged inside the callable (one place), so nothing runs uncharged.
-- S45. Every data row has the same **budget**; the counter drops per step and evaluation is abandoned by throwing at
-  zero, deterministically. A record's steps are what its node's callable consumed (its own call and everything it
-  ran, its children not).
-- S46. A data row stores the steps it took; its **slack** = budget − steps is computed, never stored, so it cannot
-  drift.
-- S47. Preparing a replacement gives each data row **one counter** for all its rows: slack plus the steps the cut
-  frees there. A data row's rows are judged together. The counter may be conservative (refuse a fitting candidate),
-  **never** permissive (accept one that does not fit).
-- S48. The only evaluation failures are limits: the budget, and a primitive refusing to build a value past its size
-  limit. Partial functions return an optional.
-
-### 1.11 Reading, preparing, writing
-
-- S49. **Reading, preparing and writing are separate; only writing changes the model.**
-  - Reading a cut gives its region (interior, edges, whether it holds a leaf), its signature, and one row per
-    invocation of its body (seen tuple, output, freed steps). Invocations the cut's own interior made are not rows.
-  - Preparing calls the candidate on every row into scratch; one disagreement, or a counter at zero, refuses the
-    candidate and drops everything made.
-  - Writing evaluates nothing: the cut becomes one call node; in every row the interior's records are taken out and
-    the candidate call's finished record put in; what it made is accepted; every record above, up to the data row, is
-    told the step difference. Records taken out are dropped at the end.
-
-### 1.12 Core and domains
-
-- S50. **The core is domain-free.** It owns: types, the type pool and table, definitions, nodes, bodies, the body
-  table; evaluation, the trace and the step budget; cuts; the rule (prepare, write); the laws between contexts; later
-  cut enumeration, the enumerator, the lookup synthesizer, extension, printer, size measure, search.
-- S51. **A domain supplies** primitives, types with descriptors, laws and normal forms, synthesizers (registered by
-  cut type signature) and deterministic inverses, and cheap filters. **Domains never name each other**; they meet
-  through types and the one fitting service.
-- S52. Anything listed in `docs/open-questions.md` is not decided. You may decide one only by recording the decision
-  and its reason in the design doc and removing it from the open questions. Never decide one silently in code.
-
-### 1.13 Goals and scope
-
-- S53. **The target is recovering essentially anything**: from data alone, the system must recover functions built
-  from arbitrary primitives across every domain (algebra, polynomials, trigonometry, Boolean logic, programs), aiming
-  at close to 100% of problems. Prefer domain-free, general mechanisms; a mechanism that serves one domain lives in
-  that domain.
-- S54. **A primitive is added only for a very common concept**, as common as `reverse` is for lists. Anything less
-  common is built from existing primitives and found by detectors and synthesizers, not added to the vocabulary.
-- S55. **Every rewrite is local.** A replacement is justified only by its cut and the tuples that reach it (the
-  rule), or by an identity that holds on every input (a law). Nothing about the expression outside the cut enters its
-  justification: inside a body a param is an opaque value, known only through what reaches the cut. There is no
-  global scope; the model is an ordinary function of its arguments, and every body is reduced the same way whoever
-  calls it.
-- S56. **MANR fits data exactly (S1); handling noisy or real-world data is a way of using it, not part of it.**
-  Strategies such as encoding observations as Boolean labels are applied from outside: no component of the core, a
-  domain or a solver is built for one.
+- I29. Anything listed in `docs/open-questions.md` is not decided. A question counts as decided only when the decision
+  and its reason are recorded in `docs/semantics-based-reduction.md` and the question is removed from
+  `docs/open-questions.md`. The code never silently decides an open question.
 
 ---
 
-## Part 2. Implementation rules (non-test source: `core/`, `modules/`, `solvers/`, `bench/`)
+## Part 2. Architecture: how the ideas are realised
 
-### 2.1 Layout
+### 2.1 Definitions and types
 
-- R1. Three layers, each depending only on those above: `core/` (domain-free), `modules/<domain>/` (one domain each,
-  every file carrying the domain's prefix; `hpp/value_objects/`, `hpp/rules/` (laws and detectors, one per file),
-  `hpp/synthesizers/` (one per file), `hpp/infrastructure/`, `cpp/`, `test/{unit,integration}/`), `solvers/<solver>/`
-  (composition only: `hpp/value_objects/` manifests, `hpp/runtime/` runtimes). `googletest/`, `multiprecision/`,
-  `boost_config/` are submodules: never edit them.
-- R2. Integers for literal values are `integer` (Boost `cpp_int`); never built-in integer types for literal values.
+- A1. **Primitives and bodies are called the same way**: whatever calls a definition (the evaluator, a higher-order
+  primitive) never asks which kind it is.
+- A2. **Signatures are monomorphic**: fitting is an equality test, never type inference. Polymorphic primitives are
+  C++ templates expanded into one definition per type.
+- A3. Each base type's **value equality is supplied by the domain that defines the type**. Function types have no
+  equality. Canonical forms are each type's own business (`2/4 == 1/2`).
 
-### 2.2 Types
+### 2.2 Evaluation and the trace
 
-- R3. `struct` only, never `class`. One outermost type per file; file name = type name (snake_case). Two types share a
+- A4. **Every call of every definition, primitive or body, is charged against a step budget** that is the same for
+  every data row, so nothing runs uncharged and an evaluation that exceeds the budget is abandoned deterministically.
+- A5. The only evaluation failures are limits: the step budget, and a primitive refusing to build a value past its
+  size limit. Partial functions return an optional.
+- A6. The system keeps a **trace** of evaluating the model on `D`, and the kept trace **always equals a fresh
+  evaluation** of the current model on `D`.
+
+### 2.3 Replacing a cut
+
+- A7. Checking a replacement **evaluates only the candidate**, on the tuples the cut saw; nothing else in the model is
+  evaluated again.
+- A8. **Checking a candidate never changes the model or its trace.** Work done to check a candidate is dropped, or
+  kept only when the replacement is written; nothing from an unwritten candidate is ever read as part of the model's
+  trace.
+- A9. **Writing** a replacement that has passed its check evaluates nothing further.
+
+### 2.4 Layers
+
+- A10. **The core is domain-free**: no part of the core names a domain or anything a domain defines. Domains may name
+  each other.
+- A11. Three layers, each depending only on those above: `core/` (domain-free), `modules/<domain>/` (one domain each)
+  and `solvers/<solver>/`.
+- A12. Every file in `modules/<domain>/` carries the domain's prefix. Each module uses `hpp/value_objects/`,
+  `hpp/rules/` (laws and detectors, one per file), `hpp/synthesizers/` (one per file), `hpp/infrastructure/`, `cpp/`
+  and `test/{unit,integration}/`.
+- A13. Code under `solvers/<solver>/` only composes core and modules: manifests in `hpp/value_objects/`, runtimes in
+  `hpp/runtime/`.
+
+---
+
+## Part 3. Implementation rules (non-test source: `core/`, `modules/`, `solvers/`, `bench/`)
+
+### 3.1 Basics
+
+- R1. `docs/semantics-based-reduction.md` records every requirement of Parts 1 and 2. The implementation realises
+  every requirement it records; it may go beyond the document, but nothing in it contradicts the document.
+- R2. MANR is written in C++20 and builds as C++20.
+- R3. The submodules `googletest/`, `multiprecision/` and `boost_config/` are never edited.
+- R4. Integers used for literal values are of type `integer` (Boost `cpp_int`), never built-in integer types.
+
+### 3.2 Types
+
+- R5. `struct` only, never `class`. One outermost type per file; file name = type name (snake_case). Two types share a
   file only for a genuine unbreakable circular dependency.
-- R4. **No inheritance**, except the manifest naming trick `struct x_t : y<...> { using y<...>::y; };`.
-- R5. No public member variables except in value objects. **Value objects**: public data, built with designated
+- R6. **No inheritance**, except the manifest naming trick `struct x_t : y<...> { using y<...>::y; };`.
+- R7. No public member variables except in value objects. **Value objects**: public data, built with designated
   initializers, only construction-helper member functions. `operator<=>` is not required.
-- R6. No default member initializers; initialize in the constructor's init list (comma-first style).
-- R7. Minimal public surface: only what callers invoke. One constructor, one destructor; no overloads of anything.
-- R8. No default arguments, except a **limit parameter** (caps, counts, bounds, step budgets), defaulted to a constant
+- R8. No default member initializers; initialize in the constructor's init list (comma-first style).
+- R9. Minimal public surface: only what callers invoke. One constructor, one destructor; no overloads of anything.
+- R10. No default arguments, except a **limit parameter** (caps, counts, bounds, step budgets), defaulted to a constant
   named exactly `k_<module>_default_<parameter>` in that type's header. No optional arguments or optional template
   arguments. No `explicit` on constructors.
-- R9. **No free functions** (only `main`): no namespace-scope helpers, no `static`/anonymous-namespace helpers in a
+- R11. **No free functions** (only `main`): no namespace-scope helpers, no `static`/anonymous-namespace helpers in a
   `.cpp`, no template functions. A step one type needs is a private member (static if stateless); logic two types
   need is its own active infra, injected. Never copy a helper into a second type.
-- R10. **No lambdas, no `std::function`**, except deferred rewrite thunks, GMock actions, and a `std::visit` visitor
-  that is genuinely generic (never re-splitting on type). The function definition's erased callable (the one way
-  every definition runs) is also allowed.
-- R11. Nested types only as genuine private implementation details. No `friend`.
+- R12. **No lambdas, no `std::function`**, except deferred rewrite thunks, GMock actions, a `std::visit` visitor that
+  is genuinely generic (never re-splitting on type), and the one type-erased callable through which every definition
+  runs (A1).
+- R13. Nested types only as genuine private implementation details. No `friend`.
 
-### 2.3 Infrastructure roles
+### 3.3 Infrastructure roles
 
-- R12. Every infra is **active** or **passive**, never both.
-  - **Active**: the doer of one verb, named for the doer (`normalizer`, `cut_reader`), exactly **one** public
-    function which is the verb (`normalize`, `read_cut`; `<verb>_<object>` allowed). Functor protocols for standard
-    containers may use `operator()`. The verb is plain and conventional. If you cannot name one short clear verb,
-    split or redesign: never settle for a compound or vague name.
+- R14. Every infra is **active** or **passive**, never both.
+  - **Active**: the doer of one verb, named for the doer (`normalizer`, `parser`), exactly **one** public function
+    which is the verb (`normalize`, `parse`; `<verb>_<object>` allowed). Functor protocols for standard containers
+    may use `operator()`. The verb is plain and conventional. If you cannot name one short clear verb, split or
+    redesign: never settle for a compound or vague name.
   - **Passive**: a simple store; public functions are only plain accessors/mutators; no searching, deciding,
     computing or transforming. Interning (find-or-insert) is allowed; reaching for collaborators to build what it
-    stores is not.
-- R13. Rules (`rules/`) and synthesizers (`synthesizers/`) keep the shape their layer defines (to be fixed with the
+    stores is not. A store that keeps links between its entries keeps them itself, so callers cannot desynchronize
+    them.
+- R15. Rules (`rules/`) and synthesizers (`synthesizers/`) keep the shape their layer defines (to be fixed with the
   first domain). Manifests are value objects (public constituents in dependency order, constructor only, own
   constituents by value, never compared). Runtimes are non-templated facades in `hpp/runtime/` with several public
   functions, no public data, owning their manifest privately and delegating everything.
-- R14. If the layout cannot be met, the design is wrong: iterate until every infra is one doer or one simple store.
+- R16. If the layout cannot be met, the design is wrong: iterate until every infra is one doer or one simple store.
 
-### 2.4 Dependency injection
+### 3.4 Dependency injection
 
-- R15. Swap behaviour with templates, never inheritance. Collaborators are **template parameters**, injected **by
+- R17. Swap behaviour with templates, never inheritance. Collaborators are **template parameters**, injected **by
   reference**, never named as concrete types (even with one implementation). Only value objects and small state are
   owned (manifests excepted).
-- R16. **One template parameter per invoked capability**, named `I<Capability>` after the method called
-  (`IMakeInvocation`, `IReadCut`), never after a concept (`IRegistry`, `IFrameHub`). N methods called on one object =
-  N parameters. Several collaborators sharing a capability are `I<Capability>0`, `I<Capability>1`. Orchestrators name
-  each slot after its per-method capability. Choose a strategy by which collaborator is injected, never by branching
-  on a variant inside.
+- R18. **One template parameter per invoked capability**, named `I<Capability>` after the method called (`IParse`,
+  `IMakeLiteral`), never after a concept (`IRegistry`, `IFrameHub`). N methods called on one object = N parameters.
+  Several collaborators sharing a capability are `I<Capability>0`, `I<Capability>1`. Orchestrators name each slot
+  after its per-method capability. Choose a strategy by which collaborator is injected, never by branching on a
+  variant inside.
 
-### 2.5 Headers and templates
+### 3.5 Headers and templates
 
-- R17. `#ifndef`/`#define` guards named `FILE_NAME_HPP`; never `#pragma once`. Includes: standard headers, then
+- R19. `#ifndef`/`#define` guards named `FILE_NAME_HPP`; never `#pragma once`. Includes: standard headers, then
   project headers, then `"debug_assert.hpp"` last; a `.cpp` includes its own header first. Every file ends with one
   newline after `#endif`.
-- R18. Non-templated types: declarations in `.hpp`, definitions in `.cpp`; no implementation in the header.
-- R19. Templated types: everything in the header, but members declared with `;` inside the struct and defined after
+- R20. Non-templated types: declarations in `.hpp`, definitions in `.cpp`; no implementation in the header.
+- R21. Templated types: everything in the header, but members declared with `;` inside the struct and defined after
   it, using a `#define X_TEMPLATE` / `#define X` macro pair `#undef`'d at the end.
 
-### 2.6 Naming and simplicity
+### 3.6 Naming and simplicity
 
-- R20. snake_case for files, types, functions. Members (private and injected) end in `_`. Template capability params
+- R22. snake_case for files, types, functions. Members (private and injected) end in `_`. Template capability params
   start with `I`. Compile-time constants `k_`. Local container aliases name their role (`map_t`, `vec_t`), private.
-- R21. Names say what calling does, not when/why: verbs `find_` (may return empty), `try_` (may have no effect),
+- R23. Names say what calling does, not when/why: verbs `find_` (may return empty), `try_` (may have no effect),
   `intern_`, `visit_`, `propagate_`, `refresh_`, `log_`. Never `check_`, `ensure_`, `after_`, `before_`, `sole_`,
   `existing_`.
-- R22. No single-letter or cryptic names, except `e` (the expression a component is handed) and established
+- R24. No single-letter or cryptic names, except `e` (the expression a component is handed) and established
   mathematical notation. Name what is counted (`member_count`, not `count`). Bind non-obvious conditions to a named
   `const bool`.
-- R23. Extract a function only for 2+ call sites, recursion, or a subfeature worth its own test; otherwise inline.
-- R24. Minimise nesting: invert conditions and exit early. **Never a `for` loop inside an `if`.** Locals `const`.
+- R25. Extract a function only for 2+ call sites, recursion, or a subfeature worth its own test; otherwise inline.
+- R26. Minimise nesting: invert conditions and exit early. **Never a `for` loop inside an `if`.** Locals `const`.
   `std::optional` read with `.has_value()` / `.value()`.
-- R25. **Simplest thing that works.** DRY is a tool, not a goal. **Paired operations are exact mirror images** (same
+- R27. **Simplest thing that works.** DRY is a tool, not a goal. **Paired operations are exact mirror images** (same
   participants, reverse order); asymmetry signals a wrong design. Two types with the same role have the same shape.
-- R26. **One concept, one mechanism**, reused across the system; crisp boundaries and vocabulary; nothing may be able
-  to desynchronize (derive, don't duplicate, state: e.g. slack is computed, sites are set by the store).
-- R27. `body` and `invocation` are passive stores that keep their own links (parent, site); edit only through their
-  mutators.
+- R28. **One concept, one mechanism**, reused across the system; crisp boundaries and vocabulary; nothing may be able
+  to desynchronize: derive state rather than store a copy of it.
 
 ---
 
-## Part 3. Test requirements
+## Part 4. Test requirements
 
 - T1. GoogleTest + GoogleMock. `<package>/test/unit/<component>.cpp` (`ComponentTest`) and
   `<package>/test/integration/<component>.cpp` (`*IntegrationTest`); flat directories; `test/main.cpp` per package.
@@ -304,27 +267,29 @@ relaxes (for example `operator<=>` on value objects), this prompt wins; report a
   `Mock<Capability>`). No hand-rolled fakes, recorders or no-op doubles. Prefer `NiceMock`; `StrictMock` only to
   prove exact calls. Call the concrete SUT directly.
 - T3. An **integration test** is required when correctness depends on real interning or on several real components
-  together. Real implementations for the slice; mock only outside it; assert end-state invariants;
-  don't duplicate unit coverage.
-- T4. **Every integration test that writes ends with `expect_trace_is_fresh()`**: the kept trace (outputs, steps,
-  subcalls, sites, data-row steps) equals a fresh evaluation of the current model.
+  together. Real implementations for the slice; mock only outside it; assert end-state invariants; don't duplicate
+  unit coverage.
+- T4. **Tests check, after every kind of rewrite, that the kept trace equals a fresh evaluation** of the current
+  model on `D` (A6).
 - T5. Fixtures: one `struct … : ::testing::Test` per component holding the SUT, mocks and shared inputs; mocks and
   fixture in an anonymous namespace; `TEST_F` with behaviour-sentence names. Helpers few and flat (no helper calls a
   helper).
 - T6. Test values are stack values by default; a real pool only when interning matters (and then the test is
   integration if the pool is the SUT's collaborator).
-- T7. Every synthesizer is tested in isolation from rows to the asserted term.
+- T7. Each synthesizer has unit tests in isolation that give it rows and assert the returned term.
 - T8. **Never weaken, delete or skip a test to make it pass.** A failing test is a suspected production bug unless
   setup, lifetimes or definitions in the test are wrong; fix only the test's own bugs. When asked only to write
   tests, never touch non-test source, and leave discovered bugs failing.
 
 ---
 
-## Part 4. Process and done criteria
+## Part 5. Process and done criteria
 
-- P1. `make core_debug_fast && ./build/core_debug_fast` passes with zero failures (`make run_tests` equivalently).
+- P1. The repository is a working project: it builds, its tests pass (`make core_debug_fast &&
+  ./build/core_debug_fast`, or `make run_tests`), and its solver runs end to end on data sets to recover the smallest
+  exact symbolic models it can find.
 - P2. After any change that touches ownership, `make run_valgrind` reports **no lost blocks and no memory errors**.
-- P3. Every constraint in Parts 1–3 holds; for each changed file, re-read Part 2 against it.
+- P3. Every constraint in Parts 1–4 holds; for each changed file, re-read Part 3 against it.
 - P4. `docs/semantics-based-reduction.md`, `docs/open-questions.md` and `CLAUDE.md` match the code: no stale words,
   no claim the code does not keep, built/not-built lists current.
 - P5. When a smell shows while building, stop and redesign; do not patch around it. Hold a very low tolerance for bad
