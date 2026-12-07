@@ -169,6 +169,49 @@ not bind you. Report any other disagreement.
 - A13. Code under `solvers/<solver>/` only composes core and modules: manifests in `hpp/value_objects/`, runtimes in
   `hpp/runtime/`.
 
+### 2.5 Infrastructure roles
+
+- A14. Every infra is **active** or **passive**, never both.
+  - **Active**: the doer of one verb, named for the doer (`normalizer`, `parser`), exactly **one** public function
+    which is the verb (`normalize`, `parse`; `<verb>_<object>` allowed). Functor protocols for standard containers
+    may use `operator()`. The verb is plain and conventional. If you cannot name one short clear verb, split or
+    redesign: never settle for a compound or vague name.
+  - **Passive**: a simple store; public functions are only plain accessors/mutators; no searching, deciding,
+    computing or transforming. Interning (find-or-insert) is allowed; reaching for collaborators to build what it
+    stores is not. A store that keeps links between its entries keeps them itself, so callers cannot desynchronize
+    them.
+- A15. If a part of the system cannot be laid out this way, the design is wrong: iterate until every infra is one
+  doer or one simple store.
+
+### 2.6 Composition
+
+- A16. Rules (`rules/`) and synthesizers (`synthesizers/`) keep the shape their layer defines (to be fixed with the
+  first domain). Manifests are value objects (public constituents in dependency order, constructor only, own
+  constituents by value, never compared). Runtimes are non-templated facades in `hpp/runtime/` with several public
+  functions, no public data, owning their manifest privately and delegating everything.
+
+### 2.7 Dependency injection
+
+- A17. **Swap behaviour with templates, never inheritance** (the one exception is the manifest naming trick
+  `struct x_t : y<...> { using y<...>::y; };`). Collaborators are **template parameters**, injected **by reference**,
+  never named as concrete types (even with one implementation). Only value objects and small state are owned
+  (manifests excepted).
+- A18. Logic two or more types need is its own active infra, injected into each; never a free function, and never a
+  helper copied into a second type.
+- A19. **One template parameter per invoked capability**, named `I<Capability>` after the method called (`IParse`,
+  `IMakeLiteral`), never after a concept (`IRegistry`, `IFrameHub`). N methods called on one object = N parameters.
+  Several collaborators sharing a capability are `I<Capability>0`, `I<Capability>1`. Orchestrators name each slot
+  after its per-method capability. Choose a strategy by which collaborator is injected, never by branching on a
+  variant inside.
+
+### 2.8 Design discipline
+
+- A20. **One concept, one mechanism**, reused across the system; crisp boundaries and vocabulary; nothing may be able
+  to desynchronize: derive state rather than store a copy of it.
+- A21. **Paired operations are exact mirror images** (same participants, reverse order); asymmetry signals a wrong
+  design. Two types that play the same role have the same shape: same public surface, same names for analogous
+  operations.
+
 ---
 
 ## Part 3. Implementation rules (non-test source: `core/`, `modules/`, `solvers/`, `bench/`)
@@ -185,76 +228,44 @@ not bind you. Report any other disagreement.
 
 - R5. `struct` only, never `class`. One outermost type per file; file name = type name (snake_case). Two types share a
   file only for a genuine unbreakable circular dependency.
-- R6. **No inheritance**, except the manifest naming trick `struct x_t : y<...> { using y<...>::y; };`.
-- R7. No public member variables except in value objects. **Value objects**: public data, built with designated
+- R6. No public member variables except in value objects. **Value objects**: public data, built with designated
   initializers, only construction-helper member functions. `operator<=>` is not required.
-- R8. No default member initializers; initialize in the constructor's init list (comma-first style).
-- R9. Minimal public surface: only what callers invoke. One constructor, one destructor; no overloads of anything.
-- R10. No default arguments, except a **limit parameter** (caps, counts, bounds, step budgets), defaulted to a constant
+- R7. No default member initializers; initialize in the constructor's init list (comma-first style).
+- R8. Minimal public surface: only what callers invoke. One constructor, one destructor; no overloads of anything.
+- R9. No default arguments, except a **limit parameter** (caps, counts, bounds, step budgets), defaulted to a constant
   named exactly `k_<module>_default_<parameter>` in that type's header. No optional arguments or optional template
   arguments. No `explicit` on constructors.
-- R11. **No free functions** (only `main`): no namespace-scope helpers, no `static`/anonymous-namespace helpers in a
-  `.cpp`, no template functions. A step one type needs is a private member (static if stateless); logic two types
-  need is its own active infra, injected. Never copy a helper into a second type.
-- R12. **No lambdas, no `std::function`**, except deferred rewrite thunks, GMock actions, a `std::visit` visitor that
+- R10. **No free functions** (only `main`): no namespace-scope helpers, no `static`/anonymous-namespace helpers in a
+  `.cpp`, no template functions. A step one type needs is a private member (static if stateless); logic two or more
+  types need is an injected active infra (A18).
+- R11. **No lambdas, no `std::function`**, except deferred rewrite thunks, GMock actions, a `std::visit` visitor that
   is genuinely generic (never re-splitting on type), and the one type-erased callable through which every definition
   runs (A1).
-- R13. Nested types only as genuine private implementation details. No `friend`.
+- R12. Nested types only as genuine private implementation details. No `friend`.
 
-### 3.3 Infrastructure roles
+### 3.3 Headers and templates
 
-- R14. Every infra is **active** or **passive**, never both.
-  - **Active**: the doer of one verb, named for the doer (`normalizer`, `parser`), exactly **one** public function
-    which is the verb (`normalize`, `parse`; `<verb>_<object>` allowed). Functor protocols for standard containers
-    may use `operator()`. The verb is plain and conventional. If you cannot name one short clear verb, split or
-    redesign: never settle for a compound or vague name.
-  - **Passive**: a simple store; public functions are only plain accessors/mutators; no searching, deciding,
-    computing or transforming. Interning (find-or-insert) is allowed; reaching for collaborators to build what it
-    stores is not. A store that keeps links between its entries keeps them itself, so callers cannot desynchronize
-    them.
-- R15. Rules (`rules/`) and synthesizers (`synthesizers/`) keep the shape their layer defines (to be fixed with the
-  first domain). Manifests are value objects (public constituents in dependency order, constructor only, own
-  constituents by value, never compared). Runtimes are non-templated facades in `hpp/runtime/` with several public
-  functions, no public data, owning their manifest privately and delegating everything.
-- R16. If the layout cannot be met, the design is wrong: iterate until every infra is one doer or one simple store.
-
-### 3.4 Dependency injection
-
-- R17. Swap behaviour with templates, never inheritance. Collaborators are **template parameters**, injected **by
-  reference**, never named as concrete types (even with one implementation). Only value objects and small state are
-  owned (manifests excepted).
-- R18. **One template parameter per invoked capability**, named `I<Capability>` after the method called (`IParse`,
-  `IMakeLiteral`), never after a concept (`IRegistry`, `IFrameHub`). N methods called on one object = N parameters.
-  Several collaborators sharing a capability are `I<Capability>0`, `I<Capability>1`. Orchestrators name each slot
-  after its per-method capability. Choose a strategy by which collaborator is injected, never by branching on a
-  variant inside.
-
-### 3.5 Headers and templates
-
-- R19. `#ifndef`/`#define` guards named `FILE_NAME_HPP`; never `#pragma once`. Includes: standard headers, then
+- R13. `#ifndef`/`#define` guards named `FILE_NAME_HPP`; never `#pragma once`. Includes: standard headers, then
   project headers, then `"debug_assert.hpp"` last; a `.cpp` includes its own header first. Every file ends with one
   newline after `#endif`.
-- R20. Non-templated types: declarations in `.hpp`, definitions in `.cpp`; no implementation in the header.
-- R21. Templated types: everything in the header, but members declared with `;` inside the struct and defined after
+- R14. Non-templated types: declarations in `.hpp`, definitions in `.cpp`; no implementation in the header.
+- R15. Templated types: everything in the header, but members declared with `;` inside the struct and defined after
   it, using a `#define X_TEMPLATE` / `#define X` macro pair `#undef`'d at the end.
 
-### 3.6 Naming and simplicity
+### 3.4 Naming and simplicity
 
-- R22. snake_case for files, types, functions. Members (private and injected) end in `_`. Template capability params
+- R16. snake_case for files, types, functions. Members (private and injected) end in `_`. Template capability params
   start with `I`. Compile-time constants `k_`. Local container aliases name their role (`map_t`, `vec_t`), private.
-- R23. Names say what calling does, not when/why: verbs `find_` (may return empty), `try_` (may have no effect),
+- R17. Names say what calling does, not when/why: verbs `find_` (may return empty), `try_` (may have no effect),
   `intern_`, `visit_`, `propagate_`, `refresh_`, `log_`. Never `check_`, `ensure_`, `after_`, `before_`, `sole_`,
   `existing_`.
-- R24. No single-letter or cryptic names, except `e` (the expression a component is handed) and established
+- R18. No single-letter or cryptic names, except `e` (the expression a component is handed) and established
   mathematical notation. Name what is counted (`member_count`, not `count`). Bind non-obvious conditions to a named
   `const bool`.
-- R25. Extract a function only for 2+ call sites, recursion, or a subfeature worth its own test; otherwise inline.
-- R26. Minimise nesting: invert conditions and exit early. **Never a `for` loop inside an `if`.** Locals `const`.
+- R19. Extract a function only for 2+ call sites, recursion, or a subfeature worth its own test; otherwise inline.
+- R20. Minimise nesting: invert conditions and exit early. **Never a `for` loop inside an `if`.** Locals `const`.
   `std::optional` read with `.has_value()` / `.value()`.
-- R27. **Simplest thing that works.** DRY is a tool, not a goal. **Paired operations are exact mirror images** (same
-  participants, reverse order); asymmetry signals a wrong design. Two types with the same role have the same shape.
-- R28. **One concept, one mechanism**, reused across the system; crisp boundaries and vocabulary; nothing may be able
-  to desynchronize: derive state rather than store a copy of it.
+- R21. **Simplest thing that works.** DRY is a tool, not a goal.
 
 ---
 
