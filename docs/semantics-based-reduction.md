@@ -160,7 +160,28 @@ composers in the Richter solver:
   system, then `g` is fitted on them (by piecewise, say), so a conditional step need not be enumerated.
 - **Enumerated sum over a list.** The same shape with `g` the smallest term of an element bank (one integer input, so
   larger: up to 9 nodes) for which every row's output is the sum plus one constant.
+- **Enumerated sum over a list term.** The list summed is itself a bank term (an input, `reverse(x)`, `tail(x)`,
+  `zip_with(subtract, tail(x), x)`: the smallest first), so `Σ (x[i+1] − x[i])²` is a sum over a list of steps.
+- **Zip.** `zip_with(f, xs, ys)` for a list output, with `xs` and `ys` small list terms whose shorter length every
+  output has, and `f` the smallest term of two integers on the pairs in the same place: the pairs are `f`'s rows.
 - References to small definitions are bank terms, so `fold(add, length(xs), xs)` is enumerated.
+
+**Algorithms.** The list domain is a vocabulary of serial steps: `reverse`, `sort`, `head`, `last`, `tail`,
+`maximum`, `minimum`, `take`, `drop`, `append`, `cons`, `map`, `fold`, `zip_with`, `filter`; each is total (the empty
+list gives 0 or the empty list). Functions passed to the higher-order ones are **function terms**: the function
+enumerator enumerates small bodies over a function type's probe rows (every combination of a few probe values per
+parameter), keeps one body per behaviour on the probes, makes each a definition, and hands them to the bank as
+references. A reference costs one node plus its body's nodes. So `fold(add, 0, take(2, reverse(sort(x))))`, the sum of
+the two largest, is a term of the bank, reached by composing steps, not by splitting the data.
+
+**The complete layer.** Everything above is the fast layer: local and greedy, it may stop at a model that is not the
+smallest. After it, the model solver asks the complete layer: an exhaustive bottom-up enumeration of the whole model
+at the root, up to a size and a term budget, with observational equivalence on the data. If it finds a model that
+reproduces the data and is smaller than the reduced one, that model is traced and reduced in turn and returned. Within
+its budget the complete layer finds the smallest model whose subterms are told apart by the data; observational
+equivalence prunes only terms equal on every example, so no smaller fitting model is lost. Raising the size, the term
+budget and the function terms' probes and body size makes the guarantee reach any model the primitives express: the
+system is complete in the limit, and the fast layer decides how quickly it gets there.
 
 Those composers are speedups. The core reaches the same models with no domain synthesizer beyond constants, by laws
 on the start state itself, a table of `case`s (one per input, nested). Each is a cut replacement checked by the one
@@ -450,7 +471,8 @@ Running an expression on arguments makes an evaluation and evaluates its root:
 It also owns the search: finding cuts (each call's whole subtree, and small cuts with a frontier), the gain of a
 candidate (nodes removed, including helpers that become unreachable, less nodes added, including helpers newly
 reached), the step finder with its injected strategy (the first gaining step, or the best), the reducer (replace,
-then inline, until no step gains), the model solver (lookup, trace, reduce) and the printer; and the domain-free
+then inline, until no step gains), the model solver (lookup, trace, reduce, then the complete layer's exhaustive
+search) and the printer; the function enumerator (function terms for higher-order primitives); and the domain-free
 synthesizers: lookup, constant, projection, and bottom-up enumeration with observational equivalence.
 
 Not built yet: extension as a fast path, laws within a context, normal forms, cheap filters, and caching synthesis

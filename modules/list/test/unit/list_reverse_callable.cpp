@@ -25,7 +25,7 @@ TEST_F(ListReverseCallableTest, GivesTheIntegersInReverseOrder) {
 }
 
 TEST_F(ListReverseCallableTest, TheEmptyListStaysEmpty) {
-    EXPECT_EQ(call({}), integer_list{});
+    EXPECT_EQ(call({}), (integer_list{}));
 }
 
 TEST_F(ListReverseCallableTest, LeavesItsArgumentUnchanged) {

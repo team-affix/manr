@@ -70,5 +70,5 @@ TEST_F(ListMapCallableTest, AppliesTheFunctionValueItIsGivenOnTheRecordAndCounte
 
 TEST_F(ListMapCallableTest, MapsTheEmptyListToTheEmptyListWithoutApplyingTheFunction) {
     EXPECT_CALL(apply_function, apply_function(_, _, _, _)).Times(0);
-    EXPECT_EQ(call({}), integer_list{});
+    EXPECT_EQ(call({}), (integer_list{}));
 }

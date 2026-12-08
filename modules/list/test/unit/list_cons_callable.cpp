@@ -25,7 +25,7 @@ TEST_F(ListConsCallableTest, PutsTheIntegerInFrontOfTheList) {
 }
 
 TEST_F(ListConsCallableTest, ConsOntoTheEmptyListGivesASingleton) {
-    EXPECT_EQ(call(integer(7), {}), integer_list{integer(7)});
+    EXPECT_EQ(call(integer(7), {}), (integer_list{integer(7)}));
 }
 
 TEST_F(ListConsCallableTest, LeavesTheListArgumentUnchanged) {

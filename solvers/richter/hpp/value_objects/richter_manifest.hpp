@@ -2,6 +2,7 @@
 #define RICHTER_MANIFEST_HPP
 
 #include <any>
+#include <map>
 #include <memory>
 #include <string>
 #include <typeindex>
@@ -49,7 +50,19 @@
 #include "infrastructure/integer_subtract_callable.hpp"
 #include "infrastructure/integer_sum_writer.hpp"
 #include "infrastructure/list_comparer.hpp"
+#include "infrastructure/function_enumerator.hpp"
+#include "infrastructure/list_append_callable.hpp"
 #include "infrastructure/list_cons_callable.hpp"
+#include "infrastructure/list_drop_callable.hpp"
+#include "infrastructure/list_filter_callable.hpp"
+#include "infrastructure/list_head_callable.hpp"
+#include "infrastructure/list_last_callable.hpp"
+#include "infrastructure/list_maximum_callable.hpp"
+#include "infrastructure/list_minimum_callable.hpp"
+#include "infrastructure/list_sort_callable.hpp"
+#include "infrastructure/list_tail_callable.hpp"
+#include "infrastructure/list_take_callable.hpp"
+#include "infrastructure/list_zip_with_callable.hpp"
 #include "infrastructure/list_fold_callable.hpp"
 #include "infrastructure/list_length_callable.hpp"
 #include "infrastructure/list_map_callable.hpp"
@@ -101,6 +114,7 @@
 #include "synthesizers/list_fold_synthesizer.hpp"
 #include "synthesizers/list_map_synthesizer.hpp"
 #include "synthesizers/list_enumerated_sum_synthesizer.hpp"
+#include "synthesizers/list_zip_synthesizer.hpp"
 #include "synthesizers/list_sum_synthesizer.hpp"
 #include "synthesizers/lookup_synthesizer.hpp"
 #include "synthesizers/piecewise_synthesizer.hpp"
@@ -111,9 +125,20 @@
 #include "value_objects/integer_list.hpp"
 #include "value_objects/type.hpp"
 
+// The largest body of a function passed as a value (to map, fold, zip_with, filter), and how many of each type.
+inline constexpr size_t k_richter_function_body_size = 4;
+inline constexpr size_t k_richter_functions_per_type = 25;
+// The largest list term a sum is taken over.
+inline constexpr size_t k_richter_summed_source_size = 7;
+
 // The largest element function banked, and the most terms: one integer input, so a larger bank is cheap.
 inline constexpr size_t k_richter_element_term_size = 9;
 inline constexpr size_t k_richter_element_terms = 20000;
+
+// The complete layer's budget: the largest model the exhaustive search by size tries at the root, and the most terms
+// it keeps. Every model up to that size whose distinct values fit in the bank is found; a larger budget finds more.
+inline constexpr size_t k_richter_searched_term_size = 10;
+inline constexpr size_t k_richter_searched_terms = 100000;
 
 // The Richter solver over the integer, boolean, list and text domains: the core's cut replacement, starting from the
 // lookup piecewise, with every domain's primitives and synthesizers. The stopper is the search strategy: the first
@@ -226,6 +251,9 @@ struct richter_manifest {
     struct term_enumerator_t : term_enumerator<value_printer_t> {
         using term_enumerator<value_printer_t>::term_enumerator;
     };
+    struct function_enumerator_t : function_enumerator<term_enumerator_t, term_writer_t, definition_maker_t> {
+        using function_enumerator<term_enumerator_t, term_writer_t, definition_maker_t>::function_enumerator;
+    };
     struct caching_enumerator_t
         : caching_enumerator<term_enumerator_t, value_printer_t, term_bank_table, term_bank_table> {
         using caching_enumerator<term_enumerator_t, value_printer_t, term_bank_table,
@@ -276,9 +304,15 @@ struct richter_manifest {
                                    definition_maker_t>::list_sum_synthesizer;
     };
     struct list_enumerated_sum_synthesizer_t
-        : list_enumerated_sum_synthesizer<caching_enumerator_t, literal_maker_t, term_writer_t, definition_maker_t> {
-        using list_enumerated_sum_synthesizer<caching_enumerator_t, literal_maker_t, term_writer_t,
-                                              definition_maker_t>::list_enumerated_sum_synthesizer;
+        : list_enumerated_sum_synthesizer<caching_enumerator_t, caching_enumerator_t, literal_maker_t, term_writer_t,
+                                          definition_maker_t> {
+        using list_enumerated_sum_synthesizer<caching_enumerator_t, caching_enumerator_t, literal_maker_t,
+                                              term_writer_t, definition_maker_t>::list_enumerated_sum_synthesizer;
+    };
+    struct list_zip_synthesizer_t
+        : list_zip_synthesizer<caching_enumerator_t, caching_enumerator_t, term_writer_t, definition_maker_t> {
+        using list_zip_synthesizer<caching_enumerator_t, caching_enumerator_t, term_writer_t,
+                                   definition_maker_t>::list_zip_synthesizer;
     };
     struct list_map_synthesizer_t : list_map_synthesizer<element_collector_t, term_writer_t, definition_maker_t> {
         using list_map_synthesizer<element_collector_t, term_writer_t, definition_maker_t>::list_map_synthesizer;
@@ -306,12 +340,12 @@ struct richter_manifest {
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                               integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
                               integer_combination_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
-                              list_enumerated_sum_synthesizer_t, list_sum_synthesizer_t, enumerating_synthesizer_t,
-                              piecewise_synthesizer_t, inverse_synthesizer_t> {
+                              list_enumerated_sum_synthesizer_t, list_zip_synthesizer_t, list_sum_synthesizer_t,
+                              enumerating_synthesizer_t, piecewise_synthesizer_t, inverse_synthesizer_t> {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                                   integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
                                   integer_combination_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
-                                  list_enumerated_sum_synthesizer_t, list_sum_synthesizer_t,
+                                  list_enumerated_sum_synthesizer_t, list_zip_synthesizer_t, list_sum_synthesizer_t,
                                   enumerating_synthesizer_t, piecewise_synthesizer_t,
                                   inverse_synthesizer_t>::candidate_collector;
     };
@@ -331,8 +365,10 @@ struct richter_manifest {
         using list_sum_synthesizer<integer_linear_solver, table_collector_t, literal_maker_t, term_writer_t,
                                    definition_maker_t>::list_sum_synthesizer;
     };
-    struct lifted_collector_t : candidate_collector<lifted_map_synthesizer_t> {
-        using candidate_collector<lifted_map_synthesizer_t>::candidate_collector;
+    struct lifted_collector_t
+        : candidate_collector<lifted_map_synthesizer_t, enumerating_synthesizer_t, list_zip_synthesizer_t> {
+        using candidate_collector<lifted_map_synthesizer_t, enumerating_synthesizer_t,
+                                  list_zip_synthesizer_t>::candidate_collector;
     };
     struct lifted_inverse_synthesizer_t
         : inverse_synthesizer<lifted_collector_t, term_reader, term_writer_t, definition_maker_t> {
@@ -345,11 +381,11 @@ struct richter_manifest {
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                               integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
                               enumerating_synthesizer_t, lifted_map_synthesizer_t, list_enumerated_sum_synthesizer_t,
-                              lifted_sum_synthesizer_t, lifted_inverse_synthesizer_t> {
+                              list_zip_synthesizer_t, lifted_sum_synthesizer_t, lifted_inverse_synthesizer_t> {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                                   integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
                                   enumerating_synthesizer_t, lifted_map_synthesizer_t,
-                                  list_enumerated_sum_synthesizer_t, lifted_sum_synthesizer_t,
+                                  list_enumerated_sum_synthesizer_t, list_zip_synthesizer_t, lifted_sum_synthesizer_t,
                                   lifted_inverse_synthesizer_t>::candidate_collector;
     };
     using chosen_collector_t = typename IChooseCollector::template chosen_t<candidate_collector_t, core_collector_t>;
@@ -380,8 +416,15 @@ struct richter_manifest {
     struct reducer_t : reducer<step_finder_t, cut_replacer_t, call_inliner_t> {
         using reducer<step_finder_t, cut_replacer_t, call_inliner_t>::reducer;
     };
-    struct model_solver_t : model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t> {
-        using model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t>::model_solver;
+    struct exhaustive_synthesizer_t
+        : enumerating_synthesizer<term_enumerator_t, value_comparer_t, term_writer_t, definition_maker_t> {
+        using enumerating_synthesizer<term_enumerator_t, value_comparer_t, term_writer_t,
+                                      definition_maker_t>::enumerating_synthesizer;
+    };
+    struct model_solver_t : model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
+                                         exhaustive_synthesizer_t, size_counter_t> {
+        using model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
+                           exhaustive_synthesizer_t, size_counter_t>::model_solver;
     };
 
     richter_manifest();
@@ -448,6 +491,10 @@ struct richter_manifest {
     const type* list_cons_type_;
     const type* list_map_type_;
     const type* list_fold_type_;
+    const type* integer_predicate_type_;
+    const type* list_binary_type_;
+    const type* list_zip_type_;
+    const type* list_filter_type_;
     const type* text_unary_type_;
     const type* text_binary_type_;
     const type* text_measure_type_;
@@ -479,6 +526,17 @@ struct richter_manifest {
     definition_t list_map_;
     definition_t list_fold_;
     definition_t list_if_;
+    definition_t list_head_;
+    definition_t list_last_;
+    definition_t list_maximum_;
+    definition_t list_minimum_;
+    definition_t list_tail_;
+    definition_t list_sort_;
+    definition_t list_append_;
+    definition_t list_take_;
+    definition_t list_drop_;
+    definition_t list_zip_with_;
+    definition_t list_filter_;
 
     // The text domain's primitives.
     definition_t text_concat_;
@@ -496,6 +554,9 @@ struct richter_manifest {
     integer_affine_synthesizer_t integer_affine_synthesizer_;
     integer_polynomial_synthesizer_t integer_polynomial_synthesizer_;
     integer_multivariate_synthesizer_t integer_multivariate_synthesizer_;
+    term_enumerator_t function_term_enumerator_;
+    function_enumerator_t function_enumerator_;
+    std::vector<definition_t> functions_;
     term_enumerator_t term_enumerator_;
     term_bank_table term_bank_table_;
     caching_enumerator_t caching_enumerator_;
@@ -514,6 +575,7 @@ struct richter_manifest {
     list_map_synthesizer_t list_map_synthesizer_;
     list_fold_synthesizer_t list_fold_synthesizer_;
     list_enumerated_sum_synthesizer_t list_enumerated_sum_synthesizer_;
+    list_zip_synthesizer_t list_zip_synthesizer_;
     list_sum_synthesizer_t list_sum_synthesizer_;
     inner_collector_t inner_collector_;
     inverse_synthesizer_t inverse_synthesizer_;
@@ -532,6 +594,8 @@ struct richter_manifest {
     IStopSearch stopper_;
     step_finder_t step_finder_;
     reducer_t reducer_;
+    term_enumerator_t searched_enumerator_;
+    exhaustive_synthesizer_t exhaustive_synthesizer_;
     model_solver_t model_solver_;
 };
 
@@ -617,6 +681,14 @@ RICHTER_MANIFEST::richter_manifest()
           .parameter_types = {integer_unary_type_, list_type_}, .return_type = list_type_}}))
     , list_fold_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {integer_binary_type_, integer_type_, list_type_}, .return_type = integer_type_}}))
+    , integer_predicate_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_}, .return_type = boolean_type_}}))
+    , list_binary_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {list_type_, list_type_}, .return_type = list_type_}}))
+    , list_zip_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_binary_type_, list_type_, list_type_}, .return_type = list_type_}}))
+    , list_filter_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_predicate_type_, list_type_}, .return_type = list_type_}}))
     , text_unary_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {text_type_}, .return_type = text_type_}}))
     , text_binary_type_(types_.intern(type{.content = function_signature{
@@ -649,6 +721,19 @@ RICHTER_MANIFEST::richter_manifest()
     , list_fold_(primitive_maker_.make_primitive("fold", list_fold_type_,
                                                  list_fold_callable<function_applier>(function_applier_)))
     , list_if_(primitive_maker_.make_primitive("if", list_choice_type_, boolean_if_callable()))
+    , list_head_(primitive_maker_.make_primitive("head", list_measure_type_, list_head_callable()))
+    , list_last_(primitive_maker_.make_primitive("last", list_measure_type_, list_last_callable()))
+    , list_maximum_(primitive_maker_.make_primitive("maximum", list_measure_type_, list_maximum_callable()))
+    , list_minimum_(primitive_maker_.make_primitive("minimum", list_measure_type_, list_minimum_callable()))
+    , list_tail_(primitive_maker_.make_primitive("tail", list_unary_type_, list_tail_callable()))
+    , list_sort_(primitive_maker_.make_primitive("sort", list_unary_type_, list_sort_callable()))
+    , list_append_(primitive_maker_.make_primitive("append", list_binary_type_, list_append_callable()))
+    , list_take_(primitive_maker_.make_primitive("take", list_cons_type_, list_take_callable()))
+    , list_drop_(primitive_maker_.make_primitive("drop", list_cons_type_, list_drop_callable()))
+    , list_zip_with_(primitive_maker_.make_primitive("zip_with", list_zip_type_,
+                                                     list_zip_with_callable<function_applier>(function_applier_)))
+    , list_filter_(primitive_maker_.make_primitive("filter", list_filter_type_,
+                                                   list_filter_callable<function_applier>(function_applier_)))
     , text_concat_(primitive_maker_.make_primitive("concat", text_binary_type_, text_concat_callable()))
     , text_length_(primitive_maker_.make_primitive("text_length", text_measure_type_, text_length_callable()))
     , text_reverse_(primitive_maker_.make_primitive("text_reverse", text_unary_type_, text_reverse_callable()))
@@ -665,14 +750,34 @@ RICHTER_MANIFEST::richter_manifest()
                                       integer_type_, integer_multiply_)
     , integer_multivariate_synthesizer_(integer_linear_solver_, integer_sum_writer_, term_writer_, definition_maker_,
                                         integer_type_, integer_multiply_)
+    , function_term_enumerator_(value_printer_,
+                                std::vector<definition_t>{integer_zero_, integer_one_, integer_add_,
+                                                          integer_subtract_, integer_multiply_, integer_negate_,
+                                                          integer_less_, integer_equal_, integer_if_, boolean_and_,
+                                                          boolean_or_, boolean_not_},
+                                std::vector<definition_t>{}, k_richter_function_body_size, k_core_default_max_terms,
+                                k_core_default_steps_per_call)
+    , function_enumerator_(function_term_enumerator_, term_writer_, definition_maker_,
+                           std::map<const type*, std::vector<std::any>>{
+                               {integer_type_, {std::any(integer(-2)), std::any(integer(-1)), std::any(integer(0)),
+                                                std::any(integer(1)), std::any(integer(2)), std::any(integer(3)),
+                                                std::any(integer(5))}},
+                               {boolean_type_, {std::any(true), std::any(false)}}},
+                           std::vector<definition_t>{integer_add_, integer_subtract_, integer_multiply_,
+                                                     integer_negate_},
+                           k_richter_functions_per_type)
+    , functions_(function_enumerator_.enumerate_functions(
+          {integer_unary_type_, integer_binary_type_, integer_predicate_type_}))
     , term_enumerator_(value_printer_,
                        std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
                                                  integer_add_, integer_subtract_, integer_multiply_, integer_negate_,
                                                  integer_less_, integer_equal_, integer_if_, boolean_and_, boolean_or_,
                                                  boolean_xor_, boolean_not_, list_length_, list_reverse_, list_cons_,
                                                  text_concat_, text_length_, text_reverse_, text_upper_, list_map_,
-                                                 list_fold_},
-                       std::vector<definition_t>{integer_add_, integer_multiply_, integer_negate_})
+                                                 list_fold_, list_head_, list_last_, list_maximum_, list_minimum_,
+                                                 list_tail_, list_sort_, list_append_, list_take_, list_drop_,
+                                                 list_zip_with_, list_filter_},
+                       functions_)
     , term_bank_table_()
     , caching_enumerator_(term_enumerator_, value_printer_, term_bank_table_, term_bank_table_)
     , element_enumerator_(value_printer_,
@@ -702,8 +807,11 @@ RICHTER_MANIFEST::richter_manifest()
     , list_fold_synthesizer_(caching_enumerator_, literal_maker_, term_writer_, definition_maker_, integer_type_,
                              list_type_, list_fold_, std::vector<definition_t>{integer_add_, integer_multiply_},
                              std::vector<integer>{integer(0), integer(1)})
-    , list_enumerated_sum_synthesizer_(caching_element_enumerator_, literal_maker_, term_writer_, definition_maker_,
-                                       integer_type_, list_type_, integer_add_, list_map_, list_fold_)
+    , list_enumerated_sum_synthesizer_(caching_enumerator_, caching_element_enumerator_, literal_maker_, term_writer_,
+                                       definition_maker_, integer_type_, list_type_, integer_add_, list_map_,
+                                       list_fold_, k_richter_summed_source_size)
+    , list_zip_synthesizer_(caching_enumerator_, caching_element_enumerator_, term_writer_, definition_maker_,
+                            integer_type_, list_type_, list_zip_with_)
     , list_sum_synthesizer_(integer_linear_solver_, element_collector_, literal_maker_, term_writer_, definition_maker_,
                             integer_type_, list_type_, integer_add_, list_map_, list_fold_)
     , inner_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
@@ -716,19 +824,20 @@ RICHTER_MANIFEST::richter_manifest()
     , candidate_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
                            integer_polynomial_synthesizer_, integer_multivariate_synthesizer_,
                            integer_combination_synthesizer_, list_map_synthesizer_, list_fold_synthesizer_,
-                           list_enumerated_sum_synthesizer_, list_sum_synthesizer_, enumerating_synthesizer_,
-                           piecewise_synthesizer_, inverse_synthesizer_)
+                           list_enumerated_sum_synthesizer_, list_zip_synthesizer_, list_sum_synthesizer_,
+                           enumerating_synthesizer_, piecewise_synthesizer_, inverse_synthesizer_)
     , table_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
                        enumerating_synthesizer_, lookup_synthesizer_)
     , lifted_map_synthesizer_(table_collector_, term_writer_, definition_maker_, integer_type_, list_type_, list_map_)
     , lifted_sum_synthesizer_(integer_linear_solver_, table_collector_, literal_maker_, term_writer_, definition_maker_,
                               integer_type_, list_type_, integer_add_, list_map_, list_fold_)
-    , lifted_collector_(lifted_map_synthesizer_)
+    , lifted_collector_(lifted_map_synthesizer_, enumerating_synthesizer_, list_zip_synthesizer_)
     , lifted_inverse_synthesizer_(lifted_collector_, term_reader_, term_writer_, definition_maker_,
                                   std::vector<typename lifted_inverse_synthesizer_t::pair_t>{
                                       {list_reverse_, list_reverse_}})
     , core_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
-                      integer_polynomial_synthesizer_, integer_multivariate_synthesizer_, enumerating_synthesizer_, lifted_map_synthesizer_, list_enumerated_sum_synthesizer_,
+                      integer_polynomial_synthesizer_, integer_multivariate_synthesizer_, enumerating_synthesizer_,
+                      lifted_map_synthesizer_, list_enumerated_sum_synthesizer_, list_zip_synthesizer_,
                       lifted_sum_synthesizer_, lifted_inverse_synthesizer_)
     , candidate_table_()
     , caching_collector_(IChooseCollector::choose_collector(candidate_collector_, core_collector_), value_printer_,
@@ -744,7 +853,21 @@ RICHTER_MANIFEST::richter_manifest()
     , step_finder_(cut_finder_, cut_reader_, example_deduplicator_, caching_collector_, rewrite_collector_,
                    gain_finder_, candidate_fitter_, stopper_)
     , reducer_(step_finder_, cut_replacer_, call_inliner_)
-    , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_) {}
+    , searched_enumerator_(value_printer_,
+                           std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
+                                                     integer_add_, integer_subtract_, integer_multiply_,
+                                                     integer_negate_, integer_less_, integer_equal_, integer_if_,
+                                                     boolean_and_, boolean_or_, boolean_xor_, boolean_not_,
+                                                     list_length_, list_reverse_, list_cons_, text_concat_,
+                                                     text_length_, text_reverse_, text_upper_, list_map_, list_fold_,
+                                                     list_head_, list_last_, list_maximum_, list_minimum_,
+                                                     list_tail_, list_sort_, list_append_, list_take_, list_drop_,
+                                                     list_zip_with_, list_filter_},
+                           functions_, k_richter_searched_term_size, k_richter_searched_terms,
+                           k_core_default_steps_per_call)
+    , exhaustive_synthesizer_(searched_enumerator_, value_comparer_, term_writer_, definition_maker_)
+    , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_, exhaustive_synthesizer_,
+                    size_counter_) {}
 
 #undef RICHTER_MANIFEST_TEMPLATE
 #undef RICHTER_MANIFEST

@@ -29,8 +29,9 @@ inline constexpr size_t k_core_default_steps_per_call = 1000;
 // Enumerates the terms over some inputs bottom up, smallest first: every term of size 1 (the inputs and the
 // vocabulary's nullary definitions), then of size 2, and so on, built from smaller ones. Two terms of one type that
 // give the same values on every input row are one term: only the first, the smallest, is kept. The referenced
-// definitions are terms of size 1 too, as function values, so that fold(add, 0, xs) is a term of size 4; function
-// values are never compared, so each reference is kept as it is.
+// definitions are terms too, as function values: a primitive of size 1, so that fold(add, 0, xs) is a term of size 4,
+// and a definition with a body of one more than its body's nodes, the size it adds to a model. Function values are
+// never compared, so each reference is kept as it is, and does not count against the most terms kept.
 template<typename IPrintValue>
 struct term_enumerator {
     term_enumerator(IPrintValue& print_value, std::vector<std::shared_ptr<const function_definition>> vocabulary,
@@ -96,12 +97,13 @@ std::vector<banked_term> TERM_ENUMERATOR::enumerate_terms(const std::vector<cons
     for (const std::shared_ptr<const function_definition>& definition : referenced_) {
         const std::vector<std::any> values(inputs.size(), std::any(function_value{.definition = definition,
                                                                                   .captured = {}}));
+        const size_t size = 1 + (definition->expression == nullptr ? 0 : definition->expression->nodes.size());
+        if (size > max_term_size_) continue;
         term built{.content = term::reference{.definition = definition}};
-        ++state.kept;
-        state.bank[state.size].push_back(banked_term{.built = std::move(built),
-                                                     .value_type = definition->function_type,
-                                                     .values = values,
-                                                     .size = 1});
+        state.bank[size].push_back(banked_term{.built = std::move(built),
+                                               .value_type = definition->function_type,
+                                               .values = values,
+                                               .size = size});
     }
     for (; state.size <= max_term_size_ && state.kept < max_terms_; ++state.size) {
         for (const std::shared_ptr<const function_definition>& applied : vocabulary_) {

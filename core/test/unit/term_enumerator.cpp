@@ -8,7 +8,10 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include <map>
 #include "infrastructure/term_enumerator.hpp"
+#include "value_objects/expression.hpp"
+#include "value_objects/node.hpp"
 #include "value_objects/function_value.hpp"
 #include "value_objects/type.hpp"
 
@@ -228,7 +231,33 @@ TEST_F(TermEnumeratorTest, AReferenceIsAnArgumentToADefinitionTakingAFunction) {
     EXPECT_EQ(std::any_cast<int>(bank[2].values[1]), 3);
 }
 
-TEST_F(TermEnumeratorTest, ReferencesCountTowardTheMaxTerms) {
+TEST_F(TermEnumeratorTest, ReferencesDoNotCountTowardTheMaxTerms) {
     const auto sut = make_referencing_sut({inc}, {succ}, 7, 2, 1000);
-    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "&succ"}));
+    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)),
+              (std::vector<std::string>{"x0", "&succ", "inc(x0)"}));
+}
+
+TEST_F(TermEnumeratorTest, AReferenceToADefinitionWithABodyIsSizedOneMoreThanItsBody) {
+    std::map<node_id, node> nodes{{0, node{.content = node::param{.index = 0}}},
+                                  {1, node{.content = node::param{.index = 0}}}};
+    const std::shared_ptr<const function_definition> bodied = std::make_shared<const function_definition>(
+        function_definition{.name = "bodied", .function_type = &unary_type, .callable = inc->callable,
+                            .expression = std::make_shared<expression>(
+                                ::expression{.parameter_types = {&int_type}, .root = 0, .nodes = std::move(nodes)})});
+    const auto sut = make_referencing_sut({apply}, {bodied}, 5, 4000, 1000);
+    const std::vector<banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "&bodied", "apply(&bodied,x0)"}));
+    EXPECT_EQ(bank[1].size, 3u);
+    EXPECT_EQ(bank[2].size, 5u);
+}
+
+TEST_F(TermEnumeratorTest, AReferenceLargerThanTheMaxTermSizeIsLeftOut) {
+    std::map<node_id, node> nodes{{0, node{.content = node::param{.index = 0}}},
+                                  {1, node{.content = node::param{.index = 0}}}};
+    const std::shared_ptr<const function_definition> bodied = std::make_shared<const function_definition>(
+        function_definition{.name = "bodied", .function_type = &unary_type, .callable = inc->callable,
+                            .expression = std::make_shared<expression>(
+                                ::expression{.parameter_types = {&int_type}, .root = 0, .nodes = std::move(nodes)})});
+    const auto sut = make_referencing_sut({}, {bodied}, 2, 4000, 1000);
+    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0"}));
 }

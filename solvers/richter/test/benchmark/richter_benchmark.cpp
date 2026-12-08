@@ -87,6 +87,32 @@ std::vector<inputs_t> lists(unsigned seed, size_t count) {
     }
     return made;
 }
+std::vector<inputs_t> list_pairs(unsigned seed, size_t count) {
+    std::mt19937 generator(seed);
+    std::uniform_int_distribution<int> lengths(0, 5);
+    std::uniform_int_distribution<int> values(-5, 9);
+    std::vector<inputs_t> made{{L({}), L({})}};
+    while (made.size() < count) {
+        integer_list left;
+        integer_list right;
+        const int length = lengths(generator);
+        for (int index = 0; index < length; ++index) {
+            left.push_back(integer(values(generator)));
+            right.push_back(integer(values(generator)));
+        }
+        made.push_back({L(left), L(right)});
+    }
+    return made;
+}
+integer_list sorted(integer_list list) {
+    std::sort(list.begin(), list.end());
+    return list;
+}
+integer_list differences(const integer_list& list) {
+    integer_list made;
+    for (size_t index = 1; index < list.size(); ++index) made.push_back(list[index] - list[index - 1]);
+    return made;
+}
 std::vector<inputs_t> texts() {
     std::vector<inputs_t> made;
     for (const char* word : {"", "a", "ab", "hey", "abc", "hello", "Mixed", "x y"}) made.push_back({T(word)});
@@ -312,6 +338,113 @@ std::vector<problem> problems() {
                 return T(upper + t(x[0]));
             },
             texts(), text_out, 5);
+    // Algorithms: serial pipelines over lists. A function passed as a value counts its body plus one.
+    const std::vector<inputs_t> pair_out{{L({3, -1, 4}), L({2, 7, -5})}, {L({9}), L({-9})}};
+    add_one("sorted_descending", {list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list made = sorted(l(x[0]));
+                std::reverse(made.begin(), made.end());
+                return L(made);
+            },
+            lists(21, 12), list_out, 3);
+    add_one("second_largest", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                const integer_list made = sorted(l(x[0]));
+                return made.size() < 2 ? I(0) : std::any(made[made.size() - 2]);
+            },
+            lists(22, 16), list_out, 5);
+    add_one("spread", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                const integer_list& list = l(x[0]);
+                if (list.empty()) return I(0);
+                return std::any(integer(*std::max_element(list.begin(), list.end()) -
+                                        *std::min_element(list.begin(), list.end())));
+            },
+            lists(23, 16), list_out, 5);
+    add_one("rotate_left", {list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list made = l(x[0]);
+                if (!made.empty()) std::rotate(made.begin(), made.begin() + 1, made.end());
+                return L(made);
+            },
+            lists(24, 12), list_out, 6);
+    add_one("adjacent_differences", {list_index}, list_index, [](const inputs_t& x) { return L(differences(l(x[0]))); },
+            lists(25, 12), list_out, 5);
+    add_one("largest_step", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                const integer_list steps = differences(l(x[0]));
+                return steps.empty() ? I(0) : std::any(*std::max_element(steps.begin(), steps.end()));
+            },
+            lists(26, 16), list_out, 6);
+    add_one("dot_product", {list_index, list_index}, integer_index,
+            [](const inputs_t& x) {
+                integer sum = 0;
+                for (size_t index = 0; index < l(x[0]).size(); ++index) sum += l(x[0])[index] * l(x[1])[index];
+                return std::any(sum);
+            },
+            list_pairs(27, 16), pair_out, 7);
+    add_one("dot_with_reverse", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                const integer_list& list = l(x[0]);
+                integer sum = 0;
+                for (size_t index = 0; index < list.size(); ++index) sum += list[index] * list[list.size() - 1 - index];
+                return std::any(sum);
+            },
+            lists(28, 16), list_out, 8);
+    add_one("count_positives", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long count = 0;
+                for (const integer& element : l(x[0])) count += element > 0 ? 1 : 0;
+                return I(count);
+            },
+            lists(29, 16), list_out, 7);
+    add_one("pairwise_max", {list_index, list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list made;
+                for (size_t index = 0; index < l(x[0]).size(); ++index)
+                    made.push_back(std::max(l(x[0])[index], l(x[1])[index]));
+                return L(made);
+            },
+            list_pairs(30, 12), pair_out, 10);
+    add_one("sum_of_top_two", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                const integer_list made = sorted(l(x[0]));
+                integer sum = 0;
+                for (size_t index = 0; index < 2 && index < made.size(); ++index) sum += made[made.size() - 1 - index];
+                return std::any(sum);
+            },
+            lists(31, 16), list_out, 10);
+    add_one("doubled_positives_summed", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                integer sum = 0;
+                for (const integer& element : l(x[0])) sum += element > 0 ? 2 * element : integer(0);
+                return std::any(sum);
+            },
+            lists(32, 16), list_out, 14);
+    add_one("squared_steps_summed", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                integer sum = 0;
+                for (const integer& step : differences(l(x[0]))) sum += step * step;
+                return std::any(sum);
+            },
+            lists(33, 16), list_out, 13);
+    add_one("sorted_merge", {list_index, list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list made = l(x[0]);
+                made.insert(made.end(), l(x[1]).begin(), l(x[1]).end());
+                return L(sorted(made));
+            },
+            list_pairs(34, 12), pair_out, 4);
+    add_one("positives_descending", {list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list made;
+                for (const integer& element : l(x[0]))
+                    if (element > 0) made.push_back(element);
+                made = sorted(made);
+                std::reverse(made.begin(), made.end());
+                return L(made);
+            },
+            lists(35, 12), list_out, 8);
     return made;
 }
 
