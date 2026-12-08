@@ -18,9 +18,11 @@ Today there are four domains (`modules/integer`, `modules/boolean`, `modules/lis
 
 ```
 model(x0) = add(multiply(2, x0), 3)
+model(x0, x1) = if(less(x0, x1), x1, x0)
 model(x0) = fold(add, 0, x0)
-model(x0) = map(affine, x0)
-affine(x0) = add(multiply(2, x0), 1)
+model(x0, x1, x2) = case(x0, true, f10, f5, x0, x1, x2)
+f10(x0, x1, x2) = add(x1, x2)
+f5(x0, x1, x2) = multiply(x1, x2)
 ```
 
 ## Build

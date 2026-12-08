@@ -45,7 +45,7 @@ short:
   owned by whoever holds it, and is dropped or moved into the trace.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: types, definitions, syntax, evaluation and the trace, the step budget, cuts, the rule,
-  the laws between contexts, and the search. A domain adds primitives, types, laws, synthesizers
+  the laws between contexts; later enumeration and search. A domain adds primitives, types, laws, synthesizers
   (above all for constants) and cheap filters.
 
 The earlier syntax-based system (holes `?n`, piecewise catch-alls, binders, modules per domain, solvers, benchmarks)
@@ -60,8 +60,8 @@ solver is `solvers/richter/`, with a greedy (best-improvement) and an eager (fir
 core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, expressions, evaluations, the trace,
 core/hpp/synthesizers                     reading a cut, fitting a candidate, writing a replacement, inlining a
 core/cpp/...                              call, extracting a cut; the gain, the step finder, the reducer and the
-core/test/{unit,integration}              model solver; the lookup, constant and projection synthesizers.
-                                          core/test/main.cpp is the GTest entry
+core/test/{unit,integration}              model solver; the lookup, constant, projection and enumerating
+                                          synthesizers. core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      the domain's values
   hpp/synthesizers/                       terms proposed from a cut's seen inputs and outputs, one per file

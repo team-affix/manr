@@ -84,6 +84,7 @@
 #include "infrastructure/value_comparer.hpp"
 #include "infrastructure/value_printer.hpp"
 #include "synthesizers/constant_synthesizer.hpp"
+#include "synthesizers/enumerating_synthesizer.hpp"
 #include "synthesizers/integer_affine_synthesizer.hpp"
 #include "synthesizers/integer_polynomial_synthesizer.hpp"
 #include "synthesizers/list_fold_synthesizer.hpp"
@@ -197,9 +198,13 @@ struct richter_manifest {
         using integer_polynomial_synthesizer<integer_linear_solver, integer_sum_writer_t, term_writer_t,
                                              definition_maker_t>::integer_polynomial_synthesizer;
     };
-    struct element_collector_t
-        : candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t> {
-        using candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t>::candidate_collector;
+    struct enumerating_synthesizer_t : enumerating_synthesizer<value_printer_t, term_writer_t, definition_maker_t> {
+        using enumerating_synthesizer<value_printer_t, term_writer_t, definition_maker_t>::enumerating_synthesizer;
+    };
+    struct element_collector_t : candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t,
+                                                     enumerating_synthesizer_t> {
+        using candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t,
+                                  enumerating_synthesizer_t>::candidate_collector;
     };
     struct list_map_synthesizer_t : list_map_synthesizer<element_collector_t, term_writer_t, definition_maker_t> {
         using list_map_synthesizer<element_collector_t, term_writer_t, definition_maker_t>::list_map_synthesizer;
@@ -209,10 +214,11 @@ struct richter_manifest {
     };
     struct candidate_collector_t
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
-                              integer_polynomial_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t> {
+                              integer_polynomial_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
+                              enumerating_synthesizer_t> {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
-                                  integer_polynomial_synthesizer_t, list_map_synthesizer_t,
-                                  list_fold_synthesizer_t>::candidate_collector;
+                                  integer_polynomial_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
+                                  enumerating_synthesizer_t>::candidate_collector;
     };
     struct caching_collector_t
         : caching_collector<candidate_collector_t, value_printer_t, candidate_table, candidate_table> {
@@ -336,6 +342,7 @@ struct richter_manifest {
     integer_sum_writer_t integer_sum_writer_;
     integer_affine_synthesizer_t integer_affine_synthesizer_;
     integer_polynomial_synthesizer_t integer_polynomial_synthesizer_;
+    enumerating_synthesizer_t enumerating_synthesizer_;
     element_collector_t element_collector_;
     list_map_synthesizer_t list_map_synthesizer_;
     list_fold_synthesizer_t list_fold_synthesizer_;
@@ -467,13 +474,21 @@ RICHTER_MANIFEST::richter_manifest()
                                   integer_type_)
     , integer_polynomial_synthesizer_(integer_linear_solver_, integer_sum_writer_, term_writer_, definition_maker_,
                                       integer_type_, integer_multiply_)
-    , element_collector_(integer_affine_synthesizer_, integer_polynomial_synthesizer_)
+    , enumerating_synthesizer_(value_printer_, term_writer_, definition_maker_,
+                               std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
+                                                         integer_add_, integer_subtract_, integer_multiply_,
+                                                         integer_negate_, integer_less_, integer_equal_, integer_if_,
+                                                         boolean_and_, boolean_or_, boolean_xor_, boolean_not_,
+                                                         list_length_, list_reverse_, list_cons_, text_concat_,
+                                                         text_length_, text_reverse_, text_upper_})
+    , element_collector_(integer_affine_synthesizer_, integer_polynomial_synthesizer_, enumerating_synthesizer_)
     , list_map_synthesizer_(element_collector_, term_writer_, definition_maker_, integer_type_, list_type_, list_map_)
     , list_fold_synthesizer_(literal_maker_, term_writer_, definition_maker_, integer_type_, list_type_, list_fold_,
                              std::vector<definition_t>{integer_add_, integer_multiply_},
                              std::vector<integer>{integer(0), integer(1)})
     , candidate_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
-                           integer_polynomial_synthesizer_, list_map_synthesizer_, list_fold_synthesizer_)
+                           integer_polynomial_synthesizer_, list_map_synthesizer_, list_fold_synthesizer_,
+                           enumerating_synthesizer_)
     , candidate_table_()
     , caching_collector_(candidate_collector_, value_printer_, candidate_table_, candidate_table_)
     , stopper_()
