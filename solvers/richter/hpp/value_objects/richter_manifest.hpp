@@ -160,7 +160,7 @@ inline constexpr size_t k_richter_default_loop_body_size = 8;
 inline constexpr size_t k_richter_default_program_size = 19;
 inline constexpr size_t k_richter_loop_body_terms = 200000;
 inline constexpr size_t k_richter_loop_functions = 100000;
-inline constexpr size_t k_richter_program_terms = 500000;
+inline constexpr size_t k_richter_program_terms = 100000;
 inline constexpr size_t k_richter_program_steps = 400;
 
 // The Richter solver over the integer, boolean, list and text domains: the core's cut replacement, starting from the
