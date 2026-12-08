@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include <iostream>
+#include <memory>
 #include <random>
 #include <string>
 #include <typeindex>
@@ -15,6 +16,7 @@
 #include "value_objects/example.hpp"
 #include "value_objects/integer.hpp"
 #include "value_objects/integer_list.hpp"
+#include "value_objects/integer_tree.hpp"
 
 namespace {
 
@@ -46,6 +48,37 @@ std::type_index integer_index = typeid(integer);
 std::type_index boolean_index = typeid(bool);
 std::type_index list_index = typeid(integer_list);
 std::type_index text_index = typeid(std::string);
+std::type_index tree_index = typeid(integer_tree);
+
+std::any Tr(integer_tree value) { return std::any(std::move(value)); }
+const integer_tree& tr(const std::any& value) { return std::any_cast<const integer_tree&>(value); }
+integer_tree node(integer_tree left, long long value, integer_tree right) {
+    return integer_tree{.node = std::make_shared<const integer_tree_node>(
+                            integer_tree_node{.value = integer(value), .left = left, .right = right})};
+}
+bool same_tree(const integer_tree& left, const integer_tree& right) {
+    if (left.node == nullptr || right.node == nullptr) return left.node == right.node;
+    return left.node->value == right.node->value && same_tree(left.node->left, right.node->left) &&
+           same_tree(left.node->right, right.node->right);
+}
+// A random tree of `size` nodes: the root splits the rest between its subtrees at random.
+integer_tree random_tree(std::mt19937& generator, int size) {
+    if (size == 0) return integer_tree{.node = nullptr};
+    std::uniform_int_distribution<int> values(-5, 9);
+    std::uniform_int_distribution<int> lefts(0, size - 1);
+    const int value = values(generator);
+    const int left = lefts(generator);
+    integer_tree left_tree = random_tree(generator, left);
+    return node(left_tree, value, random_tree(generator, size - 1 - left));
+}
+// The empty tree and `count - 1` random trees of `from` to `to` nodes.
+std::vector<inputs_t> trees(unsigned seed, size_t count, int from, int to) {
+    std::mt19937 generator(seed);
+    std::uniform_int_distribution<int> sizes(from, to);
+    std::vector<inputs_t> made{{Tr(integer_tree{.node = nullptr})}};
+    while (made.size() < count) made.push_back({Tr(random_tree(generator, sizes(generator)))});
+    return made;
+}
 
 std::vector<inputs_t> integers_1(long long from, long long to) {
     std::vector<inputs_t> made;
@@ -491,6 +524,68 @@ std::vector<problem> problems() {
                 return shown;
             }(),
             {{I(2), I(20)}, {I(3), I(13)}, {I(-5), I(7)}, {I(10), I(9)}}, 15);
+    // Trees: structural recursion into integers, trees and lists. Shown trees are random, of up to six nodes, and
+    // held-out ones of eight to twelve.
+    const auto tree_shown = trees(31, 24, 1, 6);
+    const auto tree_out = trees(32, 4, 8, 12);
+    using fold_t = std::function<std::any(const integer_tree&)>;
+    const auto add_tree = [&](std::string name, std::type_index out, std::function<std::any(const fold_t&,
+                                                                                            const integer_tree&)> step,
+                              size_t size) {
+        add_one(name, {tree_index}, out,
+                [step](const inputs_t& x) {
+                    fold_t folded = [&](const integer_tree& tree) { return step(folded, tree); };
+                    return folded(tr(x[0]));
+                },
+                tree_shown, tree_out, size);
+    };
+    add_tree("tree_size", integer_index, [](const fold_t& f, const integer_tree& tree) {
+        return tree.node == nullptr ? I(0) : I(1 + i(f(tree.node->left)) + i(f(tree.node->right)));
+    }, 9);
+    add_tree("tree_sum", integer_index, [](const fold_t& f, const integer_tree& tree) {
+        return tree.node == nullptr ? I(0)
+                                    : I(static_cast<long long>(tree.node->value) + i(f(tree.node->left)) +
+                                        i(f(tree.node->right)));
+    }, 9);
+    add_tree("tree_depth", integer_index, [](const fold_t& f, const integer_tree& tree) {
+        return tree.node == nullptr ? I(0) : I(1 + std::max(i(f(tree.node->left)), i(f(tree.node->right))));
+    }, 9);
+    add_tree("tree_leaves", integer_index, [](const fold_t& f, const integer_tree& tree) {
+        if (tree.node == nullptr) return I(0);
+        const long long below = i(f(tree.node->left)) + i(f(tree.node->right));
+        return I(below == 0 ? 1 : below);
+    }, 14);
+    add_tree("tree_mirror", tree_index, [](const fold_t& f, const integer_tree& tree) {
+        return tree.node == nullptr ? Tr(tree) : Tr(node(tr(f(tree.node->right)), static_cast<long long>(
+                                                              tree.node->value), tr(f(tree.node->left))));
+    }, 8);
+    add_tree("tree_doubled", tree_index, [](const fold_t& f, const integer_tree& tree) {
+        return tree.node == nullptr ? Tr(tree) : Tr(node(tr(f(tree.node->left)), 2 * static_cast<long long>(
+                                                              tree.node->value), tr(f(tree.node->right))));
+    }, 10);
+    add_tree("tree_inorder", list_index, [](const fold_t& f, const integer_tree& tree) {
+        if (tree.node == nullptr) return L({});
+        integer_list made_list = l(f(tree.node->left));
+        made_list.push_back(tree.node->value);
+        const std::any right = f(tree.node->right);
+        for (const integer& element : l(right)) made_list.push_back(element);
+        return L(made_list);
+    }, 9);
+    add_tree("tree_preorder", list_index, [](const fold_t& f, const integer_tree& tree) {
+        if (tree.node == nullptr) return L({});
+        integer_list made_list{tree.node->value};
+        const std::any left = f(tree.node->left);
+        const std::any right = f(tree.node->right);
+        for (const integer& element : l(left)) made_list.push_back(element);
+        for (const integer& element : l(right)) made_list.push_back(element);
+        return L(made_list);
+    }, 9);
+    add_tree("tree_root_and_left", integer_index, [](const fold_t&, const integer_tree& tree) {
+        if (tree.node == nullptr) return I(0);
+        const integer_tree& left = tree.node->left;
+        return I(static_cast<long long>(tree.node->value) +
+                 (left.node == nullptr ? 0 : static_cast<long long>(left.node->value)));
+    }, 6);
     return made;
 }
 
@@ -542,6 +637,7 @@ void run_problem(const problem& solved, runtime_t& sut, const char* strategy) {
         const bool same = solved.output_type == integer_index ? i(got) == i(expected)
                           : solved.output_type == boolean_index ? b(got) == b(expected)
                           : solved.output_type == list_index    ? l(got) == l(expected)
+                          : solved.output_type == tree_index    ? same_tree(tr(got), tr(expected))
                                                                 : t(got) == t(expected);
         right += same ? 1 : 0;
     }

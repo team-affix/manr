@@ -39,6 +39,8 @@
 #include "infrastructure/gain_finder.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/integer_add_callable.hpp"
+#include "infrastructure/integer_max_callable.hpp"
+#include "infrastructure/integer_min_callable.hpp"
 #include "infrastructure/integer_comparer.hpp"
 #include "infrastructure/integer_equal_callable.hpp"
 #include "infrastructure/integer_less_callable.hpp"
@@ -77,6 +79,13 @@
 #include "infrastructure/list_length_callable.hpp"
 #include "infrastructure/list_map_callable.hpp"
 #include "infrastructure/list_printer.hpp"
+#include "infrastructure/tree_comparer.hpp"
+#include "infrastructure/tree_fold_callable.hpp"
+#include "infrastructure/tree_left_callable.hpp"
+#include "infrastructure/tree_node_callable.hpp"
+#include "infrastructure/tree_printer.hpp"
+#include "infrastructure/tree_right_callable.hpp"
+#include "infrastructure/tree_value_callable.hpp"
 #include "infrastructure/list_reverse_callable.hpp"
 #include "infrastructure/literal_maker.hpp"
 #include "infrastructure/model_printer.hpp"
@@ -129,10 +138,13 @@
 #include "synthesizers/lookup_synthesizer.hpp"
 #include "synthesizers/piecewise_synthesizer.hpp"
 #include "synthesizers/projection_synthesizer.hpp"
+#include "synthesizers/decomposing_synthesizer.hpp"
+#include "synthesizers/tree_fold_synthesizer.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
 #include "value_objects/integer.hpp"
 #include "value_objects/integer_list.hpp"
+#include "value_objects/integer_tree.hpp"
 #include "value_objects/integer_pair.hpp"
 #include "value_objects/type.hpp"
 
@@ -145,6 +157,17 @@ inline constexpr size_t k_richter_summed_source_size = 7;
 // The largest element function banked, and the most terms: one integer input, so a larger bank is cheap.
 inline constexpr size_t k_richter_element_term_size = 9;
 inline constexpr size_t k_richter_element_terms = 20000;
+
+// Decomposition's budget: the functions applied to an intermediate's values (their largest body, the most terms
+// enumerated for them, and the most of each type), the largest intermediates and the most tried, and the largest
+// function applied first when two are chained.
+inline constexpr size_t k_richter_decomposed_term_size = 5;
+inline constexpr size_t k_richter_decomposed_terms = 1000;
+inline constexpr size_t k_richter_intermediate_size = 5;
+inline constexpr size_t k_richter_intermediates = 1000;
+inline constexpr size_t k_richter_chained_intermediates = 20;
+inline constexpr size_t k_richter_chained_size = 4;
+inline constexpr size_t k_richter_decomposition_functions = 300;
 
 // The complete layer's budget: the largest model the exhaustive search by size tries at the root, and the most terms
 // it keeps. Every model up to that size whose distinct values fit in the bank is found; a larger budget finds more.
@@ -398,18 +421,43 @@ struct richter_manifest {
         using inverse_synthesizer<lifted_collector_t, term_reader, term_writer_t,
                                   definition_maker_t>::inverse_synthesizer;
     };
-    // The core's candidates: constants (a constant, and interpolation: affine, polynomial in one input or several),
-    // projections, the enumerated terms, and the list lifts. No composer: conditionals come from the case laws.
+    // The core's candidates alone, so that cut replacement does the work: the constant, the projections, affine
+    // constants and the small enumerated terms; cuts drawn at a list's elements (a map, a zip or a sum whose function
+    // is fitted on the elements); and decomposition through an intermediate value into small steps. No candidate fits
+    // a whole composite model.
+    struct constant_collector_t
+        : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t> {
+        using candidate_collector<constant_synthesizer_t, projection_synthesizer_t,
+                                  integer_affine_synthesizer_t>::candidate_collector;
+    };
+    struct decomposing_synthesizer_t
+        : decomposing_synthesizer<caching_enumerator_t, constant_collector_t, value_comparer_t, value_printer_t,
+                                  term_writer_t, definition_maker_t> {
+        using decomposing_synthesizer<caching_enumerator_t, constant_collector_t, value_comparer_t, value_printer_t,
+                                      term_writer_t, definition_maker_t>::decomposing_synthesizer;
+    };
+    // A recursion cut's step is fitted by the core's small candidates, decomposition among them.
+    struct step_collector_t
+        : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                              enumerating_synthesizer_t, decomposing_synthesizer_t> {
+        using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                                  enumerating_synthesizer_t, decomposing_synthesizer_t>::candidate_collector;
+    };
+    struct tree_fold_synthesizer_t
+        : tree_fold_synthesizer<step_collector_t, lookup_synthesizer_t, value_printer_t, value_comparer_t,
+                                literal_maker_t, term_writer_t, definition_maker_t> {
+        using tree_fold_synthesizer<step_collector_t, lookup_synthesizer_t, value_printer_t, value_comparer_t,
+                                    literal_maker_t, term_writer_t, definition_maker_t>::tree_fold_synthesizer;
+    };
     struct core_collector_t
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
-                              integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
                               enumerating_synthesizer_t, lifted_map_synthesizer_t, list_enumerated_sum_synthesizer_t,
-                              list_zip_synthesizer_t, lifted_sum_synthesizer_t, lifted_inverse_synthesizer_t> {
+                              list_zip_synthesizer_t, lifted_sum_synthesizer_t, tree_fold_synthesizer_t,
+                              decomposing_synthesizer_t> {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
-                                  integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
                                   enumerating_synthesizer_t, lifted_map_synthesizer_t,
                                   list_enumerated_sum_synthesizer_t, list_zip_synthesizer_t, lifted_sum_synthesizer_t,
-                                  lifted_inverse_synthesizer_t>::candidate_collector;
+                                  tree_fold_synthesizer_t, decomposing_synthesizer_t>::candidate_collector;
     };
     using chosen_collector_t = typename IChooseCollector::template chosen_t<candidate_collector_t, core_collector_t>;
     struct caching_collector_t
@@ -447,10 +495,16 @@ struct richter_manifest {
     struct searched_collector_t : candidate_collector<exhaustive_synthesizer_t, exhaustive_synthesizer_t> {
         using candidate_collector<exhaustive_synthesizer_t, exhaustive_synthesizer_t>::candidate_collector;
     };
+    // The core runs no complete layer: no search fits the whole model, so the model is what cut replacement makes.
+    struct unsearched_collector_t : candidate_collector<> {
+        using candidate_collector<>::candidate_collector;
+    };
+    using chosen_searched_collector_t =
+        typename IChooseCollector::template chosen_t<searched_collector_t, unsearched_collector_t>;
     struct model_solver_t : model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
-                                         searched_collector_t, size_counter_t> {
+                                         chosen_searched_collector_t, size_counter_t> {
         using model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
-                           searched_collector_t, size_counter_t>::model_solver;
+                           chosen_searched_collector_t, size_counter_t>::model_solver;
     };
 
     richter_manifest(size_t loop_body_size = k_richter_default_loop_body_size,
@@ -522,6 +576,7 @@ struct richter_manifest {
     const type* list_binary_type_;
     const type* list_zip_type_;
     const type* list_filter_type_;
+    const type* list_test_type_;
     const type* text_unary_type_;
     const type* text_binary_type_;
     const type* text_measure_type_;
@@ -532,6 +587,15 @@ struct richter_manifest {
     const type* integer_pair_test_type_;
     const type* loop_until_type_;
     const type* loop_iterate_type_;
+    const type* tree_type_;
+    const type* tree_measure_type_;
+    const type* tree_unary_type_;
+    const type* tree_node_type_;
+    const type* integer_ternary_type_;
+    const type* list_step_type_;
+    const type* tree_fold_integer_type_;
+    const type* tree_fold_tree_type_;
+    const type* tree_fold_list_type_;
 
     // The integer domain's primitives.
     definition_t integer_zero_;
@@ -540,6 +604,8 @@ struct richter_manifest {
     definition_t integer_subtract_;
     definition_t integer_multiply_;
     definition_t integer_negate_;
+    definition_t integer_max_;
+    definition_t integer_min_;
     definition_t integer_less_;
     definition_t integer_equal_;
     definition_t integer_if_;
@@ -587,6 +653,15 @@ struct richter_manifest {
     definition_t integer_second_;
     definition_t loop_until_;
     definition_t loop_iterate_;
+    // The tree domain's primitives: one fold per result type, all running the one structural recursion.
+    definition_t tree_empty_;
+    definition_t tree_node_;
+    definition_t tree_value_;
+    definition_t tree_left_;
+    definition_t tree_right_;
+    definition_t tree_fold_integer_;
+    definition_t tree_fold_tree_;
+    definition_t tree_fold_list_;
 
     // The synthesizers, and the search.
     constant_synthesizer_t constant_synthesizer_;
@@ -629,6 +704,13 @@ struct richter_manifest {
     lifted_sum_synthesizer_t lifted_sum_synthesizer_;
     lifted_collector_t lifted_collector_;
     lifted_inverse_synthesizer_t lifted_inverse_synthesizer_;
+    term_enumerator_t decomposed_enumerator_;
+    function_enumerator_t decomposition_function_enumerator_;
+    std::vector<definition_t> decomposition_functions_;
+    constant_collector_t constant_collector_;
+    decomposing_synthesizer_t decomposing_synthesizer_;
+    step_collector_t step_collector_;
+    tree_fold_synthesizer_t tree_fold_synthesizer_;
     core_collector_t core_collector_;
     candidate_table candidate_table_;
     caching_collector_t caching_collector_;
@@ -646,6 +728,7 @@ struct richter_manifest {
     term_enumerator_t program_enumerator_;
     exhaustive_synthesizer_t program_synthesizer_;
     searched_collector_t searched_collector_;
+    unsearched_collector_t unsearched_collector_;
     model_solver_t model_solver_;
 };
 
@@ -739,6 +822,8 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
           .parameter_types = {integer_binary_type_, list_type_, list_type_}, .return_type = list_type_}}))
     , list_filter_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {integer_predicate_type_, list_type_}, .return_type = list_type_}}))
+    , list_test_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {list_type_}, .return_type = boolean_type_}}))
     , text_unary_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {text_type_}, .return_type = text_type_}}))
     , text_binary_type_(types_.intern(type{.content = function_signature{
@@ -762,6 +847,24 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     , loop_iterate_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {integer_type_, integer_pair_unary_type_, integer_pair_type_},
           .return_type = integer_pair_type_}}))
+    , tree_type_(type_registrar_.register_type(typeid(integer_tree), type_equality{.equals = tree_comparer()},
+                                               type_format{.print = tree_printer()}))
+    , tree_measure_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {tree_type_}, .return_type = integer_type_}}))
+    , tree_unary_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {tree_type_}, .return_type = tree_type_}}))
+    , tree_node_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_, tree_type_, tree_type_}, .return_type = tree_type_}}))
+    , integer_ternary_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_, integer_type_, integer_type_}, .return_type = integer_type_}}))
+    , list_step_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_, list_type_, list_type_}, .return_type = list_type_}}))
+    , tree_fold_integer_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_ternary_type_, integer_type_, tree_type_}, .return_type = integer_type_}}))
+    , tree_fold_tree_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {tree_node_type_, tree_type_, tree_type_}, .return_type = tree_type_}}))
+    , tree_fold_list_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {list_step_type_, list_type_, tree_type_}, .return_type = list_type_}}))
     , integer_zero_(literal_maker_.make_literal(integer_type_, std::any(integer(0))))
     , integer_one_(literal_maker_.make_literal(integer_type_, std::any(integer(1))))
     , integer_add_(primitive_maker_.make_primitive("add", integer_binary_type_, integer_add_callable()))
@@ -770,6 +873,8 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     , integer_multiply_(primitive_maker_.make_primitive("multiply", integer_binary_type_,
                                                         integer_multiply_callable()))
     , integer_negate_(primitive_maker_.make_primitive("negate", integer_unary_type_, integer_negate_callable()))
+    , integer_max_(primitive_maker_.make_primitive("max", integer_binary_type_, integer_max_callable()))
+    , integer_min_(primitive_maker_.make_primitive("min", integer_binary_type_, integer_min_callable()))
     , integer_less_(primitive_maker_.make_primitive("less", integer_test_type_, integer_less_callable()))
     , integer_equal_(primitive_maker_.make_primitive("equal", integer_test_type_, integer_equal_callable()))
     , integer_if_(primitive_maker_.make_primitive("if", integer_choice_type_, boolean_if_callable()))
@@ -815,6 +920,17 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                   loop_until_callable<function_applier>(function_applier_)))
     , loop_iterate_(primitive_maker_.make_primitive("iterate", loop_iterate_type_,
                                                     loop_iterate_callable<function_applier>(function_applier_)))
+    , tree_empty_(literal_maker_.make_literal(tree_type_, std::any(integer_tree{.node = nullptr})))
+    , tree_node_(primitive_maker_.make_primitive("node", tree_node_type_, tree_node_callable()))
+    , tree_value_(primitive_maker_.make_primitive("value", tree_measure_type_, tree_value_callable()))
+    , tree_left_(primitive_maker_.make_primitive("left", tree_unary_type_, tree_left_callable()))
+    , tree_right_(primitive_maker_.make_primitive("right", tree_unary_type_, tree_right_callable()))
+    , tree_fold_integer_(primitive_maker_.make_primitive("fold", tree_fold_integer_type_,
+                                                         tree_fold_callable<function_applier>(function_applier_)))
+    , tree_fold_tree_(primitive_maker_.make_primitive("fold", tree_fold_tree_type_,
+                                                      tree_fold_callable<function_applier>(function_applier_)))
+    , tree_fold_list_(primitive_maker_.make_primitive("fold", tree_fold_list_type_,
+                                                      tree_fold_callable<function_applier>(function_applier_)))
     , constant_synthesizer_(value_comparer_, literal_maker_, term_writer_, definition_maker_)
     , projection_synthesizer_(value_comparer_, term_writer_, definition_maker_)
     , lookup_synthesizer_(value_printer_, literal_maker_, case_maker_, names_, term_writer_, definition_maker_)
@@ -848,12 +964,14 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     , term_enumerator_(value_printer_, reference_body_measurer_,
                        std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
                                                  integer_add_, integer_subtract_, integer_multiply_, integer_negate_,
-                                                 integer_less_, integer_equal_, integer_if_, boolean_and_, boolean_or_,
+                                                 integer_max_, integer_min_, integer_less_, integer_equal_, integer_if_,
+                                                 boolean_and_, boolean_or_,
                                                  boolean_xor_, boolean_not_, list_length_, list_reverse_, list_cons_,
                                                  text_concat_, text_length_, text_reverse_, text_upper_, list_map_,
                                                  list_fold_, list_head_, list_last_, list_maximum_, list_minimum_,
                                                  list_tail_, list_sort_, list_append_, list_take_, list_drop_,
-                                                 list_zip_with_, list_filter_},
+                                                 list_zip_with_, list_filter_, tree_empty_, tree_node_, tree_value_,
+                                                 tree_left_, tree_right_},
                        functions_)
     , term_bank_table_()
     , caching_enumerator_(term_enumerator_, value_printer_, term_bank_table_, term_bank_table_)
@@ -912,10 +1030,52 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     , lifted_inverse_synthesizer_(lifted_collector_, term_reader_, term_writer_, definition_maker_,
                                   std::vector<typename lifted_inverse_synthesizer_t::pair_t>{
                                       {list_reverse_, list_reverse_}})
+    , decomposed_enumerator_(value_printer_, reference_body_measurer_,
+                             std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
+                                                       integer_add_, integer_subtract_, integer_multiply_,
+                                                       integer_negate_, integer_less_, integer_equal_, integer_if_,
+                                                       boolean_and_, boolean_or_, boolean_xor_, boolean_not_,
+                                                       list_length_, list_reverse_, list_cons_, text_concat_,
+                                                       text_length_, text_reverse_, text_upper_, list_map_, list_fold_,
+                                                       list_head_, list_last_, list_maximum_, list_minimum_,
+                                                       list_tail_, list_sort_, list_append_, list_take_, list_drop_,
+                                                       list_zip_with_, list_filter_},
+                             functions_, k_richter_decomposed_term_size, k_richter_decomposed_terms,
+                             k_core_default_steps_per_call)
+    , decomposition_function_enumerator_(
+          decomposed_enumerator_, term_writer_, definition_maker_,
+          std::map<const type*, std::vector<std::any>>{
+              {integer_type_, {std::any(integer(-2)), std::any(integer(-1)), std::any(integer(0)),
+                               std::any(integer(1)), std::any(integer(2)), std::any(integer(3)),
+                               std::any(integer(5))}},
+              {boolean_type_, {std::any(true), std::any(false)}},
+              {list_type_, {std::any(integer_list{}), std::any(integer_list{integer(3)}),
+                            std::any(integer_list{integer(1), integer(2)}),
+                            std::any(integer_list{integer(-2), integer(5), integer(0)}),
+                            std::any(integer_list{integer(4), integer(4), integer(1), integer(7)}),
+                            std::any(integer_list{integer(9), integer(-3), integer(2), integer(6), integer(-1)})}},
+              {text_type_, {std::any(std::string()), std::any(std::string("a")), std::any(std::string("ab")),
+                            std::any(std::string("Hey"))}}},
+          std::vector<definition_t>{}, k_richter_decomposition_functions)
+    , decomposition_functions_(decomposition_function_enumerator_.enumerate_functions(
+          {integer_unary_type_, integer_predicate_type_, boolean_unary_type_, list_measure_type_, list_unary_type_,
+           list_test_type_, text_unary_type_, text_measure_type_}))
+    , constant_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_)
+    , decomposing_synthesizer_(caching_enumerator_, constant_collector_, value_comparer_, value_printer_,
+                               term_writer_, definition_maker_, decomposition_functions_,
+                               k_richter_intermediate_size, k_richter_intermediates, k_richter_chained_intermediates,
+                               k_richter_chained_size)
+    , step_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
+                      enumerating_synthesizer_, decomposing_synthesizer_)
+    , tree_fold_synthesizer_(step_collector_, lookup_synthesizer_, value_printer_, value_comparer_, literal_maker_,
+                             term_writer_, definition_maker_, integer_type_, tree_type_,
+                             std::map<const type*, definition_t>{{integer_type_, tree_fold_integer_},
+                                                                 {tree_type_, tree_fold_tree_},
+                                                                 {list_type_, tree_fold_list_}})
     , core_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
-                      integer_polynomial_synthesizer_, integer_multivariate_synthesizer_, enumerating_synthesizer_,
-                      lifted_map_synthesizer_, list_enumerated_sum_synthesizer_, list_zip_synthesizer_,
-                      lifted_sum_synthesizer_, lifted_inverse_synthesizer_)
+                      enumerating_synthesizer_, lifted_map_synthesizer_, list_enumerated_sum_synthesizer_,
+                      list_zip_synthesizer_, lifted_sum_synthesizer_, tree_fold_synthesizer_,
+                      decomposing_synthesizer_)
     , candidate_table_()
     , caching_collector_(IChooseCollector::choose_collector(candidate_collector_, core_collector_), value_printer_,
                          candidate_table_, candidate_table_)
@@ -1026,8 +1186,9 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                           loop_functions_, program_size, k_richter_program_terms, k_richter_program_steps)
     , program_synthesizer_(program_enumerator_, value_comparer_, term_writer_, definition_maker_)
     , searched_collector_(exhaustive_synthesizer_, program_synthesizer_)
-    , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_, searched_collector_,
-                    size_counter_) {}
+    , unsearched_collector_()
+    , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_,
+                    IChooseCollector::choose_collector(searched_collector_, unsearched_collector_), size_counter_) {}
 
 #undef RICHTER_MANIFEST_TEMPLATE
 #undef RICHTER_MANIFEST

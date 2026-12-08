@@ -217,10 +217,25 @@ rule, proposed for a cut that is a whole table:
   elements by the same candidates, or a lookup on them that these laws then reduce. A sum is also tried with `g` the
   smallest enumerated element term that every row agrees on, which needs no more lists than elements.
 
-The core runtime (`richter_core_runtime`) searches with only these and the core candidates: constants (a constant,
-and interpolation, affine or polynomial in one input or several), projections and the enumerated terms. Conditionals
-come from the laws alone; no composer (piecewise, combination, inverse over composers) is used. The eager and greedy
-runtimes add every composer. The candidate collector is picked by the manifest's chooser, so the same manifest makes
+- **Recurse** (tree domain). A table on trees becomes `fold(step, base, t)`, one step per node,
+  `step(value, fold(left), fold(right))`. The step is a cut of its own, and its rows are the inputs it is seen to take
+  while the data is folded: a node whose subtrees' outputs are known gives a row, and a node that is no row takes its
+  output from a row already seen with the same inputs, until no row is added. The step is keyed on all its arguments,
+  then on the fewest that still give one output per key; on each it is a candidate on its rows or else their table,
+  which the case laws then reduce. Size, depth, leaves, mirror, in-order and pre-order come out as
+  `fold(add(1, max(l, r)), 0, t)`, `fold(node(v, r, l), ., t)`, `fold(append(l, cons(v, r)), [], t)` and the like.
+- **Decompose.** A cut is redrawn at an intermediate value: a small bank term `g` over the cut's inputs whose value
+  decides every row's output (rows on which it agrees give one output). The cut above `g` sees only `g`'s values, so
+  whatever agrees with the outputs there replaces it, by the one rule: a constant candidate, or one of a library of
+  small one-parameter functions (enumerated per type on probe values), or two of them chained, `h2(h1(g))`, when
+  `h1` still decides the outputs. The smallest `h(g)` is proposed. A dot product is `fold(add, 0, zip_with(multiply,
+  x0, x1))`: `g` is the zip, `h` the library's sum.
+
+The core runtime (`richter_core_runtime`) searches with only these and the core candidates: constants (a constant, and
+affine interpolation), projections, the enumerated terms and decomposition. Conditionals come from the laws alone; no
+composer (piecewise, combination, inverse over composers) is used, and there is no complete layer, so whatever it
+finds is found by cut replacement. The eager and greedy runtimes add every composer and the complete layer. The
+candidate collector and the searched collector are picked by the manifest's chooser, so the same manifest makes
 both.
 
 **Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it with
