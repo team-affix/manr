@@ -7,8 +7,8 @@ and `cpp-testing-policy.md`.
 Every infrastructure type has ONE job. It is either **active** or **passive**, never both.
 
 **Scope.** This applies to every infrastructure type, wherever it lives: `core/hpp/infrastructure/`, every module's
-`hpp/infrastructure/`, and `bench/hpp/infrastructure/`. Rules (`rules/`) and hypothesis sources (`hypotheses/`) keep
-their fixed architectural shape instead (`detect`, `propose_hypotheses`; `docs/architecture.md`). Manifests are value
+`hpp/infrastructure/`, and `bench/hpp/infrastructure/`. Rules (`rules/`) and synthesizers (`synthesizers/`) keep
+the fixed shape their layer defines instead (CLAUDE.md, Layout). Manifests are value
 objects and runtimes are facades (`cpp-type-design.md`); neither is infrastructure.
 
 ## Active infra: the doer of one thing

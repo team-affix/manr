@@ -1,0 +1,16 @@
+#ifndef CUT_CALL_HPP
+#define CUT_CALL_HPP
+
+#include <compare>
+#include <vector>
+#include "value_objects/node_id.hpp"
+
+// The call node put where a cut was, and the param nodes made to hand it the expression's arguments, one per
+// parameter in order; none if the cut did not read them.
+struct cut_call {
+    node_id call_node;
+    std::vector<node_id> param_nodes;
+    auto operator<=>(const cut_call&) const = default;
+};
+
+#endif
