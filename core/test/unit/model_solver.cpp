@@ -29,8 +29,8 @@ struct MockTraceModel {
 struct MockReduce {
     MOCK_METHOD(size_t, reduce, (expression&));
 };
-struct MockSynthesizeExhaustively {
-    MOCK_METHOD(std::shared_ptr<const function_definition>, synthesize,
+struct MockCollectSearched {
+    MOCK_METHOD(std::vector<std::shared_ptr<const function_definition>>, collect_candidates,
                 (const function_signature&, const std::vector<example>&), (const));
 };
 struct MockCountSize {
@@ -38,19 +38,19 @@ struct MockCountSize {
 };
 
 // Three examples, the first two the same; the deduplicator keeps the first and the last. The lookup synthesizer
-// gives `lookup`, whose expression is `lookup_expression`, and tracing it succeeds. The exhaustive search finds
-// nothing unless a test says so; `searched` (expression `searched_expression`, size 2) is what it finds then, and the
+// gives `lookup`, whose expression is `lookup_expression`, and tracing it succeeds. The exhaustive searches find
+// nothing unless a test says so; `searched` (expression `searched_expression`, size 2) is what they find then, and the
 // lookup's size is 5.
 struct ModelSolverTest : public ::testing::Test {
     NiceMock<MockDeduplicate> deduplicate;
     NiceMock<MockSynthesizeLookup> synthesize_lookup;
     NiceMock<MockTraceModel> trace_model;
     NiceMock<MockReduce> reduce;
-    NiceMock<MockSynthesizeExhaustively> synthesize_exhaustively;
+    NiceMock<MockCollectSearched> collect_searched;
     NiceMock<MockCountSize> count_size;
     model_solver<NiceMock<MockDeduplicate>, NiceMock<MockSynthesizeLookup>, NiceMock<MockTraceModel>,
-                 NiceMock<MockReduce>, NiceMock<MockSynthesizeExhaustively>, NiceMock<MockCountSize>>
-        sut{deduplicate, synthesize_lookup, trace_model, reduce, synthesize_exhaustively, count_size};
+                 NiceMock<MockReduce>, NiceMock<MockCollectSearched>, NiceMock<MockCountSize>>
+        sut{deduplicate, synthesize_lookup, trace_model, reduce, collect_searched, count_size};
 
     type int_type{.content = std::type_index(typeid(int))};
     function_signature signature{.parameter_types = {&int_type}, .return_type = &int_type};
@@ -66,6 +66,7 @@ struct ModelSolverTest : public ::testing::Test {
     std::shared_ptr<const function_definition> searched = std::make_shared<const function_definition>(
         function_definition{.name = "searched", .function_type = nullptr, .callable = {},
                             .expression = searched_expression});
+    std::vector<std::shared_ptr<const function_definition>> only_searched{searched};
 
     void SetUp() override {
         ON_CALL(deduplicate, deduplicate(_, _))
@@ -75,7 +76,8 @@ struct ModelSolverTest : public ::testing::Test {
         ON_CALL(synthesize_lookup, synthesize(_, _)).WillByDefault(Return(lookup));
         ON_CALL(trace_model, trace_model(_, _, _)).WillByDefault(Return(true));
         ON_CALL(reduce, reduce(_)).WillByDefault(Return(0));
-        ON_CALL(synthesize_exhaustively, synthesize(_, _)).WillByDefault(Return(nullptr));
+        ON_CALL(collect_searched, collect_candidates(_, _))
+            .WillByDefault(Return(std::vector<std::shared_ptr<const function_definition>>{}));
         ON_CALL(count_size, count_size(Ref(*lookup_expression))).WillByDefault(Return(5));
         ON_CALL(count_size, count_size(Ref(*searched_expression))).WillByDefault(Return(2));
     }
@@ -131,17 +133,17 @@ TEST_F(ModelSolverTest, TheTracedLookupsExpressionIsReducedAndTheLookupReturned)
     EXPECT_EQ(sut.solve(signature, examples, 50), lookup);
 }
 
-TEST_F(ModelSolverTest, TheExhaustiveSearchIsAskedOnTheDeduplicatedRows) {
-    EXPECT_CALL(synthesize_exhaustively, synthesize(signature, _))
+TEST_F(ModelSolverTest, TheExhaustiveSearchesAreAskedOnTheDeduplicatedRows) {
+    EXPECT_CALL(collect_searched, collect_candidates(signature, _))
         .WillOnce([](const function_signature&, const std::vector<example>& rows) {
             EXPECT_EQ(rows.size(), 2u);
-            return nullptr;
+            return std::vector<std::shared_ptr<const function_definition>>{};
         });
     sut.solve(signature, examples, 50);
 }
 
 TEST_F(ModelSolverTest, ASmallerSearchedModelIsTracedReducedAndReturned) {
-    ON_CALL(synthesize_exhaustively, synthesize(_, _)).WillByDefault(Return(searched));
+    ON_CALL(collect_searched, collect_candidates(_, _)).WillByDefault(Return(only_searched));
     EXPECT_CALL(trace_model, trace_model(_, _, _)).WillRepeatedly(Return(true));
     EXPECT_CALL(reduce, reduce(_)).WillRepeatedly(Return(0));
     EXPECT_CALL(trace_model, trace_model(Ref(*searched), _, 50)).WillOnce(Return(true));
@@ -150,7 +152,7 @@ TEST_F(ModelSolverTest, ASmallerSearchedModelIsTracedReducedAndReturned) {
 }
 
 TEST_F(ModelSolverTest, ASearchedModelNoSmallerThanTheReducedOneIsDropped) {
-    ON_CALL(synthesize_exhaustively, synthesize(_, _)).WillByDefault(Return(searched));
+    ON_CALL(collect_searched, collect_candidates(_, _)).WillByDefault(Return(only_searched));
     EXPECT_CALL(trace_model, trace_model(_, _, _)).WillRepeatedly(Return(true));
     EXPECT_CALL(reduce, reduce(_)).WillRepeatedly(Return(0));
     ON_CALL(count_size, count_size(Ref(*searched_expression))).WillByDefault(Return(5));
@@ -159,10 +161,22 @@ TEST_F(ModelSolverTest, ASearchedModelNoSmallerThanTheReducedOneIsDropped) {
 }
 
 TEST_F(ModelSolverTest, ASearchedModelThatFailsToTraceIsDropped) {
-    ON_CALL(synthesize_exhaustively, synthesize(_, _)).WillByDefault(Return(searched));
+    ON_CALL(collect_searched, collect_candidates(_, _)).WillByDefault(Return(only_searched));
     EXPECT_CALL(trace_model, trace_model(_, _, _)).WillRepeatedly(Return(true));
     EXPECT_CALL(reduce, reduce(_)).WillRepeatedly(Return(0));
     EXPECT_CALL(trace_model, trace_model(Ref(*searched), _, _)).WillOnce(Return(false));
     EXPECT_CALL(reduce, reduce(Ref(*searched_expression))).Times(0);
     EXPECT_EQ(sut.solve(signature, examples, 50), lookup);
+}
+
+TEST_F(ModelSolverTest, TheSmallestOfTheSearchedModelsIsKept) {
+    const std::shared_ptr<expression> larger_expression = std::make_shared<expression>(
+        expression{.parameter_types = {&int_type}, .root = 3, .nodes = {}});
+    const std::shared_ptr<const function_definition> larger = std::make_shared<const function_definition>(
+        function_definition{.name = "larger", .function_type = nullptr, .callable = {},
+                            .expression = larger_expression});
+    ON_CALL(count_size, count_size(Ref(*larger_expression))).WillByDefault(Return(4));
+    ON_CALL(collect_searched, collect_candidates(_, _))
+        .WillByDefault(Return(std::vector<std::shared_ptr<const function_definition>>{larger, searched}));
+    EXPECT_EQ(sut.solve(signature, examples, 50), searched);
 }

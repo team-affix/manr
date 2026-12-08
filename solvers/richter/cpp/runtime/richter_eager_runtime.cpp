@@ -4,8 +4,8 @@
 #include "value_objects/function_signature.hpp"
 #include "value_objects/type.hpp"
 
-richter_eager_runtime::richter_eager_runtime()
-    : manifest_()
+richter_eager_runtime::richter_eager_runtime(size_t loop_body_size, size_t program_size)
+    : manifest_(loop_body_size, program_size)
     , model_() {}
 
 bool richter_eager_runtime::solve(const std::vector<example>& examples, const std::vector<std::type_index>& input_types,

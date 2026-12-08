@@ -25,13 +25,17 @@ using inputs_t = std::vector<std::vector<std::any>>;
 struct MockPrintValue {
     MOCK_METHOD(std::string, print_value, (const type*, const std::any&), (const));
 };
+struct MockMeasureReference {
+    MOCK_METHOD(size_t, measure_reference, (const function_definition&), (const));
+};
 
 // Values are ints and bools, printed as such. The vocabulary's definitions are stack-built with test callables:
 // `inc` and `succ` add one, `add` adds, `zero` and `another_zero` give 0, `fragile` adds one but fails on 2,
 // `from_bool` gives 1 for true and 0 for false, `recorder` gives its argument and records the steps it is handed, and
-// `apply` calls the function value it is handed on its int.
+// `apply` calls the function value it is handed on its int. A reference measures one more than its body's nodes.
 struct TermEnumeratorTest : public ::testing::Test {
     NiceMock<MockPrintValue> print_value;
+    NiceMock<MockMeasureReference> measure_reference;
 
     type int_type{.content = std::type_index(typeid(int))};
     type bool_type{.content = std::type_index(typeid(bool))};
@@ -86,6 +90,9 @@ struct TermEnumeratorTest : public ::testing::Test {
             if (printed == &bool_type) return std::string(std::any_cast<bool>(value) ? "true" : "false");
             return std::to_string(std::any_cast<int>(value));
         });
+        ON_CALL(measure_reference, measure_reference(_)).WillByDefault([](const function_definition& referenced) {
+            return 1 + (referenced.expression == nullptr ? 0 : referenced.expression->nodes.size());
+        });
     }
     static std::shared_ptr<const function_definition> make_entry(std::string name, const type* function_type,
                                                                  function_definition::callable_t callable) {
@@ -93,16 +100,17 @@ struct TermEnumeratorTest : public ::testing::Test {
             .name = std::move(name), .function_type = function_type, .callable = std::move(callable),
             .expression = nullptr});
     }
-    term_enumerator<NiceMock<MockPrintValue>> make_sut(std::vector<std::shared_ptr<const function_definition>> vocabulary,
-                                                       size_t max_term_size, size_t max_terms, size_t steps_per_call) {
+    using sut_t = term_enumerator<NiceMock<MockPrintValue>, NiceMock<MockMeasureReference>>;
+    sut_t make_sut(std::vector<std::shared_ptr<const function_definition>> vocabulary, size_t max_term_size,
+                   size_t max_terms, size_t steps_per_call) {
         return make_referencing_sut(std::move(vocabulary), {}, max_term_size, max_terms, steps_per_call);
     }
-    term_enumerator<NiceMock<MockPrintValue>> make_referencing_sut(
+    sut_t make_referencing_sut(
         std::vector<std::shared_ptr<const function_definition>> vocabulary,
         std::vector<std::shared_ptr<const function_definition>> referenced, size_t max_term_size, size_t max_terms,
         size_t steps_per_call) {
-        return term_enumerator<NiceMock<MockPrintValue>>{print_value,   std::move(vocabulary), std::move(referenced),
-                                                         max_term_size, max_terms,             steps_per_call};
+        return sut_t{print_value, measure_reference, std::move(vocabulary), std::move(referenced), max_term_size,
+                     max_terms,   steps_per_call};
     }
     // The bank, printed in order: a param as `x<index>`, a reference as `&name`, a call as `name(children)`.
     static std::vector<std::string> print_bank(const std::vector<banked_term>& bank) {
@@ -260,4 +268,12 @@ TEST_F(TermEnumeratorTest, AReferenceLargerThanTheMaxTermSizeIsLeftOut) {
                                 ::expression{.parameter_types = {&int_type}, .root = 0, .nodes = std::move(nodes)})});
     const auto sut = make_referencing_sut({}, {bodied}, 2, 4000, 1000);
     EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0"}));
+}
+
+TEST_F(TermEnumeratorTest, AReferenceIsBankedAtTheSizeItsMeasurerGives) {
+    ON_CALL(measure_reference, measure_reference(_)).WillByDefault(::testing::Return(2));
+    const auto sut = make_referencing_sut({apply}, {inc}, 3, 4000, 1000);
+    const std::vector<banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "&inc"}));
+    EXPECT_EQ(bank[1].size, 2u);
 }

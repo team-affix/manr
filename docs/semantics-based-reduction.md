@@ -183,6 +183,23 @@ equivalence prunes only terms equal on every example, so no smaller fitting mode
 budget and the function terms' probes and body size makes the guarantee reach any model the primitives express: the
 system is complete in the limit, and the fast layer decides how quickly it gets there.
 
+The complete layer is several exhaustive searches, and the smallest model any of them finds wins:
+
+- **Expression search.** Every primitive, up to a small size: straight-line formulas and list pipelines.
+- **Program search.** Loops. The loop domain's `until(done, step, state)` (a while loop) and `iterate(count, step,
+  state)` (a counted loop) carry a state, a pair of integers, from one step to the next. At the top of a program only
+  composition is enumerated (`pair`, `first`, `second`, `until`, `iterate`, the inputs, 0 and 1); every computation
+  lives in a loop function, a body over the state enumerated on its own by the function enumerator on probe pairs.
+  Programs are enumerated by their true size, loop bodies included, so the arithmetic that would explode at the top
+  is bounded inside the bodies, and the search reaches programs of twenty nodes. From examples alone it finds
+  Euclid's algorithm, `first(until(less(second, 1), pair(second, mod(first, second)), pair(a, b)))`, iterative
+  Fibonacci and exponentiation by repeated multiplication, and they generalize far past the inputs shown. Its budget
+  (the largest loop body and program) is a parameter: the default finds programs of nineteen nodes in seconds, and a
+  deep run of loop bodies of eleven and programs of twenty-two takes minutes.
+
+A product past a size limit is refused like a step budget run out, so a loop that squares cannot build numbers no
+step budget bounds.
+
 Those composers are speedups. The core reaches the same models with no domain synthesizer beyond constants, by laws
 on the start state itself, a table of `case`s (one per input, nested). Each is a cut replacement checked by the one
 rule, proposed for a cut that is a whole table:

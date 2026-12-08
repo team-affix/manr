@@ -45,6 +45,16 @@
 #include "infrastructure/integer_linear_solver.hpp"
 #include "infrastructure/integer_multiply_callable.hpp"
 #include "infrastructure/integer_negate_callable.hpp"
+#include "infrastructure/integer_modulo_callable.hpp"
+#include "infrastructure/integer_divide_callable.hpp"
+#include "infrastructure/integer_pair_callable.hpp"
+#include "infrastructure/integer_first_callable.hpp"
+#include "infrastructure/integer_second_callable.hpp"
+#include "infrastructure/integer_pair_comparer.hpp"
+#include "infrastructure/integer_pair_printer.hpp"
+#include "infrastructure/loop_until_callable.hpp"
+#include "infrastructure/loop_iterate_callable.hpp"
+#include "infrastructure/reference_body_measurer.hpp"
 #include "infrastructure/integer_printer.hpp"
 #include "infrastructure/integer_split_finder.hpp"
 #include "infrastructure/integer_subtract_callable.hpp"
@@ -123,6 +133,7 @@
 #include "value_objects/function_signature.hpp"
 #include "value_objects/integer.hpp"
 #include "value_objects/integer_list.hpp"
+#include "value_objects/integer_pair.hpp"
 #include "value_objects/type.hpp"
 
 // The largest body of a function passed as a value (to map, fold, zip_with, filter), and how many of each type.
@@ -139,6 +150,18 @@ inline constexpr size_t k_richter_element_terms = 20000;
 // it keeps. Every model up to that size whose distinct values fit in the bank is found; a larger budget finds more.
 inline constexpr size_t k_richter_searched_term_size = 10;
 inline constexpr size_t k_richter_searched_terms = 100000;
+
+// The program search's budget: loops over a pair of integers, every computation inside a loop function. The largest
+// loop function body and the largest program (counting its loop functions' bodies), unless the caller says otherwise:
+// enough for Euclid's algorithm in seconds; a larger budget finds longer programs, at a cost that grows fast. Then the
+// most terms enumerated for loop bodies, the most loop functions of each type, the most terms kept, and the steps one
+// row may take.
+inline constexpr size_t k_richter_default_loop_body_size = 8;
+inline constexpr size_t k_richter_default_program_size = 19;
+inline constexpr size_t k_richter_loop_body_terms = 200000;
+inline constexpr size_t k_richter_loop_functions = 100000;
+inline constexpr size_t k_richter_program_terms = 500000;
+inline constexpr size_t k_richter_program_steps = 400;
 
 // The Richter solver over the integer, boolean, list and text domains: the core's cut replacement, starting from the
 // lookup piecewise, with every domain's primitives and synthesizers. The stopper is the search strategy: the first
@@ -248,8 +271,8 @@ struct richter_manifest {
         using integer_multivariate_synthesizer<integer_linear_solver, integer_sum_writer_t, term_writer_t,
                                                definition_maker_t>::integer_multivariate_synthesizer;
     };
-    struct term_enumerator_t : term_enumerator<value_printer_t> {
-        using term_enumerator<value_printer_t>::term_enumerator;
+    struct term_enumerator_t : term_enumerator<value_printer_t, reference_body_measurer> {
+        using term_enumerator<value_printer_t, reference_body_measurer>::term_enumerator;
     };
     struct function_enumerator_t : function_enumerator<term_enumerator_t, term_writer_t, definition_maker_t> {
         using function_enumerator<term_enumerator_t, term_writer_t, definition_maker_t>::function_enumerator;
@@ -421,13 +444,17 @@ struct richter_manifest {
         using enumerating_synthesizer<term_enumerator_t, value_comparer_t, term_writer_t,
                                       definition_maker_t>::enumerating_synthesizer;
     };
+    struct searched_collector_t : candidate_collector<exhaustive_synthesizer_t, exhaustive_synthesizer_t> {
+        using candidate_collector<exhaustive_synthesizer_t, exhaustive_synthesizer_t>::candidate_collector;
+    };
     struct model_solver_t : model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
-                                         exhaustive_synthesizer_t, size_counter_t> {
+                                         searched_collector_t, size_counter_t> {
         using model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
-                           exhaustive_synthesizer_t, size_counter_t>::model_solver;
+                           searched_collector_t, size_counter_t>::model_solver;
     };
 
-    richter_manifest();
+    richter_manifest(size_t loop_body_size = k_richter_default_loop_body_size,
+                     size_t program_size = k_richter_default_program_size);
 
     // The core's stores and doers.
     type_pool types_;
@@ -498,6 +525,13 @@ struct richter_manifest {
     const type* text_unary_type_;
     const type* text_binary_type_;
     const type* text_measure_type_;
+    const type* integer_pair_type_;
+    const type* integer_pair_make_type_;
+    const type* integer_pair_part_type_;
+    const type* integer_pair_unary_type_;
+    const type* integer_pair_test_type_;
+    const type* loop_until_type_;
+    const type* loop_iterate_type_;
 
     // The integer domain's primitives.
     definition_t integer_zero_;
@@ -545,6 +579,15 @@ struct richter_manifest {
     definition_t text_upper_;
     definition_t text_if_;
 
+    // The integer domain's division and pairs, and the loop domain's primitives.
+    definition_t integer_modulo_;
+    definition_t integer_divide_;
+    definition_t integer_pair_;
+    definition_t integer_first_;
+    definition_t integer_second_;
+    definition_t loop_until_;
+    definition_t loop_iterate_;
+
     // The synthesizers, and the search.
     constant_synthesizer_t constant_synthesizer_;
     projection_synthesizer_t projection_synthesizer_;
@@ -554,6 +597,7 @@ struct richter_manifest {
     integer_affine_synthesizer_t integer_affine_synthesizer_;
     integer_polynomial_synthesizer_t integer_polynomial_synthesizer_;
     integer_multivariate_synthesizer_t integer_multivariate_synthesizer_;
+    reference_body_measurer reference_body_measurer_;
     term_enumerator_t function_term_enumerator_;
     function_enumerator_t function_enumerator_;
     std::vector<definition_t> functions_;
@@ -596,6 +640,12 @@ struct richter_manifest {
     reducer_t reducer_;
     term_enumerator_t searched_enumerator_;
     exhaustive_synthesizer_t exhaustive_synthesizer_;
+    term_enumerator_t loop_body_enumerator_;
+    function_enumerator_t loop_function_enumerator_;
+    std::vector<definition_t> loop_functions_;
+    term_enumerator_t program_enumerator_;
+    exhaustive_synthesizer_t program_synthesizer_;
+    searched_collector_t searched_collector_;
     model_solver_t model_solver_;
 };
 
@@ -603,7 +653,7 @@ struct richter_manifest {
 #define RICHTER_MANIFEST richter_manifest<IStopSearch, IChooseCollector>
 
 RICHTER_MANIFEST_TEMPLATE
-RICHTER_MANIFEST::richter_manifest()
+RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     : types_()
     , equalities_()
     , formats_()
@@ -695,6 +745,23 @@ RICHTER_MANIFEST::richter_manifest()
           .parameter_types = {text_type_, text_type_}, .return_type = text_type_}}))
     , text_measure_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {text_type_}, .return_type = integer_type_}}))
+    , integer_pair_type_(type_registrar_.register_type(typeid(integer_pair),
+                                                       type_equality{.equals = integer_pair_comparer()},
+                                                       type_format{.print = integer_pair_printer()}))
+    , integer_pair_make_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_, integer_type_}, .return_type = integer_pair_type_}}))
+    , integer_pair_part_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_pair_type_}, .return_type = integer_type_}}))
+    , integer_pair_unary_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_pair_type_}, .return_type = integer_pair_type_}}))
+    , integer_pair_test_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_pair_type_}, .return_type = boolean_type_}}))
+    , loop_until_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_pair_test_type_, integer_pair_unary_type_, integer_pair_type_},
+          .return_type = integer_pair_type_}}))
+    , loop_iterate_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_, integer_pair_unary_type_, integer_pair_type_},
+          .return_type = integer_pair_type_}}))
     , integer_zero_(literal_maker_.make_literal(integer_type_, std::any(integer(0))))
     , integer_one_(literal_maker_.make_literal(integer_type_, std::any(integer(1))))
     , integer_add_(primitive_maker_.make_primitive("add", integer_binary_type_, integer_add_callable()))
@@ -739,6 +806,15 @@ RICHTER_MANIFEST::richter_manifest()
     , text_reverse_(primitive_maker_.make_primitive("text_reverse", text_unary_type_, text_reverse_callable()))
     , text_upper_(primitive_maker_.make_primitive("upper", text_unary_type_, text_upper_callable()))
     , text_if_(primitive_maker_.make_primitive("if", text_choice_type_, boolean_if_callable()))
+    , integer_modulo_(primitive_maker_.make_primitive("mod", integer_binary_type_, integer_modulo_callable()))
+    , integer_divide_(primitive_maker_.make_primitive("div", integer_binary_type_, integer_divide_callable()))
+    , integer_pair_(primitive_maker_.make_primitive("pair", integer_pair_make_type_, integer_pair_callable()))
+    , integer_first_(primitive_maker_.make_primitive("first", integer_pair_part_type_, integer_first_callable()))
+    , integer_second_(primitive_maker_.make_primitive("second", integer_pair_part_type_, integer_second_callable()))
+    , loop_until_(primitive_maker_.make_primitive("until", loop_until_type_,
+                                                  loop_until_callable<function_applier>(function_applier_)))
+    , loop_iterate_(primitive_maker_.make_primitive("iterate", loop_iterate_type_,
+                                                    loop_iterate_callable<function_applier>(function_applier_)))
     , constant_synthesizer_(value_comparer_, literal_maker_, term_writer_, definition_maker_)
     , projection_synthesizer_(value_comparer_, term_writer_, definition_maker_)
     , lookup_synthesizer_(value_printer_, literal_maker_, case_maker_, names_, term_writer_, definition_maker_)
@@ -750,7 +826,8 @@ RICHTER_MANIFEST::richter_manifest()
                                       integer_type_, integer_multiply_)
     , integer_multivariate_synthesizer_(integer_linear_solver_, integer_sum_writer_, term_writer_, definition_maker_,
                                         integer_type_, integer_multiply_)
-    , function_term_enumerator_(value_printer_,
+    , reference_body_measurer_()
+    , function_term_enumerator_(value_printer_, reference_body_measurer_,
                                 std::vector<definition_t>{integer_zero_, integer_one_, integer_add_,
                                                           integer_subtract_, integer_multiply_, integer_negate_,
                                                           integer_less_, integer_equal_, integer_if_, boolean_and_,
@@ -768,7 +845,7 @@ RICHTER_MANIFEST::richter_manifest()
                            k_richter_functions_per_type)
     , functions_(function_enumerator_.enumerate_functions(
           {integer_unary_type_, integer_binary_type_, integer_predicate_type_}))
-    , term_enumerator_(value_printer_,
+    , term_enumerator_(value_printer_, reference_body_measurer_,
                        std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
                                                  integer_add_, integer_subtract_, integer_multiply_, integer_negate_,
                                                  integer_less_, integer_equal_, integer_if_, boolean_and_, boolean_or_,
@@ -780,7 +857,7 @@ RICHTER_MANIFEST::richter_manifest()
                        functions_)
     , term_bank_table_()
     , caching_enumerator_(term_enumerator_, value_printer_, term_bank_table_, term_bank_table_)
-    , element_enumerator_(value_printer_,
+    , element_enumerator_(value_printer_, reference_body_measurer_,
                           std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
                                                     integer_add_, integer_subtract_, integer_multiply_,
                                                     integer_negate_, integer_less_, integer_equal_, integer_if_,
@@ -853,7 +930,7 @@ RICHTER_MANIFEST::richter_manifest()
     , step_finder_(cut_finder_, cut_reader_, example_deduplicator_, caching_collector_, rewrite_collector_,
                    gain_finder_, candidate_fitter_, stopper_)
     , reducer_(step_finder_, cut_replacer_, call_inliner_)
-    , searched_enumerator_(value_printer_,
+    , searched_enumerator_(value_printer_, reference_body_measurer_,
                            std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
                                                      integer_add_, integer_subtract_, integer_multiply_,
                                                      integer_negate_, integer_less_, integer_equal_, integer_if_,
@@ -866,7 +943,90 @@ RICHTER_MANIFEST::richter_manifest()
                            functions_, k_richter_searched_term_size, k_richter_searched_terms,
                            k_core_default_steps_per_call)
     , exhaustive_synthesizer_(searched_enumerator_, value_comparer_, term_writer_, definition_maker_)
-    , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_, exhaustive_synthesizer_,
+    , loop_body_enumerator_(value_printer_, reference_body_measurer_,
+                            std::vector<definition_t>{integer_zero_, integer_one_, integer_add_, integer_subtract_,
+                                                      integer_multiply_, integer_modulo_, integer_divide_,
+                                                      integer_less_, integer_equal_, integer_pair_, integer_first_,
+                                                      integer_second_},
+                            std::vector<definition_t>{}, loop_body_size, k_richter_loop_body_terms,
+                            k_core_default_steps_per_call)
+    , loop_function_enumerator_(loop_body_enumerator_, term_writer_, definition_maker_,
+                                std::map<const type*, std::vector<std::any>>{
+                                    {integer_pair_type_, {
+                                    std::any(integer_pair{.first = integer(0), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(0), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(0), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(0), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(0), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(0), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(0), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(0), .second = integer(-3)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(1), .second = integer(-3)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(2), .second = integer(-3)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(3), .second = integer(-3)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(4), .second = integer(-3)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(7), .second = integer(-3)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(12), .second = integer(-3)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(0)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(1)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(2)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(3)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(4)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(7)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(12)}),
+                                    std::any(integer_pair{.first = integer(-3), .second = integer(-3)})}}},
+                                std::vector<definition_t>{}, k_richter_loop_functions)
+    , loop_functions_(
+          loop_function_enumerator_.enumerate_functions({integer_pair_test_type_, integer_pair_unary_type_}))
+    , program_enumerator_(value_printer_, reference_body_measurer_,
+                          std::vector<definition_t>{integer_zero_, integer_one_, integer_pair_, integer_first_,
+                                                    integer_second_, loop_until_, loop_iterate_},
+                          loop_functions_, program_size, k_richter_program_terms, k_richter_program_steps)
+    , program_synthesizer_(program_enumerator_, value_comparer_, term_writer_, definition_maker_)
+    , searched_collector_(exhaustive_synthesizer_, program_synthesizer_)
+    , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_, searched_collector_,
                     size_counter_) {}
 
 #undef RICHTER_MANIFEST_TEMPLATE

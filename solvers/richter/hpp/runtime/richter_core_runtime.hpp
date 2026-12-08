@@ -17,7 +17,8 @@
 // affine constants and enumerated terms, so every step is a cut replacement the core finds. Solve some examples, then
 // print, measure or run the model found.
 struct richter_core_runtime {
-    richter_core_runtime();
+    richter_core_runtime(size_t loop_body_size = k_richter_default_loop_body_size,
+                         size_t program_size = k_richter_default_program_size);
     bool solve(const std::vector<example>& examples, const std::vector<std::type_index>& input_types,
                std::type_index output_type);
     std::string print() const;

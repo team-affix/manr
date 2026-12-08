@@ -445,55 +445,142 @@ std::vector<problem> problems() {
                 return L(made);
             },
             lists(35, 12), list_out, 8);
+
+    // Classic algorithms: loops over a pair of integers, found by the program search. Each is shown a small range and
+    // held out on larger inputs, so only the algorithm itself, not a table, answers them.
+    std::vector<inputs_t> gcd_shown;
+    std::mt19937 gcd_generator(41);
+    std::uniform_int_distribution<int> gcd_values(1, 60);
+    for (size_t row = 0; row < 24; ++row)
+        gcd_shown.push_back({I(gcd_values(gcd_generator)), I(gcd_values(gcd_generator))});
+    add_one("euclid_gcd", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) {
+                long long left = i(x[0]);
+                long long right = i(x[1]);
+                while (right != 0) {
+                    const long long remainder = left % right;
+                    left = right;
+                    right = remainder;
+                }
+                return I(left);
+            },
+            gcd_shown, {{I(1071), I(462)}, {I(270), I(192)}, {I(97), I(89)}, {I(144), I(233)}, {I(1000), I(625)}},
+            19);
+    add_one("fibonacci", {integer_index}, integer_index,
+            [](const inputs_t& x) {
+                long long previous = 0;
+                long long current = 1;
+                for (long long step = 0; step < i(x[0]); ++step) {
+                    const long long next = previous + current;
+                    previous = current;
+                    current = next;
+                }
+                return I(previous);
+            },
+            integers_1(0, 12), {{I(20)}, {I(30)}, {I(45)}}, 15);
+    add_one("power", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) {
+                long long result = 1;
+                for (long long step = 0; step < i(x[1]); ++step) result *= i(x[0]);
+                return I(result);
+            },
+            [] {
+                std::vector<inputs_t> shown;
+                for (long long base = -3; base <= 4; ++base)
+                    for (long long exponent = 0; exponent <= 4; ++exponent) shown.push_back({I(base), I(exponent)});
+                return shown;
+            }(),
+            {{I(2), I(20)}, {I(3), I(13)}, {I(-5), I(7)}, {I(10), I(9)}}, 15);
     return made;
 }
 
-struct RichterBenchmark : public ::testing::TestWithParam<problem> {
-    template<typename runtime_t>
-    void run(const char* strategy) {
-        const problem& solved = GetParam();
-        runtime_t sut;
-        std::vector<example> examples;
-        for (const inputs_t& inputs : solved.shown)
-            examples.push_back(example{.inputs = inputs, .output = solved.target(inputs)});
-        const auto start = std::chrono::steady_clock::now();
-        const bool found = sut.solve(examples, solved.input_types, solved.output_type);
-        const double seconds =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        ASSERT_TRUE(found);
-        size_t right = 0;
-        for (const inputs_t& inputs : solved.held_out) {
-            const std::any expected = solved.target(inputs);
-            const std::any got = sut.run(inputs);
-            const bool same = solved.output_type == integer_index ? i(got) == i(expected)
-                              : solved.output_type == boolean_index ? b(got) == b(expected)
-                              : solved.output_type == list_index    ? l(got) == l(expected)
-                                                                    : t(got) == t(expected);
-            right += same ? 1 : 0;
-        }
-        const bool generalizes = right == solved.held_out.size();
-        std::cout << "BENCH " << strategy << " " << solved.name << " " << (generalizes ? "solved" : "UNSOLVED")
-                  << " nodes=" << sut.count_nodes() << " reference=" << solved.reference_size
-                  << " seconds=" << seconds << "\n";
-        if (!generalizes || sut.count_nodes() > solved.reference_size) std::cout << sut.print();
-        EXPECT_TRUE(generalizes);
-        EXPECT_LE(sut.count_nodes(), solved.reference_size);
+// Longer classic algorithms, for the deep program search: factorial by a counted loop, and the binary length of a
+// number by halving it until it is zero.
+std::vector<problem> deep_problems() {
+    std::vector<problem> made;
+    made.push_back(problem{.name = "factorial",
+                           .input_types = {integer_index},
+                           .output_type = integer_index,
+                           .target =
+                               [](const inputs_t& x) {
+                                   long long product = 1;
+                                   for (long long factor = 2; factor <= i(x[0]); ++factor) product *= factor;
+                                   return I(product);
+                               },
+                           .shown = integers_1(0, 7),
+                           .held_out = {{I(10)}, {I(15)}, {I(20)}},
+                           .reference_size = 17});
+    made.push_back(problem{.name = "binary_length",
+                           .input_types = {integer_index},
+                           .output_type = integer_index,
+                           .target =
+                               [](const inputs_t& x) {
+                                   long long length = 0;
+                                   for (long long rest = i(x[0]); rest > 0; rest /= 2) ++length;
+                                   return I(length);
+                               },
+                           .shown = integers_1(0, 40),
+                           .held_out = {{I(1000)}, {I(65535)}, {I(1LL << 40)}},
+                           .reference_size = 22});
+    return made;
+}
+
+template<typename runtime_t>
+void run_problem(const problem& solved, runtime_t& sut, const char* strategy) {
+    std::vector<example> examples;
+    for (const inputs_t& inputs : solved.shown)
+        examples.push_back(example{.inputs = inputs, .output = solved.target(inputs)});
+    const auto start = std::chrono::steady_clock::now();
+    const bool found = sut.solve(examples, solved.input_types, solved.output_type);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    ASSERT_TRUE(found);
+    size_t right = 0;
+    for (const inputs_t& inputs : solved.held_out) {
+        const std::any expected = solved.target(inputs);
+        const std::any got = sut.run(inputs);
+        const bool same = solved.output_type == integer_index ? i(got) == i(expected)
+                          : solved.output_type == boolean_index ? b(got) == b(expected)
+                          : solved.output_type == list_index    ? l(got) == l(expected)
+                                                                : t(got) == t(expected);
+        right += same ? 1 : 0;
     }
-};
+    const bool generalizes = right == solved.held_out.size();
+    std::cout << "BENCH " << strategy << " " << solved.name << " " << (generalizes ? "solved" : "UNSOLVED")
+              << " nodes=" << sut.count_nodes() << " reference=" << solved.reference_size
+              << " seconds=" << seconds << "\n";
+    std::cout << sut.print();
+    EXPECT_TRUE(generalizes);
+    EXPECT_LE(sut.count_nodes(), solved.reference_size);
+}
+
+struct RichterBenchmark : public ::testing::TestWithParam<problem> {};
+struct RichterDeepBenchmark : public ::testing::TestWithParam<problem> {};
 
 }
 
 TEST_P(RichterBenchmark, Eager) {
-    run<richter_eager_runtime>("eager");
+    richter_eager_runtime sut;
+    run_problem(GetParam(), sut, "eager");
 }
 
 TEST_P(RichterBenchmark, Core) {
-    run<richter_core_runtime>("core");
+    richter_core_runtime sut;
+    run_problem(GetParam(), sut, "core");
 }
 
 TEST_P(RichterBenchmark, Greedy) {
-    run<richter_greedy_runtime>("greedy");
+    richter_greedy_runtime sut;
+    run_problem(GetParam(), sut, "greedy");
 }
+
+TEST_P(RichterDeepBenchmark, Core) {
+    richter_core_runtime sut{11, 22};
+    run_problem(GetParam(), sut, "deep");
+}
+
+INSTANTIATE_TEST_SUITE_P(Algorithms, RichterDeepBenchmark, ::testing::ValuesIn(deep_problems()),
+                         [](const ::testing::TestParamInfo<problem>& info) { return info.param.name; });
 
 INSTANTIATE_TEST_SUITE_P(Problems, RichterBenchmark, ::testing::ValuesIn(problems()),
                          [](const ::testing::TestParamInfo<problem>& info) { return info.param.name; });
