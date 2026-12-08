@@ -11,7 +11,7 @@
 template<typename IReplaceSyntax, typename IReplaceRecords>
 struct cut_replacer {
     cut_replacer(IReplaceSyntax& replace_syntax, IReplaceRecords& replace_records);
-    void replace_cut(replacement written);
+    cut_call replace_cut(replacement written);
 private:
     IReplaceSyntax& replace_syntax_;
     IReplaceRecords& replace_records_;
@@ -26,10 +26,11 @@ CUT_REPLACER::cut_replacer(IReplaceSyntax& replace_syntax, IReplaceRecords& repl
     , replace_records_(replace_records) {}
 
 CUT_REPLACER_TEMPLATE
-void CUT_REPLACER::replace_cut(replacement written) {
+cut_call CUT_REPLACER::replace_cut(replacement written) {
     const cut_call call = replace_syntax_.replace_syntax(written.cut, written.region, written.candidate);
     for (replacement_row& row : written.rows)
         replace_records_.replace_records(*row.evaluation, written.region, call, std::move(row.call));
+    return call;
 }
 
 #undef CUT_REPLACER_TEMPLATE

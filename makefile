@@ -9,7 +9,9 @@ DEPFLAGS = -MMD -MP
 AR       = ar
 ARFLAGS  = rcs
 
-CXXFLAGS = -std=c++20 -Wall -Wextra -I. -Icore/hpp \
+PACKAGE_INCLUDES = $(addprefix -I,$(sort $(wildcard modules/*/hpp solvers/*/hpp)))
+
+CXXFLAGS = -std=c++20 -Wall -Wextra -I. -Icore/hpp $(PACKAGE_INCLUDES) \
            -Imultiprecision/include -Iboost_config/include $(DEPFLAGS)
 
 DEBUG_CXXFLAGS      = -DDEBUG -g
@@ -22,11 +24,13 @@ GTEST_CPPFLAGS = \
 GTEST_SRC = googletest/googletest/src/gtest-all.cc googletest/googlemock/src/gmock-all.cc
 
 # ==============================================================================
-# Sources  (discovered, so a new file never needs registering here)
+# Sources  (discovered, so a new file, domain or solver never needs registering here)
 # ==============================================================================
 
-CORE_SRC      = $(shell find core/cpp -name '*.cpp' 2>/dev/null | sort)
-CORE_TEST_SRC = $(shell find core/test -name '*.cpp' | sort)
+LIBRARY_SRC      = $(shell find core/cpp modules/*/cpp solvers/*/cpp -name '*.cpp' 2>/dev/null | sort)
+CORE_TEST_SRC    = $(shell find core/test -name '*.cpp' 2>/dev/null | sort)
+MODULES_TEST_SRC = $(shell find modules/test modules/*/test -name '*.cpp' 2>/dev/null | sort)
+SOLVERS_TEST_SRC = $(shell find solvers/test solvers/*/test -name '*.cpp' 2>/dev/null | sort)
 
 # $(call objs,<variant>,<sources>) -> build/obj/<variant>/<source path>.o
 objs = $(patsubst %,build/obj/$(1)/%.o,$(basename $(2)))
@@ -35,59 +39,63 @@ objs = $(patsubst %,build/obj/$(1)/%.o,$(basename $(2)))
 # Targets
 # ==============================================================================
 
-.PHONY: all core core_debug core_debug_fast run_tests run_valgrind clean
+.PHONY: all library core_debug core_debug_fast run_tests run_valgrind clean
 
-all: core core_debug_fast
+all: library core_debug_fast
 
-core: build/libmanr_core.a
+library: build/libmanr.a
 
-core_debug:      build/core_debug
-core_debug_fast: build/core_debug_fast
+core_debug:      build/core_debug build/modules_debug build/solvers_debug
+core_debug_fast: build/core_debug_fast build/modules_debug_fast build/solvers_debug_fast
 
 run_tests: core_debug_fast
 	./build/core_debug_fast
+	./build/modules_debug_fast
+	./build/solvers_debug_fast
 
 # Memory check: any lost block or memory error fails the run. Still-reachable blocks are Google Mock's own statics.
+VALGRIND = valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=1
+
 run_valgrind: core_debug
-	valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=1 \
-	    ./build/core_debug
+	$(VALGRIND) ./build/core_debug
+	$(VALGRIND) ./build/modules_debug
+	$(VALGRIND) ./build/solvers_debug
 
 clean:
 	rm -rf build
 
 # ==============================================================================
-# Library and test binary, per variant
+# Library and test binaries, per variant
 # ==============================================================================
 
 # $(1) variant name, $(2) library suffix, $(3) variant flags
 define VARIANT
-build/libmanr_core$(2).a: $(call objs,$(1),$(CORE_SRC))
+build/libmanr$(2).a: $(call objs,$(1),$(LIBRARY_SRC))
 	$(AR) $(ARFLAGS) $$@ $$^
 
 build/obj/$(1)/%.o: %.cpp
 	@mkdir -p $$(dir $$@)
-	$(CXX) $(CXXFLAGS) $(3) -c $$< -o $$@
+	$(CXX) $(CXXFLAGS) $(3) $(GTEST_CPPFLAGS) -c $$< -o $$@
 
 build/obj/$(1)/%.o: %.cc
 	@mkdir -p $$(dir $$@)
 	$(CXX) $(CXXFLAGS) $(3) $(GTEST_CPPFLAGS) -c $$< -o $$@
 
-build/obj/$(1)/core/test/%.o: core/test/%.cpp
-	@mkdir -p $$(dir $$@)
-	$(CXX) $(CXXFLAGS) $(3) $(GTEST_CPPFLAGS) -c $$< -o $$@
-
--include $(patsubst %.o,%.d,$(call objs,$(1),$(CORE_SRC) $(CORE_TEST_SRC) $(GTEST_SRC)))
+-include $(patsubst %.o,%.d,$(call objs,$(1),$(LIBRARY_SRC) $(CORE_TEST_SRC) $(MODULES_TEST_SRC) $(SOLVERS_TEST_SRC) $(GTEST_SRC)))
 endef
 
-# $(1) variant name, $(2) library suffix
+# $(1) package, $(2) variant name, $(3) library suffix, $(4) test sources
 define TEST_BINARY
-build/core_$(1): build/libmanr_core$(2).a $(call objs,$(1),$(CORE_TEST_SRC) $(GTEST_SRC))
-	$(CXX) $(CXXFLAGS) -o $$@ $(call objs,$(1),$(CORE_TEST_SRC) $(GTEST_SRC)) \
-	    -Lbuild -lmanr_core$(2) -lpthread
+build/$(1)_$(2): build/libmanr$(3).a $(call objs,$(2),$(4) $(GTEST_SRC))
+	$(CXX) $(CXXFLAGS) -o $$@ $(call objs,$(2),$(4) $(GTEST_SRC)) -Lbuild -lmanr$(3) -lpthread
 endef
 
 $(eval $(call VARIANT,release,,$(RELEASE_CXXFLAGS)))
 $(eval $(call VARIANT,debug,_debug,$(DEBUG_CXXFLAGS)))
 $(eval $(call VARIANT,debug_fast,_debug_fast,$(DEBUG_FAST_CXXFLAGS)))
-$(eval $(call TEST_BINARY,debug,_debug))
-$(eval $(call TEST_BINARY,debug_fast,_debug_fast))
+$(eval $(call TEST_BINARY,core,debug,_debug,$(CORE_TEST_SRC)))
+$(eval $(call TEST_BINARY,core,debug_fast,_debug_fast,$(CORE_TEST_SRC)))
+$(eval $(call TEST_BINARY,modules,debug,_debug,$(MODULES_TEST_SRC)))
+$(eval $(call TEST_BINARY,modules,debug_fast,_debug_fast,$(MODULES_TEST_SRC)))
+$(eval $(call TEST_BINARY,solvers,debug,_debug,$(SOLVERS_TEST_SRC)))
+$(eval $(call TEST_BINARY,solvers,debug_fast,_debug_fast,$(SOLVERS_TEST_SRC)))
