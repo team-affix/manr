@@ -7,6 +7,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/exhaustive_stopper.hpp"
+#include "infrastructure/full_collector_chooser.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/example.hpp"
 #include "value_objects/function_value.hpp"
@@ -16,7 +17,7 @@
 
 namespace {
 
-using manifest_t = richter_manifest<exhaustive_stopper>;
+using manifest_t = richter_manifest<exhaustive_stopper, full_collector_chooser>;
 
 // The whole solver wired by its manifest: after every reduction the kept trace is still what a fresh evaluation of
 // the reduced model on the examples gives, record for record.

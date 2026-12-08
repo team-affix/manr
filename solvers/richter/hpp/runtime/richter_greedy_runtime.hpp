@@ -8,6 +8,7 @@
 #include <typeindex>
 #include <vector>
 #include "infrastructure/exhaustive_stopper.hpp"
+#include "infrastructure/full_collector_chooser.hpp"
 #include "value_objects/example.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/richter_manifest.hpp"
@@ -21,7 +22,7 @@ struct richter_greedy_runtime {
     size_t count_nodes() const;
     std::any run(std::vector<std::any> inputs) const;
 private:
-    richter_manifest<exhaustive_stopper> manifest_;
+    richter_manifest<exhaustive_stopper, full_collector_chooser> manifest_;
     std::shared_ptr<const function_definition> model_;
 };
 

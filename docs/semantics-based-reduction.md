@@ -158,7 +158,32 @@ composers in the Richter solver:
   inner is fitted on them.
 - **Sum over a list.** `fold(add, c, map(g, xs))`: the values of `g` on the elements seen are the unknowns of a linear
   system, then `g` is fitted on them (by piecewise, say), so a conditional step need not be enumerated.
+- **Enumerated sum over a list.** The same shape with `g` the smallest term of an element bank (one integer input, so
+  larger: up to 9 nodes) for which every row's output is the sum plus one constant.
 - References to small definitions are bank terms, so `fold(add, length(xs), xs)` is enumerated.
+
+Those composers are speedups. The core reaches the same models with no domain synthesizer beyond constants, by laws
+on the start state itself, a table of `case`s (one per input, nested). Each is a cut replacement checked by the one
+rule, proposed for a cut that is a whole table:
+
+- **Share.** A term that gives the outputs of several leaves replaces them all with one helper; the terms are the bank
+  and the candidates proposed for each two neighbouring leaves (where affine constants come from). Arms no row reaches,
+  or whose helper is the default's, are dropped.
+- **Rekey.** Leaves sharing helpers are grouped, and the smallest bank term or threshold whose value tells the groups
+  apart keys one flat case: `case(less(x, 5), false, f, g)`.
+- **Split.** A condition whose one side a single helper fits becomes a case between that helper and the rest of the
+  table, which is rewritten later in its own right.
+- **Choose** (boolean domain). A case with one key becomes `if(cond, a, b)`.
+
+- **Lift** (list domain). A table on a list becomes `map(g, xs)` or `fold(add, c, map(g, xs))`, with `g` fitted on the
+  elements by the same candidates, or a lookup on them that these laws then reduce. A sum is also tried with `g` the
+  smallest enumerated element term that every row agrees on, which needs no more lists than elements.
+
+The core runtime (`richter_core_runtime`) searches with only these and the core candidates: constants (a constant,
+and interpolation, affine or polynomial in one input or several), projections and the enumerated terms. Conditionals
+come from the laws alone; no composer (piecewise, combination, inverse over composers) is used. The eager and greedy
+runtimes add every composer. The candidate collector is picked by the manifest's chooser, so the same manifest makes
+both.
 
 **Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it with
 needs no cuts. The seam between them is a small data set: rows of input values with the output each must give. Each row

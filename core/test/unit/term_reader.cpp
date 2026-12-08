@@ -57,7 +57,8 @@ TEST_F(TermReaderTest, OnlyTheTreeUnderTheRootIsRead) {
                           .root = 2,
                           .nodes = {{1, node{.content = node::call{.definition = add, .children = {}}}},
                                     {2, node{.content = node::call{.definition = inc, .children = {}}}}}};
-    const term::call& call = std::get<term::call>(sut.read_term(read).content);
+    const term built = sut.read_term(read);
+    const term::call& call = std::get<term::call>(built.content);
     EXPECT_EQ(call.definition, inc);
     EXPECT_TRUE(call.children.empty());
 }

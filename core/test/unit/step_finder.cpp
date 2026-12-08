@@ -32,6 +32,9 @@ struct MockCollectCandidates {
     MOCK_METHOD(std::vector<std::shared_ptr<const function_definition>>, collect_candidates,
                 (const function_signature&, const std::vector<example>&), (const));
 };
+struct MockRewriteCut {
+    MOCK_METHOD(std::vector<std::shared_ptr<const function_definition>>, rewrite_cut, (const traced_cut&), (const));
+};
 struct MockFindGain {
     MOCK_METHOD(std::optional<long long>, find_gain, (const traced_cut&, const function_definition&, expression&),
                 (const));
@@ -47,19 +50,21 @@ struct MockStopSearch {
 // The model has two cuts, rooted at 1 and 2. The cut reader gives each an int -> int signature and two rows whose
 // examples have the cut's root and the row's place as inputs. The deduplicator keeps only the first row. Each cut
 // proposes its candidates from `proposed` (by root); a candidate's gain is looked up by name in `gains` (none when
-// absent), and the fitter fits every candidate not named in `refused`. The stopper never stops.
+// absent), and the fitter fits every candidate not named in `refused`. The stopper never stops. The rewriter proposes
+// nothing unless a test says so.
 struct StepFinderTest : public ::testing::Test {
     NiceMock<MockFindCuts> find_cuts;
     NiceMock<MockReadCut> read_cut;
     NiceMock<MockDeduplicate> deduplicate;
     NiceMock<MockCollectCandidates> collect_candidates;
+    NiceMock<MockRewriteCut> rewrite_cut;
     NiceMock<MockFindGain> find_gain;
     NiceMock<MockFitCandidate> fit_candidate;
     NiceMock<MockStopSearch> stop_search;
     step_finder<NiceMock<MockFindCuts>, NiceMock<MockReadCut>, NiceMock<MockDeduplicate>,
-                NiceMock<MockCollectCandidates>, NiceMock<MockFindGain>, NiceMock<MockFitCandidate>,
-                NiceMock<MockStopSearch>>
-        sut{find_cuts, read_cut, deduplicate, collect_candidates, find_gain, fit_candidate, stop_search};
+                NiceMock<MockCollectCandidates>, NiceMock<MockRewriteCut>, NiceMock<MockFindGain>,
+                NiceMock<MockFitCandidate>, NiceMock<MockStopSearch>>
+        sut{find_cuts, read_cut, deduplicate, collect_candidates, rewrite_cut, find_gain, fit_candidate, stop_search};
 
     type int_type{.content = std::type_index(typeid(int))};
     type function_type{.content = function_signature{.parameter_types = {&int_type}, .return_type = &int_type}};
@@ -300,4 +305,51 @@ TEST_F(StepFinderTest, EveryCandidateIsWeighedWhenTheStopperDoesNotStop) {
 
 TEST_F(StepFinderTest, NothingIsFoundWhenNoCutHasACandidate) {
     EXPECT_FALSE(sut.find_step(model).has_value());
+}
+
+TEST_F(StepFinderTest, EachCutIsRewrittenFromItsTrace) {
+    EXPECT_CALL(rewrite_cut, rewrite_cut(_))
+        .Times(2)
+        .WillRepeatedly([this](const traced_cut& traced) {
+            EXPECT_EQ(traced.rows.size(), 2u);
+            EXPECT_EQ(traced.signature, signature);
+            return std::vector<std::shared_ptr<const function_definition>>{};
+        });
+    sut.find_step(model);
+}
+
+TEST_F(StepFinderTest, ARewriteIsWeighedAndFittedLikeACandidate) {
+    ON_CALL(rewrite_cut, rewrite_cut(_)).WillByDefault([this](const traced_cut& traced) {
+        if (traced.cut.root != 1) return std::vector<std::shared_ptr<const function_definition>>{};
+        return std::vector<std::shared_ptr<const function_definition>>{make_candidate("rewrite")};
+    });
+    gains["rewrite"] = 4;
+    const std::optional<step> found = sut.find_step(model);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(found.value().replacement.candidate->name, "rewrite");
+    EXPECT_EQ(found.value().gain, 4);
+}
+
+TEST_F(StepFinderTest, RewritesAreWeighedBeforeTheCollectedCandidates) {
+    ON_CALL(rewrite_cut, rewrite_cut(_)).WillByDefault([this](const traced_cut& traced) {
+        if (traced.cut.root != 1) return std::vector<std::shared_ptr<const function_definition>>{};
+        return std::vector<std::shared_ptr<const function_definition>>{make_candidate("rewrite")};
+    });
+    proposed[1] = {make_candidate("collected")};
+    gains["rewrite"] = 3;
+    gains["collected"] = 3;
+    const std::optional<step> found = sut.find_step(model);
+    ASSERT_TRUE(found.has_value());
+    EXPECT_EQ(found.value().replacement.candidate->name, "rewrite");
+}
+
+TEST_F(StepFinderTest, ACutWithNoRowsIsNotRewritten) {
+    ON_CALL(read_cut, read_cut(_)).WillByDefault([this](const cut& read) {
+        return traced_cut{.cut = read,
+                          .region = cut_region{.interior = {read.root}, .edges = {}, .reads_arguments = true},
+                          .signature = signature,
+                          .rows = {}};
+    });
+    EXPECT_CALL(rewrite_cut, rewrite_cut(_)).Times(0);
+    sut.find_step(model);
 }

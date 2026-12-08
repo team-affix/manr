@@ -9,6 +9,7 @@
 #include <typeindex>
 #include <vector>
 #include <gtest/gtest.h>
+#include "runtime/richter_core_runtime.hpp"
 #include "runtime/richter_eager_runtime.hpp"
 #include "runtime/richter_greedy_runtime.hpp"
 #include "value_objects/example.hpp"
@@ -351,6 +352,10 @@ struct RichterBenchmark : public ::testing::TestWithParam<problem> {
 
 TEST_P(RichterBenchmark, Eager) {
     run<richter_eager_runtime>("eager");
+}
+
+TEST_P(RichterBenchmark, Core) {
+    run<richter_core_runtime>("core");
 }
 
 TEST_P(RichterBenchmark, Greedy) {

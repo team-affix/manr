@@ -54,14 +54,16 @@ was removed. Its last state is `d416c62` on `master`.
 ## Layout
 
 Three layers, each depending only on those above it. The domains are `modules/{integer,boolean,list,text}/`; the one
-solver is `solvers/richter/`, with a greedy (best-improvement) and an eager (first-improvement) runtime.
+solver is `solvers/richter/`, with a greedy (best-improvement), an eager (first-improvement) and a core runtime (the
+case laws and core candidates only, no domain composers).
 
 ```
 core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, expressions, evaluations, the trace,
 core/hpp/synthesizers                     reading a cut, fitting a candidate, writing a replacement, inlining a
 core/cpp/...                              call, extracting a cut; the gain, the step finder, the reducer and the
 core/test/{unit,integration}              model solver; the term enumerator and its bank cache; the lookup,
-                                          constant, projection, enumerating, piecewise and inverse synthesizers.
+                                          constant, projection, enumerating, piecewise and inverse synthesizers;
+                                          the case rewriter (share, rekey, split on a table of cases).
                                           core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      the domain's values
@@ -72,7 +74,8 @@ modules/test/main.cpp                     the GTest entry of every domain's test
 solvers/<solver>/                         COMPOSITION only
   hpp/value_objects/                      manifests (value objects: public constituents, a constructor)
   hpp/runtime/                            runtimes (facades a caller drives)
-  cpp/, test/{unit,integration}/
+  hpp/infrastructure/                     choosers: which constituent a manifest wires, stateless
+  cpp/, test/{unit,integration,benchmark}/
 solvers/test/main.cpp                     the GTest entry of every solver's tests
 googletest/                               git submodule, not ours to edit
 multiprecision/ boost_config/             git submodules: header-only Boost.Multiprecision, standalone
@@ -105,7 +108,7 @@ call can be inlined), or null. The search's strategy is the injected stopper (`e
 - `make run_benchmark` builds `build/benchmark` (optimized) and runs `solvers/*/test/benchmark/`: composite problems
   solved end to end by each runtime, each checked on held-out inputs and against a reference size a person would
   write. It prints one `BENCH <strategy> <problem> solved|UNSOLVED nodes= reference= seconds=` line per run; filter
-  with `--gtest_filter='*Eager/<problem>'`. It is not part of `run_tests` (minutes, not seconds).
+  with `--gtest_filter='*Eager/<problem>'` (or `Greedy`, `Core`). It is not part of `run_tests` (minutes, not seconds).
 
 ## Code style
 
