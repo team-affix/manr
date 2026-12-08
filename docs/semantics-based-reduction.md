@@ -134,16 +134,17 @@ The rule does not care about size; the objective does.
 ## Where replacements come from
 
 Checking is domain-free. Finding a `t` that passes is search, and that is where knowledge enters. Every candidate
-comes from one of three sources, all feeding the same check:
+comes from one of two sources, all feeding the same check:
 
 1. **The expression itself.** Another cut of the same expression, as with extension. This compresses: it shares,
    deduplicates and extracts helpers. It cannot invent computation the expression does not already contain.
-2. **Enumeration.** Small terms over the cut's input types, bottom up, with observational equivalence on the seen
-   inputs. This is the floor that always works, slowly.
-3. **Synthesizers.** Terms computed directly from a cut's seen inputs and outputs: interpolation, a linear solve,
+2. **Synthesizers.** Terms computed directly from a cut's seen inputs and outputs: interpolation, a linear solve,
    parity by solving mod 2, a recurrence read off consecutive terms. They are essential above all for **constants**:
-   no enumerator finds `37x^2 - 1205`, and interpolation finds it at once. Beyond constants a synthesizer is a speedup
-   for a shape enumeration would eventually reach.
+   interpolation finds `37x^2 - 1205` at once.
+
+There is no bottom-up enumeration of all terms: the combinatorial blow-up of every primitive applied to every smaller
+term is rejected. The open alternative is primitive-first: choose one primitive at the cut, then choose what it is
+applied to, each argument a smaller fitting problem.
 
 **Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it with
 needs no cuts. The seam between them is a small data set: rows of input values with the output each must give. Each row
@@ -156,7 +157,7 @@ isolation: given rows, assert the term it returns.
 
 A detector that recognizes a hard shape resolves its unknowns **internally** and emits only a finished term, or nothing.
 To propose a `fold` whose function is an expression `STEP`, it derives the step's input/output pairs and fits `STEP` on
-them as an ordinary call (to a synthesizer, the enumerator, or the same fitting service recursively, under a budget). If
+them as an ordinary call (to a synthesizer, or the same fitting service recursively, under a budget). If
 no expression comes back, it does not fire.
 
 - An unknown lives only inside the detector's own computation and never enters a search state.
@@ -411,7 +412,7 @@ It also owns the search: finding cuts (each call's whole subtree, and small cuts
 candidate (nodes removed, including helpers that become unreachable, less nodes added, including helpers newly
 reached), the step finder with its injected strategy (the first gaining step, or the best), the reducer (replace,
 then inline, until no step gains), the model solver (lookup, trace, reduce) and the printer; and the domain-free
-synthesizers: lookup, constant, projection, and bottom-up enumeration with observational equivalence.
+synthesizers: lookup, constant and projection.
 
 Not built yet: extension as a fast path, laws within a context, normal forms, cheap filters, and caching synthesis
 across steps.
