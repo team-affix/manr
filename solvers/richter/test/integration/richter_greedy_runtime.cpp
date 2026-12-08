@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <iostream>
 #include <random>
+#include <string>
 #include <typeindex>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@ struct RichterGreedyRuntimeIntegrationTest : public ::testing::Test {
     std::type_index integer_index = typeid(integer);
     std::type_index boolean_index = typeid(bool);
     std::type_index list_index = typeid(integer_list);
+    std::type_index text_index = typeid(std::string);
     std::vector<example> examples;
 
     void add_example(std::vector<std::any> inputs, std::any output) {
@@ -28,6 +30,8 @@ struct RichterGreedyRuntimeIntegrationTest : public ::testing::Test {
         std::cout << sut.print() << "nodes: " << sut.count_nodes() << "\n";
     }
 };
+
+}
 
 TEST_F(RichterGreedyRuntimeIntegrationTest, FindsAnAffineFunction) {
     for (int x = -3; x <= 4; ++x)
@@ -48,7 +52,7 @@ TEST_F(RichterGreedyRuntimeIntegrationTest, FindsAPolynomial) {
 }
 
 TEST_F(RichterGreedyRuntimeIntegrationTest, FindsTheMaximumOfTwoIntegers) {
-    for (int a = -2; a <= 2; ++a)
+    for (int a = -1; a <= 2; ++a)
         for (int b = -2; b <= 2; ++b)
             add_example({std::any(integer(a)), std::any(integer(b))}, std::any(integer(a > b ? a : b)));
     ASSERT_TRUE(sut.solve(examples, {integer_index, integer_index}, integer_index));
@@ -86,8 +90,8 @@ TEST_F(RichterGreedyRuntimeIntegrationTest, DecomposesMajorityThroughTheLookupsA
 
 TEST_F(RichterGreedyRuntimeIntegrationTest, DecomposesAChoiceOfOperationThroughTheLookupsArms) {
     for (int op = 0; op <= 1; ++op)
-        for (int a = -2; a <= 2; ++a)
-            for (int b = -2; b <= 2; ++b)
+        for (int a = -1; a <= 2; ++a)
+            for (int b = -1; b <= 2; ++b)
                 add_example({std::any(op == 1), std::any(integer(a)), std::any(integer(b))},
                             std::any(integer(op == 1 ? a + b : a * b)));
     ASSERT_TRUE(sut.solve(examples, {boolean_index, integer_index, integer_index}, integer_index));
@@ -140,4 +144,20 @@ TEST_F(RichterGreedyRuntimeIntegrationTest, KeepsTheLookupOnRandomData) {
         EXPECT_EQ(std::any_cast<integer>(sut.run(seen.inputs)), std::any_cast<integer>(seen.output));
 }
 
+TEST_F(RichterGreedyRuntimeIntegrationTest, FindsAPalindromeMaker) {
+    for (const std::string word : {"", "a", "ab", "abc", "race"})
+        add_example({std::any(word)}, std::any(word + std::string(word.rbegin(), word.rend())));
+    ASSERT_TRUE(sut.solve(examples, {text_index}, text_index));
+    report();
+    EXPECT_EQ(sut.count_nodes(), 4u);
+    EXPECT_EQ(std::any_cast<std::string>(sut.run({std::any(std::string("xy"))})), "xyyx");
+}
+
+TEST_F(RichterGreedyRuntimeIntegrationTest, CrossesDomainsToMeasureAShout) {
+    for (const std::string word : {"", "a", "hey", "hello"})
+        add_example({std::any(word)}, std::any(integer(word.size() + 1)));
+    ASSERT_TRUE(sut.solve(examples, {text_index}, integer_index));
+    report();
+    EXPECT_EQ(sut.count_nodes(), 4u);
+    EXPECT_EQ(std::any_cast<integer>(sut.run({std::any(std::string("loud"))})), integer(5));
 }

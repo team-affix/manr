@@ -175,7 +175,8 @@ void ENUMERATING_SYNTHESIZER::combine_arguments(search& state,
     std::vector<term> children;
     for (const entry* const argument : chosen)
         children.push_back(argument->built);
-    keep_entry(state, entry{.built = term{.content = term::call{.definition = applied, .children = std::move(children)}},
+    term built{.content = term::call{.definition = applied, .children = std::move(children)}};
+    keep_entry(state, entry{.built = std::move(built),
                             .value_type = applied_signature.return_type,
                             .values = std::move(values)});
 }

@@ -7,8 +7,8 @@
 #include "value_objects/function_definition.hpp"
 #include "value_objects/node_id.hpp"
 
-// Prints a model and every helper it reaches, one definition per line: `name(x0, x1) = add(x0, x1)`. A param is
-// `x<index>`; a nullary call and a reference print as the definition's name.
+// Prints a model, as `model`, and every helper it reaches, one definition per line: `f1(x0, x1) = add(x0, x1)`. A
+// param is `x<index>`; a nullary call and a reference print as the definition's name.
 struct model_printer {
     std::string print_model(const function_definition& model) const;
 private:

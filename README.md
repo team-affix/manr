@@ -8,9 +8,22 @@ computes the same outputs on the inputs that fragment actually sees while the ex
 Every state is a closed expression that fits the data; there are no free variables and no residual goals. A solver
 built this way is a **Richter solver**. See `docs/semantics-based-reduction.md`.
 
-The repository is being rebuilt around this design. Today it holds the domain-free core: types, expressions,
-evaluation into the trace, reading a cut, fitting a candidate and writing the replacement, inlining a call and
-extracting a cut. There is no search and no domain yet.
+The core operation is **cut replacement**. The search starts from the lookup piecewise over the data, whose arms are
+helpers that each see only their own rows, and replaces cuts until nothing smaller agrees: a cut of the whole
+piecewise is synthesis on all the data, a cut of one arm is synthesis on a subset of it, and a cut inside a helper
+reduces that helper's syntax. The problem decomposes because equivalence is local.
+
+Today there are four domains (`modules/integer`, `modules/boolean`, `modules/list`, `modules/text`) and one solver,
+`solvers/richter`, with a greedy and an eager runtime. For example, from data alone:
+
+```
+model(x0) = add(multiply(2, x0), 3)
+model(x0, x1) = if(less(x0, x1), x1, x0)
+model(x0) = fold(add, 0, x0)
+model(x0, x1, x2) = case(x0, true, f10, f5, x0, x1, x2)
+f10(x0, x1, x2) = add(x1, x2)
+f5(x0, x1, x2) = multiply(x1, x2)
+```
 
 ## Build
 

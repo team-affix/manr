@@ -3,6 +3,7 @@
 
 #include <any>
 #include <memory>
+#include <string>
 #include <typeindex>
 #include <vector>
 #include "infrastructure/boolean_and_callable.hpp"
@@ -11,9 +12,11 @@
 #include "infrastructure/boolean_or_callable.hpp"
 #include "infrastructure/boolean_printer.hpp"
 #include "infrastructure/boolean_xor_callable.hpp"
+#include "infrastructure/caching_collector.hpp"
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "infrastructure/candidate_table.hpp"
 #include "infrastructure/case_maker.hpp"
 #include "infrastructure/cut_finder.hpp"
 #include "infrastructure/cut_reader.hpp"
@@ -67,6 +70,12 @@
 #include "infrastructure/syntax_inliner.hpp"
 #include "infrastructure/syntax_replacer.hpp"
 #include "infrastructure/term_writer.hpp"
+#include "infrastructure/text_comparer.hpp"
+#include "infrastructure/text_concat_callable.hpp"
+#include "infrastructure/text_length_callable.hpp"
+#include "infrastructure/text_printer.hpp"
+#include "infrastructure/text_reverse_callable.hpp"
+#include "infrastructure/text_upper_callable.hpp"
 #include "infrastructure/trace.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/type_finder.hpp"
@@ -88,7 +97,7 @@
 #include "value_objects/integer_list.hpp"
 #include "value_objects/type.hpp"
 
-// The Richter solver over the integer, boolean and list domains: the core's cut replacement, starting from the lookup
+// The Richter solver over the integer, boolean, list and text domains: the core's cut replacement, starting from the lookup
 // piecewise, with every domain's primitives and synthesizers. The stopper is the search strategy: the first gaining
 // step or the best one. Constituents are declared in dependency order.
 template<typename IStopSearch>
@@ -211,9 +220,14 @@ struct richter_manifest {
                                   integer_polynomial_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
                                   enumerating_synthesizer_t>::candidate_collector;
     };
-    struct step_finder_t : step_finder<cut_finder_t, cut_reader_t, example_deduplicator_t, candidate_collector_t,
+    struct caching_collector_t
+        : caching_collector<candidate_collector_t, value_printer_t, candidate_table, candidate_table> {
+        using caching_collector<candidate_collector_t, value_printer_t, candidate_table,
+                                candidate_table>::caching_collector;
+    };
+    struct step_finder_t : step_finder<cut_finder_t, cut_reader_t, example_deduplicator_t, caching_collector_t,
                                        gain_finder_t, candidate_fitter_t, IStopSearch> {
-        using step_finder<cut_finder_t, cut_reader_t, example_deduplicator_t, candidate_collector_t, gain_finder_t,
+        using step_finder<cut_finder_t, cut_reader_t, example_deduplicator_t, caching_collector_t, gain_finder_t,
                           candidate_fitter_t, IStopSearch>::step_finder;
     };
     struct reducer_t : reducer<step_finder_t, cut_replacer_t, call_inliner_t> {
@@ -272,6 +286,7 @@ struct richter_manifest {
     const type* integer_type_;
     const type* boolean_type_;
     const type* list_type_;
+    const type* text_type_;
     const type* integer_unary_type_;
     const type* integer_binary_type_;
     const type* integer_test_type_;
@@ -283,6 +298,9 @@ struct richter_manifest {
     const type* list_cons_type_;
     const type* list_map_type_;
     const type* list_fold_type_;
+    const type* text_unary_type_;
+    const type* text_binary_type_;
+    const type* text_measure_type_;
 
     // The integer domain's primitives.
     definition_t integer_zero_;
@@ -310,6 +328,12 @@ struct richter_manifest {
     definition_t list_map_;
     definition_t list_fold_;
 
+    // The text domain's primitives.
+    definition_t text_concat_;
+    definition_t text_length_;
+    definition_t text_reverse_;
+    definition_t text_upper_;
+
     // The synthesizers, and the search.
     constant_synthesizer_t constant_synthesizer_;
     projection_synthesizer_t projection_synthesizer_;
@@ -323,6 +347,8 @@ struct richter_manifest {
     list_map_synthesizer_t list_map_synthesizer_;
     list_fold_synthesizer_t list_fold_synthesizer_;
     candidate_collector_t candidate_collector_;
+    candidate_table candidate_table_;
+    caching_collector_t caching_collector_;
     IStopSearch stopper_;
     step_finder_t step_finder_;
     reducer_t reducer_;
@@ -381,6 +407,8 @@ RICHTER_MANIFEST::richter_manifest()
                                                   type_format{.print = boolean_printer()}))
     , list_type_(type_registrar_.register_type(typeid(integer_list), type_equality{.equals = list_comparer()},
                                                type_format{.print = list_printer()}))
+    , text_type_(type_registrar_.register_type(typeid(std::string), type_equality{.equals = text_comparer()},
+                                               type_format{.print = text_printer()}))
     , integer_unary_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {integer_type_}, .return_type = integer_type_}}))
     , integer_binary_type_(types_.intern(type{.content = function_signature{
@@ -403,6 +431,12 @@ RICHTER_MANIFEST::richter_manifest()
           .parameter_types = {integer_unary_type_, list_type_}, .return_type = list_type_}}))
     , list_fold_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {integer_binary_type_, integer_type_, list_type_}, .return_type = integer_type_}}))
+    , text_unary_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {text_type_}, .return_type = text_type_}}))
+    , text_binary_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {text_type_, text_type_}, .return_type = text_type_}}))
+    , text_measure_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {text_type_}, .return_type = integer_type_}}))
     , integer_zero_(literal_maker_.make_literal(integer_type_, std::any(integer(0))))
     , integer_one_(literal_maker_.make_literal(integer_type_, std::any(integer(1))))
     , integer_add_(primitive_maker_.make_primitive("add", integer_binary_type_, integer_add_callable()))
@@ -427,6 +461,10 @@ RICHTER_MANIFEST::richter_manifest()
                                                 list_map_callable<function_applier>(function_applier_)))
     , list_fold_(primitive_maker_.make_primitive("fold", list_fold_type_,
                                                  list_fold_callable<function_applier>(function_applier_)))
+    , text_concat_(primitive_maker_.make_primitive("concat", text_binary_type_, text_concat_callable()))
+    , text_length_(primitive_maker_.make_primitive("text_length", text_measure_type_, text_length_callable()))
+    , text_reverse_(primitive_maker_.make_primitive("text_reverse", text_unary_type_, text_reverse_callable()))
+    , text_upper_(primitive_maker_.make_primitive("upper", text_unary_type_, text_upper_callable()))
     , constant_synthesizer_(value_comparer_, literal_maker_, term_writer_, definition_maker_)
     , projection_synthesizer_(value_comparer_, term_writer_, definition_maker_)
     , lookup_synthesizer_(value_printer_, literal_maker_, case_maker_, names_, term_writer_, definition_maker_)
@@ -441,7 +479,8 @@ RICHTER_MANIFEST::richter_manifest()
                                                          integer_add_, integer_subtract_, integer_multiply_,
                                                          integer_negate_, integer_less_, integer_equal_, integer_if_,
                                                          boolean_and_, boolean_or_, boolean_xor_, boolean_not_,
-                                                         list_length_, list_reverse_, list_cons_})
+                                                         list_length_, list_reverse_, list_cons_, text_concat_,
+                                                         text_length_, text_reverse_, text_upper_})
     , element_collector_(integer_affine_synthesizer_, integer_polynomial_synthesizer_, enumerating_synthesizer_)
     , list_map_synthesizer_(element_collector_, term_writer_, definition_maker_, integer_type_, list_type_, list_map_)
     , list_fold_synthesizer_(literal_maker_, term_writer_, definition_maker_, integer_type_, list_type_, list_fold_,
@@ -450,8 +489,10 @@ RICHTER_MANIFEST::richter_manifest()
     , candidate_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
                            integer_polynomial_synthesizer_, list_map_synthesizer_, list_fold_synthesizer_,
                            enumerating_synthesizer_)
+    , candidate_table_()
+    , caching_collector_(candidate_collector_, value_printer_, candidate_table_, candidate_table_)
     , stopper_()
-    , step_finder_(cut_finder_, cut_reader_, example_deduplicator_, candidate_collector_, gain_finder_,
+    , step_finder_(cut_finder_, cut_reader_, example_deduplicator_, caching_collector_, gain_finder_,
                    candidate_fitter_, stopper_)
     , reducer_(step_finder_, cut_replacer_, call_inliner_)
     , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_) {}

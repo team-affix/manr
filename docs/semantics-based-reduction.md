@@ -19,10 +19,14 @@ does there is its generalization, chosen only by smallness.
 - There are no free variables and no holes. A state never contains an unknown.
 - There are no residual goals. Nothing in a state is an obligation still to be discharged, so the search never works
   in a region whose validity it cannot yet confirm.
-- The start state is synthesis at the root: `D` is the root cut's data set, handed to the synthesizers like any
-  other. A domain synthesizer may fit it outright (a polynomial, a Boolean function). If none does, the **lookup
-  synthesizer**, which always succeeds, writes `D` as a lookup table: closed, fitting `D` by construction, and large.
-  Reduction shrinks it.
+- The start state is the **lookup piecewise**: the lookup synthesizer, which always succeeds, writes `D` as a `case`
+  on the input that splits the rows into the fewest groups, each arm a helper over the same arguments, built the same
+  way from its own rows, down to constants. It is closed, fits `D` by construction, and is large. Reduction shrinks
+  it.
+- The `case` is lazy: its arms are function values, and only the chosen arm is applied. So each arm is its own
+  context and sees only its routed rows. Root synthesis is no special step: it is the cut of the whole piecewise. A
+  cut of one arm is synthesis on a subset of `D`; once helpers exist, a cut inside one reduces that helper's syntax.
+  **Cut replacement is the one move**, and it decomposes the problem because equivalence is local.
 
 Soundness is preserved by induction: the start state fits `D`, and every rewrite keeps the outputs on `D` unchanged.
 
@@ -403,8 +407,14 @@ Running an expression on arguments makes an evaluation and evaluates its root:
 - the rule: fitting a candidate and writing the replacement;
 - the laws between contexts: inlining a call, extracting a cut.
 
-Not built yet: enumerating cuts, the enumerator, the lookup synthesizer, extension as a fast path, the printer, the
-size measure, and the search.
+It also owns the search: finding cuts (each call's whole subtree, and small cuts with a frontier), the gain of a
+candidate (nodes removed, including helpers that become unreachable, less nodes added, including helpers newly
+reached), the step finder with its injected strategy (the first gaining step, or the best), the reducer (replace,
+then inline, until no step gains), the model solver (lookup, trace, reduce) and the printer; and the domain-free
+synthesizers: lookup, constant, projection, and bottom-up enumeration with observational equivalence.
+
+Not built yet: extension as a fast path, laws within a context, normal forms, cheap filters, and caching synthesis
+across steps.
 
 **A domain supplies:**
 
@@ -421,9 +431,8 @@ size measure, and the search.
 - **Cheap filters**: necessary conditions (a modular fingerprint, a degree from finite differences) that reject a
   candidate before evaluation.
 
-Domains never name each other. They meet through types and through the one fitting service: a fold synthesizer for
-`list → int` derives the step's `(int, int) → int` seen inputs and asks the service, which may hand them to
-interpolation.
+Domains may name each other (a list holds integers); the core never names a domain. The map synthesizer derives the
+element function's seen inputs and hands them to the element synthesizers it is given.
 
 ## Vocabulary
 

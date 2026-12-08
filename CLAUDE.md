@@ -9,8 +9,14 @@ It is being rebuilt around **semantics-based reduction**; a solver of this class
 `docs/semantics-based-reduction.md` before any design work, and `docs/open-questions.md` for what is not decided. In
 short:
 
+- **The big idea: cut replacement.** Reduction is local semantic equivalence. Any fragment of the model (a cut) may
+  be swapped for any term that agrees with it on the inputs that fragment actually sees, and nowhere else. So the
+  problem decomposes: the start state is the lookup piecewise over the data, each arm a helper that sees only its own
+  rows; a cut of the whole piecewise is root synthesis, a cut of one arm is synthesis on a subset of the data, and a
+  cut inside a helper is a cut of that helper's syntax. Every move of the search is one cut replacement, then
+  inlining the call.
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no
-  residual goals. The start state is synthesis on the data at the root, falling back to a lookup table.
+  residual goals. The start state is always the lazy lookup piecewise: it reproduces the data by construction.
 - **The one rule.** A candidate `t`, a function definition, can replace a cut `j` iff `t ≡ j (mod I_j)`, where `I_j`
   is the set of input tuples seen at `j` while the root is evaluated on the data. A cut names nodes by ID (its root
   and its frontier); a body is a tree, so the same subterm twice is two nodes. A cut's inputs are the edges it severs;
@@ -47,51 +53,55 @@ was removed. Its last state is `d416c62` on `master`.
 
 ## Layout
 
-Three layers, each depending only on those above it. Today only `core/` exists; the other two are the layout the repo
-grows into.
+Three layers, each depending only on those above it. The domains are `modules/{integer,boolean,list,text}/`; the one
+solver is `solvers/richter/`, with a greedy (best-improvement) and an eager (first-improvement) runtime.
 
 ```
 core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, expressions, evaluations, the trace,
-core/cpp/...                              the tracing evaluator, tracing a model, reading a cut, fitting a candidate
-core/test/{unit,integration}              and writing a replacement, inlining a call, extracting a cut; next: the
-                                          search. core/test/main.cpp is the GTest entry
+core/hpp/synthesizers                     reading a cut, fitting a candidate, writing a replacement, inlining a
+core/cpp/...                              call, extracting a cut; the gain, the step finder, the reducer and the
+core/test/{unit,integration}              model solver; the lookup, constant, projection and enumerating
+                                          synthesizers. core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
-  hpp/value_objects/                      vocabulary (<prefix>_symbols) and the domain's values
-  hpp/rules/                              laws and detectors, one per file
+  hpp/value_objects/                      the domain's values
   hpp/synthesizers/                       terms proposed from a cut's seen inputs and outputs, one per file
-  hpp/infrastructure/                     what they use: evaluators, solvers, canonicalizers
+  hpp/infrastructure/                     callables, equality, format, and what synthesizers use
   cpp/, test/{unit,integration}/
+modules/test/main.cpp                     the GTest entry of every domain's tests
 solvers/<solver>/                         COMPOSITION only
   hpp/value_objects/                      manifests (value objects: public constituents, a constructor)
   hpp/runtime/                            runtimes (facades a caller drives)
+  cpp/, test/{unit,integration}/
+solvers/test/main.cpp                     the GTest entry of every solver's tests
 googletest/                               git submodule, not ours to edit
 multiprecision/ boost_config/             git submodules: header-only Boost.Multiprecision, standalone
 debug_assert.hpp                          DEBUG_ASSERT(cond): throws std::logic_error under -DDEBUG
 docs/                                     design notes
 ```
 
-The shapes inside `rules/` and `synthesizers/` (their one public function) are not fixed yet; decide them with the
-first domain.
+A synthesizer's one public function is `synthesize(signature, rows)`: a function definition with an expression (so its
+call can be inlined), or null. The search's strategy is the injected stopper (`eager_stopper`, `exhaustive_stopper`).
 
 - `expression`, `evaluation` and `record` are plain value objects: no stored links (a parent, an owner, a total) that
   could fall out of step; what can be found is found. Expressions are not contracted.
 - Every integration test ends by comparing the kept trace with a fresh evaluation (`expect_trace_is_fresh`): keep
   that for anything that writes.
-- Integers are `integer` (`core/hpp/value_objects/integer.hpp`, Boost's `cpp_int`): exact, never overflows. Don't use
-  built-in integer types for literal values.
+- Integers are `integer` (`modules/integer/hpp/value_objects/integer.hpp`, Boost's `cpp_int`), defined by the
+  integer domain, not the core: exact, never overflows. Don't use built-in integer types for literal values.
 - **No named variables**: a param is an index into its expression's arguments (`0 … n−1`). Don't add a named variable,
   and don't add a free variable.
 - **No inheritance** beyond the manifest naming trick, unless the user explicitly approves it.
 
 ## Build & test
 
-- `make core_debug_fast && ./build/core_debug_fast`, or `make run_tests`. `--gtest_filter=...` narrows a run.
+- `make run_tests` builds and runs the three test binaries, `build/{core,modules,solvers}_debug_fast`.
+  `--gtest_filter=...` narrows a run.
 - `make run_valgrind` runs the tests under Valgrind and fails on any lost block or memory error. Run it after every
   change that touches ownership.
-- The makefile `find`s every `.cpp` under `core/`: a new file is picked up automatically. The first module brings
-  back the modules library, its test binary and include-path discovery (`modules/*/hpp`, `solvers/*/hpp`), so later
-  modules need no registering.
-- There is no regression gate yet; one comes back with the first domain.
+- The makefile `find`s every `.cpp` under `core/cpp`, `modules/*/cpp` and `solvers/*/cpp` (one library) and every
+  test under each package, and adds `modules/*/hpp` and `solvers/*/hpp` to the include path: a new file, domain or
+  solver needs no registering.
+- There is no regression gate yet: the end-to-end cases in `solvers/richter/test/integration/` are the nearest.
 
 ## Code style
 

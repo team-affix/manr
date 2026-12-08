@@ -67,8 +67,9 @@ term INTEGER_SUM_WRITER::write_sum(std::vector<std::pair<integer, term>> summand
 
 INTEGER_SUM_WRITER_TEMPLATE
 term INTEGER_SUM_WRITER::write_literal(integer value) const {
-    return term{.content = term::call{.definition = make_literal_.make_literal(integer_type_, std::any(std::move(value))),
-                                      .children = {}}};
+    std::shared_ptr<const function_definition> literal =
+        make_literal_.make_literal(integer_type_, std::any(std::move(value)));
+    return term{.content = term::call{.definition = std::move(literal), .children = {}}};
 }
 
 INTEGER_SUM_WRITER_TEMPLATE

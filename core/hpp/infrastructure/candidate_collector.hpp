@@ -29,14 +29,12 @@ CANDIDATE_COLLECTOR::candidate_collector(ISynthesize&... synthesizers)
 CANDIDATE_COLLECTOR_TEMPLATE
 std::vector<std::shared_ptr<const function_definition>> CANDIDATE_COLLECTOR::collect_candidates(
     const function_signature& signature, const std::vector<example>& rows) const {
+    using proposals_t = std::vector<std::shared_ptr<const function_definition>>;
+    const proposals_t proposed = std::apply(
+        [&](auto&... synthesizer) { return proposals_t{synthesizer.synthesize(signature, rows)...}; }, synthesizers_);
     std::vector<std::shared_ptr<const function_definition>> candidates;
-    std::apply(
-        [&](auto&... synthesizer) {
-            (..., [&](std::shared_ptr<const function_definition> made) {
-                if (made != nullptr) candidates.push_back(std::move(made));
-            }(synthesizer.synthesize(signature, rows)));
-        },
-        synthesizers_);
+    for (const std::shared_ptr<const function_definition>& made : proposed)
+        if (made != nullptr) candidates.push_back(made);
     return candidates;
 }
 
