@@ -7,81 +7,76 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-#include "infrastructure/invocation.hpp"
 #include "infrastructure/step_charger.hpp"
 #include "value_objects/cut.hpp"
 #include "value_objects/cut_region.hpp"
 #include "value_objects/cut_row.hpp"
+#include "value_objects/evaluation.hpp"
 #include "value_objects/extracted_cut.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
 
-// Extracts a cut into a helper, with no evaluation: a law, the mirror image of inlining a call. The cut's syntax moves
-// into a new body and a call to it takes its place; in every invocation of the cut's body, none excepted since
-// nothing is removed, the interior's records move into an invocation of the helper. Each row then spends one call
-// more. Returns the helper's definition, or null, changing nothing, when a data row does not have a step left for
-// each of its rows.
-template<typename IFindRegion, typename IFindSignature, typename IGetAcceptedInvocations, typename IReadRows,
-         typename IFindRoot, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords,
-         typename IPropagateSteps>
+// Extracts a cut into a helper, with no evaluation: a law, the mirror image of inlining a call. The cut's syntax
+// moves into a new expression and a call to it takes its place; in every evaluation of the cut's expression, none
+// excepted since nothing is removed, the interior's records move into an evaluation of the helper. Each row then
+// spends one call more. Returns the helper's definition, or null, changing nothing, when a trace record does not have
+// a step left for each of its rows.
+template<typename IFindRegion, typename IFindSignature, typename IGetRecords, typename IFindEvaluations,
+         typename IReadRows, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords>
 struct cut_extractor {
-    cut_extractor(IFindRegion& find_region, IFindSignature& find_signature,
-                  IGetAcceptedInvocations& get_accepted_invocations, IReadRows& read_rows, IFindRoot& find_root,
-                  IFindSlack& find_slack, IExtractSyntax& extract_syntax, IExtractRecords& extract_records,
-                  IPropagateSteps& propagate_steps);
+    cut_extractor(IFindRegion& find_region, IFindSignature& find_signature, IGetRecords& get_records,
+                  IFindEvaluations& find_evaluations, IReadRows& read_rows, IFindSlack& find_slack,
+                  IExtractSyntax& extract_syntax, IExtractRecords& extract_records);
     std::shared_ptr<const function_definition> try_extract_cut(const cut& extracted, std::string name);
 private:
     IFindRegion& find_region_;
     IFindSignature& find_signature_;
-    IGetAcceptedInvocations& get_accepted_invocations_;
+    IGetRecords& get_records_;
+    IFindEvaluations& find_evaluations_;
     IReadRows& read_rows_;
-    IFindRoot& find_root_;
     IFindSlack& find_slack_;
     IExtractSyntax& extract_syntax_;
     IExtractRecords& extract_records_;
-    IPropagateSteps& propagate_steps_;
 };
 
-#define CUT_EXTRACTOR_TEMPLATE                                                                              \
-    template<typename IFindRegion, typename IFindSignature, typename IGetAcceptedInvocations, \
-             typename IReadRows, typename IFindRoot, typename IFindSlack, typename IExtractSyntax, \
-             typename IExtractRecords, typename IPropagateSteps>
-#define CUT_EXTRACTOR                                                                                     \
-    cut_extractor<IFindRegion, IFindSignature, IGetAcceptedInvocations, IReadRows, IFindRoot, IFindSlack, \
-                  IExtractSyntax, IExtractRecords, IPropagateSteps>
+#define CUT_EXTRACTOR_TEMPLATE                                                                                   \
+    template<typename IFindRegion, typename IFindSignature, typename IGetRecords, typename IFindEvaluations,    \
+             typename IReadRows, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords>
+#define CUT_EXTRACTOR                                                                                            \
+    cut_extractor<IFindRegion, IFindSignature, IGetRecords, IFindEvaluations, IReadRows, IFindSlack,            \
+                  IExtractSyntax, IExtractRecords>
 
 CUT_EXTRACTOR_TEMPLATE
-CUT_EXTRACTOR::cut_extractor(IFindRegion& find_region, IFindSignature& find_signature,
-                             IGetAcceptedInvocations& get_accepted_invocations, IReadRows& read_rows,
-                             IFindRoot& find_root, IFindSlack& find_slack, IExtractSyntax& extract_syntax,
-                             IExtractRecords& extract_records, IPropagateSteps& propagate_steps)
+CUT_EXTRACTOR::cut_extractor(IFindRegion& find_region, IFindSignature& find_signature, IGetRecords& get_records,
+                             IFindEvaluations& find_evaluations, IReadRows& read_rows, IFindSlack& find_slack,
+                             IExtractSyntax& extract_syntax, IExtractRecords& extract_records)
     : find_region_(find_region)
     , find_signature_(find_signature)
-    , get_accepted_invocations_(get_accepted_invocations)
+    , get_records_(get_records)
+    , find_evaluations_(find_evaluations)
     , read_rows_(read_rows)
-    , find_root_(find_root)
     , find_slack_(find_slack)
     , extract_syntax_(extract_syntax)
-    , extract_records_(extract_records)
-    , propagate_steps_(propagate_steps) {}
+    , extract_records_(extract_records) {}
 
 CUT_EXTRACTOR_TEMPLATE
 std::shared_ptr<const function_definition> CUT_EXTRACTOR::try_extract_cut(const cut& extracted, std::string name) {
     const cut_region region = find_region_.find_region(extracted);
-    const std::vector<cut_row> rows =
-        read_rows_.read_rows(extracted, region, get_accepted_invocations_.get_accepted_invocations(extracted.body));
-    std::unordered_map<invocation*, size_t> added_steps;
+    std::vector<cut_row> rows;
+    for (record& root : get_records_.get_records()) {
+        const std::vector<cut_row> read = read_rows_.read_rows(
+            extracted, region, root, find_evaluations_.find_evaluations(root, extracted.expression, {}));
+        rows.insert(rows.end(), read.begin(), read.end());
+    }
+    std::unordered_map<const record*, size_t> added_steps;
     for (const cut_row& row : rows)
-        added_steps[find_root_.find_root(*row.row)] += k_call_steps;
+        added_steps[row.trace_record] += k_call_steps;
     for (const auto& [root, steps] : added_steps)
-        if (find_slack_.find_slack(root) < steps) return nullptr;
-
+        if (find_slack_.find_slack(*root) < steps) return nullptr;
     const function_signature signature = find_signature_.find_signature(extracted, region);
     const extracted_cut made = extract_syntax_.extract_syntax(extracted, region, signature, std::move(name));
-    for (const cut_row& row : rows) {
+    for (const cut_row& row : rows)
         extract_records_.extract_records(row, region, made);
-        propagate_steps_.propagate_steps(*row.row, k_call_steps, 0);
-    }
     return made.helper;
 }
 

@@ -9,7 +9,7 @@
 #include "value_objects/function_definition.hpp"
 #include "value_objects/node_id.hpp"
 
-// One piece of syntax: a param, which reads the argument at `index` of the body it is in; a call, which runs a
+// One piece of syntax: a param, which reads the argument at `index` of the expression it is in; a call, which runs a
 // definition on the values of its children; or a reference, which is a definition as a function value. A node keeps
 // the definition it names alive. Nodes are syntax only and never values.
 struct node {

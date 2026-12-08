@@ -25,17 +25,18 @@ short:
 - **Objective.** Smallest node count over a fixed set of primitives.
 - **Representation.** Syntax and values are separate. A **value** is a C++ payload alone (`std::any`), cheap to copy.
   A type is interned: a base type is a C++ type, keyed by `std::type_index`, and a function type is a signature of
-  types, so no type is recursive. A base type's descriptor (its equality) is found only in the type table. A
-  **node** is a **param** (an index into its body's arguments), a **call** (a definition, plus children) or a
-  **reference** (a definition as a function value); every node has a globally unique ID, never reused. A **function
-  definition** is a name, a function type and an erased callable, and runs the same way whether it is a primitive or
-  a body. A **body** is one function's syntax (parameter types, a tree of nodes); its address is its identity, it is
-  **pure** (capturing happens at runtime by partial application), and no body reaches itself. Function values are not
-  canonical and never compared.
-- **Trace.** Running a body makes an **invocation**: one **record** per node (output, steps, the invocations made
-  there, which it owns). An invocation is scratch until accepted. A **step** is one call of a definition; each data
-  row has a budget and keeps the steps it takes; its **slack** is the difference. Prospective work never writes: it
-  makes scratch, which is dropped or accepted.
+  types, so no type is recursive. A base type's equality is found only in the equality table. A **node** is a
+  **param** (an index into its expression's arguments), a **call** (a definition, plus children) or a **reference** (a
+  definition as a function value); every node has a globally unique ID, never reused. A **function definition** is a
+  name, a function type, an erased callable and, unless it is a primitive, the **expression** that defines it; it runs
+  the same way either way. An **expression** is one function's syntax (parameter types, a tree of nodes; a parent is
+  found, not stored); its address is its identity, it is **pure** (capturing happens at runtime by partial
+  application), and no expression reaches itself. Function values are not canonical and never compared.
+- **Trace.** Running an expression makes an **evaluation**: one **record** per node (output, the steps charged at
+  that node, the evaluations made there, which it owns). The **trace** is the record of the model's call on each
+  example, and the budget each has. A **step** is one call of a definition; totals and **slack** are counted, never
+  stored. An expression's evaluations are found by walking the trace. Prospective work never writes: what it makes is
+  owned by whoever holds it, and is dropped or moved into the trace.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free**: types, definitions, syntax, evaluation and the trace, the step budget, cuts, the rule,
   the laws between contexts; later enumeration and search. A domain adds primitives, types, laws, synthesizers
@@ -50,8 +51,8 @@ Three layers, each depending only on those above it. Today only `core/` exists; 
 grows into.
 
 ```
-core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, nodes, bodies, invocations and their
-core/cpp/...                              registry, the tracing evaluator, tracing a model, reading a cut, preparing
+core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, expressions, evaluations, the trace,
+core/cpp/...                              the tracing evaluator, tracing a model, reading a cut, fitting a candidate
 core/test/{unit,integration}              and writing a replacement, inlining a call, extracting a cut; next: the
                                           search. core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
@@ -72,13 +73,13 @@ docs/                                     design notes
 The shapes inside `rules/` and `synthesizers/` (their one public function) are not fixed yet; decide them with the
 first domain.
 
-- `body` and `invocation` are passive stores that keep their own links (a node's parent, an owned invocation's
-  site): edit them only through their mutators. Bodies are not contracted.
+- `expression`, `evaluation` and `record` are plain value objects: no stored links (a parent, an owner, a total) that
+  could fall out of step; what can be found is found. Expressions are not contracted.
 - Every integration test ends by comparing the kept trace with a fresh evaluation (`expect_trace_is_fresh`): keep
   that for anything that writes.
 - Integers are `integer` (`core/hpp/value_objects/integer.hpp`, Boost's `cpp_int`): exact, never overflows. Don't use
   built-in integer types for literal values.
-- **No named variables**: a param is an index into its body's arguments (`0 … n−1`). Don't add a named variable,
+- **No named variables**: a param is an index into its expression's arguments (`0 … n−1`). Don't add a named variable,
   and don't add a free variable.
 - **No inheritance** beyond the manifest naming trick, unless the user explicitly approves it.
 
@@ -86,7 +87,7 @@ first domain.
 
 - `make core_debug_fast && ./build/core_debug_fast`, or `make run_tests`. `--gtest_filter=...` narrows a run.
 - `make run_valgrind` runs the tests under Valgrind and fails on any lost block or memory error. Run it after every
-  change that touches ownership: invocations and body definitions are freed by custom deleters (`new`/`delete`).
+  change that touches ownership.
 - The makefile `find`s every `.cpp` under `core/`: a new file is picked up automatically. The first module brings
   back the modules library, its test binary and include-path discovery (`modules/*/hpp`, `solvers/*/hpp`), so later
   modules need no registering.

@@ -8,9 +8,9 @@ computes the same outputs on the inputs that fragment actually sees while the ex
 Every state is a closed expression that fits the data; there are no free variables and no residual goals. A solver
 built this way is a **Richter solver**. See `docs/semantics-based-reduction.md`.
 
-The repository is being rebuilt around this design. Today it holds the syntax side of the domain-free core: nodes,
-bodies, positions, cuts and their inputs, replacing a cut, and evaluation into the invocation tree. There is no search
-and no domain yet.
+The repository is being rebuilt around this design. Today it holds the domain-free core: types, expressions,
+evaluation into the trace, reading a cut, fitting a candidate and writing the replacement, inlining a call and
+extracting a cut. There is no search and no domain yet.
 
 ## Build
 

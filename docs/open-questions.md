@@ -6,23 +6,23 @@ What `docs/semantics-based-reduction.md` does not yet decide.
 
 - **Search states.** There is one live state, changed in place. Whether a search copies it, undoes writes, or
   replays them is not decided.
-- **Sharing within a body.** A body is a tree, so a subterm used twice is evaluated twice. A `let` is a call to a
-  helper; whether anything cheaper is wanted is open.
-- **Recursion.** No body reaches itself in syntax. Repetition comes from primitives (`fold`, a `while`). Whether
+- **Sharing within an expression.** An expression is a tree, so a subterm used twice is evaluated twice. A `let` is a
+  call to a helper; whether anything cheaper is wanted is open.
+- **Recursion.** No expression reaches itself in syntax. Repetition comes from primitives (`fold`, a `while`). Whether
   syntax ever needs recursion is open.
 
 ## Tracing
 
 - **Stale reads.** A cut trace and a prepared replacement are stale once anything is written, and hold addresses
-  of invocations a write may destroy. Nothing detects a stale one; how the search holds them decides whether a
+  of evaluations a write may destroy. Nothing detects a stale one; how the search holds them decides whether a
   stamp is needed.
-- **The conservative counter.** When a candidate runs the cut's body again, the steps that inner cut frees are
+- **The conservative counter.** When a candidate runs the cut's expression again, the steps that inner cut frees are
   credited only after the call that made it, so a candidate that fits only with that refund is refused.
-- **Memory.** One record per node per invocation, and values are copied into each. Fine for small data; to be
+- **Memory.** One record per node per evaluation, and values are copied into each. Fine for small data; to be
   measured with the first domain.
 - **Walking up the calls.** Finding a row's data row, and telling everything above a row about new steps, walks the
   call sites: linear in call depth, once per row.
-- **Deduplicating invocations.** Two calls with equal arguments are two invocations. Sharing them would save work in
+- **Deduplicating evaluations.** Two calls with equal arguments are two evaluations. Sharing them would save work in
   small domains and needs the types' hashes.
 - **Calls pile up.** A replacement leaves a call to the candidate; only inlining removes it, and a call whose callee
   reads a computed argument twice cannot be inlined. The search must inline, and may need a `let`.

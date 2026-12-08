@@ -1,108 +1,92 @@
 #include <any>
-#include <functional>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <typeindex>
 #include <utility>
+#include <variant>
 #include <vector>
 #include <gtest/gtest.h>
-#include "infrastructure/body_definition_maker.hpp"
-#include "infrastructure/body_table.hpp"
 #include "infrastructure/call_inliner.hpp"
-#include "infrastructure/call_record_inliner.hpp"
-#include "infrastructure/call_syntax_inliner.hpp"
+#include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/cut_reader.hpp"
-#include "infrastructure/cut_record_replacer.hpp"
-#include "infrastructure/cut_region_finder.hpp"
 #include "infrastructure/cut_replacer.hpp"
-#include "infrastructure/cut_row_reader.hpp"
-#include "infrastructure/cut_signature_finder.hpp"
-#include "infrastructure/cut_syntax_replacer.hpp"
-#include "infrastructure/data_row_store.hpp"
-#include "infrastructure/example_tracer.hpp"
-#include "infrastructure/function_value_applier.hpp"
-#include "infrastructure/invocation_accepter.hpp"
-#include "infrastructure/invocation_registry.hpp"
-#include "infrastructure/mention_detector.hpp"
+#include "infrastructure/cycle_detector.hpp"
+#include "infrastructure/definition_maker.hpp"
+#include "infrastructure/equality_table.hpp"
+#include "infrastructure/evaluation_finder.hpp"
+#include "infrastructure/example_fitter.hpp"
+#include "infrastructure/function_applier.hpp"
+#include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_tracer.hpp"
-#include "infrastructure/node_id_maker.hpp"
-#include "infrastructure/node_type_finder.hpp"
-#include "infrastructure/primitive_definition_maker.hpp"
-#include "infrastructure/replacement_preparer.hpp"
-#include "infrastructure/root_finder.hpp"
+#include "infrastructure/node_replacer.hpp"
+#include "infrastructure/primitive_maker.hpp"
+#include "infrastructure/record_inliner.hpp"
+#include "infrastructure/record_replacer.hpp"
+#include "infrastructure/region_finder.hpp"
+#include "infrastructure/row_reader.hpp"
+#include "infrastructure/signature_finder.hpp"
 #include "infrastructure/slack_finder.hpp"
-#include "infrastructure/step_propagator.hpp"
-#include "infrastructure/survivor_finder.hpp"
+#include "infrastructure/step_counter.hpp"
+#include "infrastructure/syntax_inliner.hpp"
+#include "infrastructure/syntax_replacer.hpp"
+#include "infrastructure/trace.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
+#include "infrastructure/type_finder.hpp"
 #include "infrastructure/type_pool.hpp"
-#include "infrastructure/type_table.hpp"
 #include "infrastructure/value_comparer.hpp"
 
 namespace {
 
-using owned_t = std::unique_ptr<invocation, invocation_releaser>;
 using definition_t = std::shared_ptr<const function_definition>;
-using body_t = std::shared_ptr<body>;
-using evaluator_t = tracing_evaluator<invocation_registry>;
-using body_definition_maker_t =
-    body_definition_maker<evaluator_t, node_type_finder, type_pool, body_table, body_table>;
-using value_comparer_t = value_comparer<type_table>;
-using example_tracer_t = example_tracer<value_comparer_t>;
-using invocation_accepter_t = invocation_accepter<invocation_registry>;
-using slack_finder_t = slack_finder<data_row_store, data_row_store>;
-using model_tracer_t = model_tracer<example_tracer_t, invocation_accepter_t, data_row_store, data_row_store>;
-using cut_signature_finder_t = cut_signature_finder<node_type_finder>;
-using cut_reader_t =
-    cut_reader<cut_region_finder, cut_signature_finder_t, invocation_registry, survivor_finder, cut_row_reader>;
-using mention_detector_t = mention_detector<body_table>;
-using replacement_preparer_t =
-    replacement_preparer<mention_detector_t, root_finder, slack_finder_t, example_tracer_t, invocation_registry,
-                         survivor_finder, cut_row_reader>;
-using step_propagator_t = step_propagator<data_row_store, data_row_store>;
-using cut_syntax_replacer_t = cut_syntax_replacer<node_id_maker>;
-using cut_replacer_t =
-    cut_replacer<cut_syntax_replacer_t, cut_record_replacer, invocation_accepter_t, step_propagator_t>;
-using call_syntax_inliner_t = call_syntax_inliner<body_table, node_id_maker>;
-using call_inliner_t =
-    call_inliner<call_syntax_inliner_t, call_record_inliner, invocation_registry, survivor_finder,
-                 step_propagator_t>;
+using expression_t = std::shared_ptr<expression>;
+using definition_maker_t = definition_maker<tracing_evaluator, type_finder, type_pool>;
+using value_comparer_t = value_comparer<equality_table>;
+using example_fitter_t = example_fitter<value_comparer_t>;
+using model_tracer_t = model_tracer<example_fitter_t, trace, trace>;
+using slack_finder_t = slack_finder<trace, step_counter>;
+using signature_finder_t = signature_finder<type_finder>;
+using row_reader_t = row_reader<step_counter>;
+using cut_reader_t = cut_reader<region_finder, signature_finder_t, trace, evaluation_finder, row_reader_t>;
+using candidate_fitter_t =
+    candidate_fitter<cycle_detector, slack_finder_t, example_fitter_t, evaluation_finder, row_reader_t>;
+using syntax_replacer_t = syntax_replacer<id_maker, node_replacer>;
+using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer>;
+using syntax_inliner_t = syntax_inliner<id_maker, node_replacer>;
+using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner>;
 
-// Inlining a call with every real component, alone and after a replacement. Declared in dependency order: what is
-// destroyed last comes first.
+// Inlining a call with every real component, alone and after a replacement. Declared in dependency order.
 struct CallInlinerIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
     type_pool types;
-    type_table descriptors;
-    body_table bodies;
-    invocation_registry registry;
-    data_row_store data_rows;
-    node_id_maker ids;
-    node_type_finder type_finder;
-    function_value_applier applier;
-    primitive_definition_maker primitives;
-    evaluator_t evaluator{registry};
-    body_definition_maker_t body_definitions{evaluator, type_finder, types, bodies, bodies};
-    value_comparer_t comparer{descriptors};
-    example_tracer_t tracer{comparer};
-    invocation_accepter_t accepter{registry};
-    slack_finder_t slacks{data_rows, data_rows};
-    survivor_finder survivors;
-    model_tracer_t model_tracer{tracer, accepter, data_rows, data_rows};
-    cut_region_finder region_finder;
-    cut_signature_finder_t signature_finder{type_finder};
-    cut_row_reader row_reader;
-    cut_reader_t reader{region_finder, signature_finder, registry, survivors, row_reader};
-    mention_detector_t mentions{bodies};
-    root_finder roots;
-    replacement_preparer_t preparer{mentions, roots, slacks, tracer, registry, survivors, row_reader};
-    step_propagator_t propagator{data_rows, data_rows};
-    cut_syntax_replacer_t syntax_replacer{ids};
-    cut_record_replacer record_replacer;
-    cut_replacer_t replacer{syntax_replacer, record_replacer, accepter, propagator};
-    call_syntax_inliner_t syntax_inliner{bodies, ids};
-    call_record_inliner record_inliner;
-    call_inliner_t sut{syntax_inliner, record_inliner, registry, survivors, propagator};
+    equality_table equalities;
+    id_maker ids;
+    node_replacer nodes;
+    type_finder node_types;
+    tracing_evaluator evaluator;
+    definition_maker_t definitions{evaluator, node_types, types};
+    primitive_maker primitives;
+    function_applier applier;
+    value_comparer_t comparer{equalities};
+    example_fitter_t example_fitting{comparer};
+    trace kept;
+    model_tracer_t tracer{example_fitting, kept, kept};
+    step_counter steps;
+    slack_finder_t slacks{kept, steps};
+    evaluation_finder evaluations;
+    cycle_detector cycles;
+    region_finder regions;
+    signature_finder_t signatures{node_types};
+    row_reader_t rows{steps};
+    cut_reader_t reader{regions, signatures, kept, evaluations, rows};
+    candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
+    syntax_replacer_t syntax_replacing{ids, nodes};
+    record_replacer record_replacing;
+    cut_replacer_t replacer{syntax_replacing, record_replacing};
+    syntax_inliner_t syntax_inlining{ids, nodes};
+    record_inliner record_inlining;
+    call_inliner_t sut{syntax_inlining, kept, evaluations, record_inlining};
 
     const type* int_type = types.intern(type{.content = std::type_index(typeid(int))});
     const type* constant_type = function_type({}, int_type);
@@ -110,27 +94,26 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
     const type* binary_type = function_type({int_type, int_type}, int_type);
     const type* applying_type = function_type({unary_type, int_type}, int_type);
 
-    definition_t one = primitives.make_primitive_definition(
+    definition_t one = primitives.make_primitive(
         "one", constant_type, [](record&, size_t&, const std::any*) { return std::any(1); });
-    definition_t two = primitives.make_primitive_definition(
+    definition_t two = primitives.make_primitive(
         "two", constant_type, [](record&, size_t&, const std::any*) { return std::any(2); });
-    definition_t add = primitives.make_primitive_definition(
-        "add", binary_type, [](record&, size_t&, const std::any* arguments) {
-            return std::any(std::any_cast<int>(arguments[0]) + std::any_cast<int>(arguments[1]));
-        });
-    definition_t first = primitives.make_primitive_definition(
+    definition_t add = primitives.make_primitive("add", binary_type, [](record&, size_t&, const std::any* arguments) {
+        return std::any(std::any_cast<int>(arguments[0]) + std::any_cast<int>(arguments[1]));
+    });
+    definition_t first = primitives.make_primitive(
         "first", binary_type, [](record&, size_t&, const std::any* arguments) { return arguments[0]; });
     // apply(f, x) = f(x) and apply_twice(f, x) = f(f(x)): higher-order primitives.
-    definition_t apply = primitives.make_primitive_definition(
+    definition_t apply = primitives.make_primitive(
         "apply", applying_type, [this](record& owner, size_t& remaining_steps, const std::any* arguments) {
-            return applier.apply_function_value(std::any_cast<function_value>(arguments[0]), owner, remaining_steps,
-                                                {arguments[1]});
+            return applier.apply_function(std::any_cast<function_value>(arguments[0]), owner, remaining_steps,
+                                          {arguments[1]});
         });
-    definition_t apply_twice = primitives.make_primitive_definition(
+    definition_t apply_twice = primitives.make_primitive(
         "apply_twice", applying_type, [this](record& owner, size_t& remaining_steps, const std::any* arguments) {
             const function_value applied = std::any_cast<function_value>(arguments[0]);
-            const std::any once = applier.apply_function_value(applied, owner, remaining_steps, {arguments[1]});
-            return applier.apply_function_value(applied, owner, remaining_steps, {once});
+            const std::any once = applier.apply_function(applied, owner, remaining_steps, {arguments[1]});
+            return applier.apply_function(applied, owner, remaining_steps, {once});
         });
 
     definition_t model;
@@ -139,361 +122,422 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
                                   example{.inputs = {std::any(-3)}, .output = {}}};
 
     void SetUp() override {
-        descriptors.insert(typeid(int), type_descriptor{
-            .equals = [](const std::any& left, const std::any& right) {
-                return std::any_cast<int>(left) == std::any_cast<int>(right);
-            }});
+        equalities.insert(typeid(int), type_equality{.equals = [](const std::any& left, const std::any& right) {
+                              return std::any_cast<int>(left) == std::any_cast<int>(right);
+                          }});
     }
 
     const type* function_type(std::vector<const type*> parameter_types, const type* return_type) {
         return types.intern(type{.content = function_signature{.parameter_types = std::move(parameter_types),
                                                                .return_type = return_type}});
     }
-    body_t make_body(std::vector<const type*> parameter_types) {
-        return std::make_shared<body>(std::move(parameter_types));
+    expression_t make_expression(std::vector<const type*> parameter_types) {
+        return std::make_shared<expression>(
+            expression{.parameter_types = std::move(parameter_types), .root = 0, .nodes = {}});
     }
-    node_id param(body& syntax, size_t index) {
-        const node_id id = ids.make_node_id();
-        syntax.insert_node(id, node{.content = node::param{.index = index}});
+    node_id param(expression& e, size_t index) {
+        const node_id id = ids.make_id();
+        e.nodes.emplace(id, node{.content = node::param{.index = index}});
         return id;
     }
-    node_id call(body& syntax, definition_t definition, std::vector<node_id> children) {
-        const node_id id = ids.make_node_id();
-        syntax.insert_node(id,
-                           node{.content = node::call{.definition = std::move(definition),
-                                                      .children = std::move(children)}});
+    node_id call(expression& e, definition_t definition, std::vector<node_id> children) {
+        const node_id id = ids.make_id();
+        e.nodes.emplace(id, node{.content = node::call{.definition = std::move(definition),
+                                                       .children = std::move(children)}});
         return id;
     }
-    node_id reference(body& syntax, definition_t definition) {
-        const node_id id = ids.make_node_id();
-        syntax.insert_node(id, node{.content = node::reference{.definition = std::move(definition)}});
+    node_id reference(expression& e, definition_t definition) {
+        const node_id id = ids.make_id();
+        e.nodes.emplace(id, node{.content = node::reference{.definition = std::move(definition)}});
         return id;
     }
     // Makes the model, with outputs x + `offset`, and traces it on the examples.
-    void trace_model(const body_t& syntax, int offset) {
-        model = body_definitions.make_body_definition("model", syntax);
+    void trace_model(const expression_t& e, int offset) {
+        model = definitions.make_definition("model", e);
         for (example& seen : examples)
             seen.output = std::any_cast<int>(seen.inputs[0]) + offset;
-        ASSERT_TRUE(model_tracer.try_trace_model(*model, examples, step_budget));
-    }
-    // The maintained trace must be what evaluating the model afresh gives: same outputs, steps, invocations, sites
-    // and steps of the data row, a record for every node and no other; and nothing scratch may be left.
-    void expect_trace_is_fresh() {
-        const body* const syntax = bodies.get(model.get());
-        const std::vector<invocation*> rows = registry.get_accepted_invocations(syntax);
-        ASSERT_EQ(rows.size(), examples.size());
-        for (invocation* const row : rows) {
-            const example seen{.inputs = row->get_arguments(), .output = row->get_record(syntax->get_root()).output};
-            size_t remaining_steps = step_budget;
-            std::optional<record> fresh = tracer.try_trace(*model, seen, remaining_steps);
-            ASSERT_TRUE(fresh.has_value());
-            EXPECT_EQ(data_rows.get_steps(row), step_budget - remaining_steps);
-            EXPECT_EQ(data_rows.get_steps(row), fresh.value().steps);
-            EXPECT_EQ(row->get_site().caller, nullptr);
-            expect_same(*row, *fresh.value().subcalls.front());
-        }
-        EXPECT_TRUE(registry.get_scratch_invocations(syntax).empty());
-    }
-    void expect_same(invocation& kept, invocation& fresh) {
-        ASSERT_EQ(kept.get_callee(), fresh.get_callee());
-        ASSERT_EQ(kept.get_records().size(), kept.get_callee()->get_nodes().size());
-        ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
-        for (const auto& [id, fresh_record] : fresh.get_records()) {
-            ASSERT_TRUE(kept.get_records().contains(id));
-            record& kept_record = kept.get_record(id);
-            EXPECT_EQ(kept_record.steps, fresh_record.steps) << "node " << id;
-            if (kept_record.output.type() == typeid(int))
-                EXPECT_EQ(std::any_cast<int>(kept_record.output), std::any_cast<int>(fresh_record.output));
-            ASSERT_EQ(kept_record.subcalls.size(), fresh_record.subcalls.size());
-            for (size_t index = 0; index < kept_record.subcalls.size(); ++index) {
-                EXPECT_EQ(kept_record.subcalls[index]->get_site(), (call_site{.caller = &kept, .node = id}));
-                expect_same(*kept_record.subcalls[index], *fresh_record.subcalls[index]);
-            }
-        }
+        ASSERT_TRUE(tracer.trace_model(*model, examples, step_budget));
     }
     size_t slack_sum() {
         size_t sum = 0;
-        for (invocation* const row : registry.get_accepted_invocations(bodies.get(model.get())))
-            sum += slacks.find_slack(row);
+        for (const record& root : kept.get_records())
+            sum += slacks.find_slack(root);
         return sum;
+    }
+    size_t count_evaluations(const expression_t& e) {
+        size_t count = 0;
+        for (record& root : kept.get_records())
+            count += evaluations.find_evaluations(root, e.get(), {}).size();
+        return count;
+    }
+    // The kept trace must be what tracing the model afresh on the same examples gives: record for record, the same
+    // outputs, steps, evaluations (expression, arguments) and node IDs.
+    void expect_trace_is_fresh() {
+        trace fresh;
+        model_tracer_t fresh_tracer{example_fitting, fresh, fresh};
+        ASSERT_TRUE(fresh_tracer.trace_model(*model, examples, kept.get_budget()));
+        ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
+        const auto same_value = [this](const type* compared, const std::any& left, const std::any& right) {
+            if (std::holds_alternative<std::type_index>(compared->content))
+                return comparer.compare_values(compared, left, right);
+            const function_value& left_function = std::any_cast<const function_value&>(left);
+            const function_value& right_function = std::any_cast<const function_value&>(right);
+            return left_function.definition == right_function.definition &&
+                   left_function.captured.size() == right_function.captured.size();
+        };
+        struct compared_t {
+            const record* kept;
+            const record* fresh;
+            const type* output_type;
+        };
+        std::vector<compared_t> pending;
+        const type* const return_type = std::get<function_signature>(model->function_type->content).return_type;
+        for (size_t index = 0; index < fresh.get_records().size(); ++index)
+            pending.push_back(compared_t{&kept.get_records()[index], &fresh.get_records()[index], return_type});
+        while (!pending.empty()) {
+            const compared_t compared = pending.back();
+            pending.pop_back();
+            EXPECT_TRUE(same_value(compared.output_type, compared.kept->output, compared.fresh->output));
+            EXPECT_EQ(compared.kept->steps, compared.fresh->steps);
+            ASSERT_EQ(compared.kept->evaluations.size(), compared.fresh->evaluations.size());
+            for (size_t index = 0; index < compared.fresh->evaluations.size(); ++index) {
+                const evaluation& kept_evaluation = *compared.kept->evaluations[index];
+                const evaluation& fresh_evaluation = *compared.fresh->evaluations[index];
+                const expression& e = *fresh_evaluation.expression;
+                ASSERT_EQ(kept_evaluation.expression.get(), &e);
+                ASSERT_EQ(kept_evaluation.arguments.size(), fresh_evaluation.arguments.size());
+                for (size_t argument = 0; argument < fresh_evaluation.arguments.size(); ++argument)
+                    EXPECT_TRUE(same_value(e.parameter_types.at(argument), kept_evaluation.arguments[argument],
+                                           fresh_evaluation.arguments[argument]));
+                ASSERT_EQ(kept_evaluation.records.size(), fresh_evaluation.records.size());
+                auto kept_record = kept_evaluation.records.begin();
+                for (const auto& [id, fresh_record] : fresh_evaluation.records) {
+                    ASSERT_EQ(kept_record->first, id);
+                    pending.push_back(compared_t{&kept_record->second, &fresh_record, node_types.find_type(e, id)});
+                    ++kept_record;
+                }
+            }
+        }
     }
 };
 
 }
 
-TEST_F(CallInlinerIntegrationTest, ACallToABodyIsReplacedByTheBodysSyntaxAndRecords) {
+TEST_F(CallInlinerIntegrationTest, ACallToAnExpressionIsReplacedByItsSyntaxAndRecords) {
     // model(x) = increment(x) + 1; increment(y) = y + 1.
-    const body_t increment_syntax = make_body({int_type});
-    increment_syntax->set_root(call(*increment_syntax, add,
-                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
-    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
-    const body_t syntax = make_body({int_type});
-    const node_id x = param(*syntax, 0);
-    const node_id called = call(*syntax, increment, {x});
-    syntax->set_root(call(*syntax, add, {called, call(*syntax, one, {})}));
-    trace_model(syntax, 2);
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t e = make_expression({int_type});
+    const node_id x = param(*e, 0);
+    const node_id called = call(*e, increment, {x});
+    e->root = call(*e, add, {called, call(*e, one, {})});
+    trace_model(e, 2);
     const size_t slack_before = slack_sum();
 
-    EXPECT_TRUE(sut.try_inline_call(*syntax, called));
+    EXPECT_TRUE(sut.try_inline_call(*e, called));
     // add(add(x, one), one): the call is gone and x is the inner add's own child.
-    EXPECT_EQ(syntax->get_nodes().size(), 5u);
-    const node::call& outer = std::get<node::call>(syntax->get_node(syntax->get_root()).content);
-    const node::call& inner = std::get<node::call>(syntax->get_node(outer.children.front()).content);
+    EXPECT_EQ(e->nodes.size(), 5u);
+    EXPECT_FALSE(e->nodes.contains(called));
+    const node::call& outer = std::get<node::call>(e->nodes.at(e->root).content);
+    const node::call& inner = std::get<node::call>(e->nodes.at(outer.children.front()).content);
     EXPECT_EQ(inner.definition, add);
     EXPECT_EQ(inner.children.front(), x);
+    EXPECT_EQ(increment_expression->nodes.size(), 3u);
     EXPECT_EQ(slack_sum(), slack_before + 3);
-    EXPECT_TRUE(registry.get_accepted_invocations(increment_syntax.get()).empty());
+    EXPECT_EQ(count_evaluations(increment_expression), 0u);
     expect_trace_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACallToAPrimitiveIsNotInlined) {
-    const body_t syntax = make_body({int_type});
-    const node_id root = call(*syntax, add, {param(*syntax, 0), call(*syntax, one, {})});
-    syntax->set_root(root);
-    trace_model(syntax, 1);
-    EXPECT_FALSE(sut.try_inline_call(*syntax, root));
-    EXPECT_EQ(syntax->get_nodes().size(), 3u);
+    const expression_t e = make_expression({int_type});
+    const node_id root = call(*e, add, {param(*e, 0), call(*e, one, {})});
+    e->root = root;
+    trace_model(e, 1);
+    const expression before = *e;
+    EXPECT_FALSE(sut.try_inline_call(*e, root));
+    EXPECT_EQ(*e, before);
     expect_trace_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AnArgumentNoParamReadsIsErasedWithWhatItSpent) {
     // model(x) = ignore(increment(x), x); ignore(a, b) = b + 1 never reads a.
-    const body_t increment_syntax = make_body({int_type});
-    increment_syntax->set_root(call(*increment_syntax, add,
-                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
-    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
-    const body_t ignore_syntax = make_body({int_type, int_type});
-    ignore_syntax->set_root(call(*ignore_syntax, add, {param(*ignore_syntax, 1), call(*ignore_syntax, one, {})}));
-    const definition_t ignore = body_definitions.make_body_definition("ignore", ignore_syntax);
-    const body_t syntax = make_body({int_type});
-    const node_id called = call(*syntax, ignore, {call(*syntax, increment, {param(*syntax, 0)}), param(*syntax, 0)});
-    syntax->set_root(called);
-    trace_model(syntax, 1);
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t ignore_expression = make_expression({int_type, int_type});
+    ignore_expression->root =
+        call(*ignore_expression, add, {param(*ignore_expression, 1), call(*ignore_expression, one, {})});
+    const definition_t ignore = definitions.make_definition("ignore", ignore_expression);
+    const expression_t e = make_expression({int_type});
+    const node_id called = call(*e, ignore, {call(*e, increment, {param(*e, 0)}), param(*e, 0)});
+    e->root = called;
+    trace_model(e, 1);
     const size_t slack_before = slack_sum();
 
-    EXPECT_TRUE(sut.try_inline_call(*syntax, called));
-    EXPECT_EQ(syntax->get_nodes().size(), 3u);
+    EXPECT_TRUE(sut.try_inline_call(*e, called));
+    EXPECT_EQ(e->nodes.size(), 3u);
     // The call of ignore, and the unread argument: the call of increment and its two calls.
     EXPECT_EQ(slack_sum(), slack_before + 3 * 4);
-    EXPECT_TRUE(registry.get_accepted_invocations(increment_syntax.get()).empty());
+    EXPECT_EQ(count_evaluations(increment_expression), 0u);
     expect_trace_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AParamReadTwiceIsInlinedWhenItsArgumentIsAParam) {
-    // model(x) = double(x) + 1; double(a) = a + a.
-    const body_t double_syntax = make_body({int_type});
-    double_syntax->set_root(call(*double_syntax, add, {param(*double_syntax, 0), param(*double_syntax, 0)}));
-    const definition_t doubled = body_definitions.make_body_definition("double", double_syntax);
-    const body_t syntax = make_body({int_type});
-    const node_id called = call(*syntax, doubled, {param(*syntax, 0)});
-    syntax->set_root(call(*syntax, first, {param(*syntax, 0), called}));
-    trace_model(syntax, 0);
+    // model(x) = first(x, double(x)); double(a) = a + a.
+    const expression_t double_expression = make_expression({int_type});
+    double_expression->root =
+        call(*double_expression, add, {param(*double_expression, 0), param(*double_expression, 0)});
+    const definition_t doubled = definitions.make_definition("double", double_expression);
+    const expression_t e = make_expression({int_type});
+    const node_id called = call(*e, doubled, {param(*e, 0)});
+    e->root = call(*e, first, {param(*e, 0), called});
+    trace_model(e, 0);
 
-    EXPECT_TRUE(sut.try_inline_call(*syntax, called));
-    EXPECT_EQ(syntax->get_nodes().size(), 5u);
+    EXPECT_TRUE(sut.try_inline_call(*e, called));
+    // first(x, add(x', x'')): the argument and one copy of it.
+    EXPECT_EQ(e->nodes.size(), 5u);
     expect_trace_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AParamReadTwiceIsNotInlinedWhenItsArgumentIsAComputation) {
-    // model(x) = double(x + 1) would compute x + 1 twice.
-    const body_t double_syntax = make_body({int_type});
-    double_syntax->set_root(call(*double_syntax, add, {param(*double_syntax, 0), param(*double_syntax, 0)}));
-    const definition_t doubled = body_definitions.make_body_definition("double", double_syntax);
-    const body_t syntax = make_body({int_type});
-    const node_id called = call(*syntax, doubled, {call(*syntax, add, {param(*syntax, 0), call(*syntax, one, {})})});
-    syntax->set_root(call(*syntax, first, {param(*syntax, 0), called}));
-    trace_model(syntax, 0);
+    // model(x) = first(x, double(x + 1)) would compute x + 1 twice.
+    const expression_t double_expression = make_expression({int_type});
+    double_expression->root =
+        call(*double_expression, add, {param(*double_expression, 0), param(*double_expression, 0)});
+    const definition_t doubled = definitions.make_definition("double", double_expression);
+    const expression_t e = make_expression({int_type});
+    const node_id called = call(*e, doubled, {call(*e, add, {param(*e, 0), call(*e, one, {})})});
+    e->root = call(*e, first, {param(*e, 0), called});
+    trace_model(e, 0);
+    const expression before = *e;
 
-    EXPECT_FALSE(sut.try_inline_call(*syntax, called));
-    EXPECT_EQ(syntax->get_nodes().size(), 6u);
+    EXPECT_FALSE(sut.try_inline_call(*e, called));
+    EXPECT_EQ(*e, before);
     expect_trace_is_fresh();
 }
 
-TEST_F(CallInlinerIntegrationTest, ABodyThatIsOnlyAParamInlinesToItsArgument) {
+TEST_F(CallInlinerIntegrationTest, AnExpressionThatIsOnlyAParamInlinesToItsArgument) {
     // model(x) = identity(x + 1).
-    const body_t identity_syntax = make_body({int_type});
-    identity_syntax->set_root(param(*identity_syntax, 0));
-    const definition_t identity = body_definitions.make_body_definition("identity", identity_syntax);
-    const body_t syntax = make_body({int_type});
-    const node_id sum = call(*syntax, add, {param(*syntax, 0), call(*syntax, one, {})});
-    const node_id called = call(*syntax, identity, {sum});
-    syntax->set_root(called);
-    trace_model(syntax, 1);
+    const expression_t identity_expression = make_expression({int_type});
+    identity_expression->root = param(*identity_expression, 0);
+    const definition_t identity = definitions.make_definition("identity", identity_expression);
+    const expression_t e = make_expression({int_type});
+    const node_id sum = call(*e, add, {param(*e, 0), call(*e, one, {})});
+    const node_id called = call(*e, identity, {sum});
+    e->root = called;
+    trace_model(e, 1);
 
-    EXPECT_TRUE(sut.try_inline_call(*syntax, called));
-    EXPECT_EQ(syntax->get_root(), sum);
-    EXPECT_EQ(syntax->get_nodes().size(), 3u);
+    EXPECT_TRUE(sut.try_inline_call(*e, called));
+    EXPECT_EQ(e->root, sum);
+    EXPECT_EQ(e->nodes.size(), 3u);
     expect_trace_is_fresh();
 }
 
-TEST_F(CallInlinerIntegrationTest, ACalleeCalledElsewhereStaysAndKeepsItsOtherInvocations) {
-    // model(x) = increment(increment(x)); only the outer call is inlined.
-    const body_t increment_syntax = make_body({int_type});
-    increment_syntax->set_root(call(*increment_syntax, add,
-                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
-    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
-    const body_t syntax = make_body({int_type});
-    const node_id outer = call(*syntax, increment, {call(*syntax, increment, {param(*syntax, 0)})});
-    syntax->set_root(outer);
-    trace_model(syntax, 2);
+TEST_F(CallInlinerIntegrationTest, ACalleeCalledElsewhereStaysAndKeepsItsOtherEvaluations) {
+    // model(x) = increment(increment(x)); only the outer call is inlined, then the inner one.
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t e = make_expression({int_type});
+    const node_id outer = call(*e, increment, {call(*e, increment, {param(*e, 0)})});
+    e->root = outer;
+    trace_model(e, 2);
 
-    EXPECT_TRUE(sut.try_inline_call(*syntax, outer));
-    EXPECT_EQ(registry.get_accepted_invocations(increment_syntax.get()).size(), 3u);
-    EXPECT_EQ(increment_syntax->get_nodes().size(), 3u);
+    EXPECT_TRUE(sut.try_inline_call(*e, outer));
+    EXPECT_EQ(count_evaluations(increment_expression), 3u);
+    EXPECT_EQ(increment_expression->nodes.size(), 3u);
     expect_trace_is_fresh();
-    EXPECT_TRUE(sut.try_inline_call(*syntax, std::get<node::call>(
-        syntax->get_node(syntax->get_root()).content).children.front()));
-    EXPECT_TRUE(registry.get_accepted_invocations(increment_syntax.get()).empty());
+    const node_id inner = std::get<node::call>(e->nodes.at(e->root).content).children.front();
+    EXPECT_TRUE(sut.try_inline_call(*e, inner));
+    EXPECT_EQ(count_evaluations(increment_expression), 0u);
+    EXPECT_EQ(e->nodes.size(), 5u);
     expect_trace_is_fresh();
 }
 
-TEST_F(CallInlinerIntegrationTest, ACallInsideAHelperIsInlinedInEveryInvocationOfTheHelper) {
+TEST_F(CallInlinerIntegrationTest, ACallInsideAHelperIsInlinedInEveryEvaluationOfTheHelper) {
     // model(x) = bump(bump(x)); bump(y) = increment(y); the call in bump is inlined.
-    const body_t increment_syntax = make_body({int_type});
-    increment_syntax->set_root(call(*increment_syntax, add,
-                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
-    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
-    const body_t bump_syntax = make_body({int_type});
-    const node_id called = call(*bump_syntax, increment, {param(*bump_syntax, 0)});
-    bump_syntax->set_root(called);
-    const definition_t bump = body_definitions.make_body_definition("bump", bump_syntax);
-    const body_t syntax = make_body({int_type});
-    syntax->set_root(call(*syntax, bump, {call(*syntax, bump, {param(*syntax, 0)})}));
-    trace_model(syntax, 2);
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t bump_expression = make_expression({int_type});
+    const node_id called = call(*bump_expression, increment, {param(*bump_expression, 0)});
+    bump_expression->root = called;
+    const definition_t bump = definitions.make_definition("bump", bump_expression);
+    const expression_t e = make_expression({int_type});
+    e->root = call(*e, bump, {call(*e, bump, {param(*e, 0)})});
+    trace_model(e, 2);
     const size_t slack_before = slack_sum();
 
-    EXPECT_TRUE(sut.try_inline_call(*bump_syntax, called));
+    EXPECT_TRUE(sut.try_inline_call(*bump_expression, called));
+    EXPECT_EQ(count_evaluations(bump_expression), 6u);
+    EXPECT_EQ(count_evaluations(increment_expression), 0u);
     EXPECT_EQ(slack_sum(), slack_before + 6);
     expect_trace_is_fresh();
 }
 
-TEST_F(CallInlinerIntegrationTest, ACallThatAppliesAFunctionKeepsTheInvocationsItMadeWhenInlined) {
-    // model(x) = wrap(x); wrap(y) = apply_twice(increment, y): the invocations of increment move up with their
+TEST_F(CallInlinerIntegrationTest, ACallThatAppliesAFunctionKeepsTheEvaluationsItMadeWhenInlined) {
+    // model(x) = wrap(x); wrap(y) = apply_twice(increment, y): the evaluations of increment move up with their
     // record.
-    const body_t increment_syntax = make_body({int_type});
-    increment_syntax->set_root(call(*increment_syntax, add,
-                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
-    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
-    const body_t wrap_syntax = make_body({int_type});
-    wrap_syntax->set_root(call(*wrap_syntax, apply_twice,
-                               {reference(*wrap_syntax, increment), param(*wrap_syntax, 0)}));
-    const definition_t wrap = body_definitions.make_body_definition("wrap", wrap_syntax);
-    const body_t syntax = make_body({int_type});
-    const node_id called = call(*syntax, wrap, {param(*syntax, 0)});
-    syntax->set_root(called);
-    trace_model(syntax, 2);
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t wrap_expression = make_expression({int_type});
+    wrap_expression->root =
+        call(*wrap_expression, apply_twice, {reference(*wrap_expression, increment), param(*wrap_expression, 0)});
+    const definition_t wrap = definitions.make_definition("wrap", wrap_expression);
+    const expression_t e = make_expression({int_type});
+    const node_id called = call(*e, wrap, {param(*e, 0)});
+    e->root = called;
+    trace_model(e, 2);
 
-    EXPECT_TRUE(sut.try_inline_call(*syntax, called));
-    EXPECT_EQ(registry.get_accepted_invocations(increment_syntax.get()).size(), 6u);
+    EXPECT_TRUE(sut.try_inline_call(*e, called));
+    EXPECT_EQ(count_evaluations(increment_expression), 6u);
+    EXPECT_EQ(count_evaluations(wrap_expression), 0u);
     expect_trace_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AReplacementThenAnInlineLeavesTheCandidatesSyntaxInPlaceOfTheCut) {
-    // model(x) = (x + 1) + 1; the whole body becomes candidate(x, x) with candidate(a, b) = a + 2, then a + 2 itself.
-    const body_t syntax = make_body({int_type});
-    const node_id x = param(*syntax, 0);
-    const node_id root = call(*syntax, add, {call(*syntax, add, {x, call(*syntax, one, {})}), call(*syntax, one, {})});
-    syntax->set_root(root);
-    trace_model(syntax, 2);
+    // model(x) = (x + 1) + 1; the whole expression becomes candidate(x, x) with candidate(a, b) = a + 2, then
+    // a + 2 itself.
+    const expression_t e = make_expression({int_type});
+    const node_id x = param(*e, 0);
+    const node_id root = call(*e, add, {call(*e, add, {x, call(*e, one, {})}), call(*e, one, {})});
+    e->root = root;
+    trace_model(e, 2);
 
-    const body_t candidate_syntax = make_body({int_type, int_type});
-    candidate_syntax->set_root(call(*candidate_syntax, add,
-                                    {param(*candidate_syntax, 0), call(*candidate_syntax, two, {})}));
-    definition_t candidate = body_definitions.make_body_definition("candidate", candidate_syntax);
-    std::optional<cut_replacement> prepared = preparer.try_prepare(
-        reader.read_cut(cut{.body = syntax.get(), .root = root, .frontier = {x}}), candidate);
-    ASSERT_TRUE(prepared.has_value());
-    replacer.replace_cut(std::move(prepared.value()));
-    const function_definition* const watched = candidate.get();
+    const expression_t candidate_expression = make_expression({int_type, int_type});
+    candidate_expression->root =
+        call(*candidate_expression, add, {param(*candidate_expression, 0), call(*candidate_expression, two, {})});
+    definition_t candidate = definitions.make_definition("candidate", candidate_expression);
+    std::optional<replacement> fitted = candidate_fitting.fit_candidate(
+        reader.read_cut(cut{.expression = e.get(), .root = root, .frontier = {x}}), candidate);
+    ASSERT_TRUE(fitted.has_value());
+    replacer.replace_cut(std::move(fitted.value()));
+    const std::weak_ptr<const function_definition> watched = candidate;
     candidate.reset();
 
-    EXPECT_TRUE(sut.try_inline_call(*syntax, syntax->get_root()));
-    // add(x, two): the unread param the replacement planted is gone, and so is the candidate.
-    EXPECT_EQ(syntax->get_nodes().size(), 3u);
-    const node::call& sum = std::get<node::call>(syntax->get_node(syntax->get_root()).content);
+    EXPECT_TRUE(sut.try_inline_call(*e, e->root));
+    // add(x, two): the unread param the replacement put in is gone, and so is the candidate.
+    EXPECT_EQ(e->nodes.size(), 3u);
+    const node::call& sum = std::get<node::call>(e->nodes.at(e->root).content);
     EXPECT_EQ(sum.definition, add);
     EXPECT_EQ(sum.children.front(), x);
-    EXPECT_EQ(bodies.get(watched), nullptr);
+    EXPECT_TRUE(watched.expired());
     EXPECT_EQ(slack_sum(), 3 * (step_budget - 3));
     expect_trace_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACandidateThatReadsAnArgumentTwiceIsInlinedAfterItsReplacement) {
-    // model(x) = (x + x) + 1 on a leaf cut: x + x with no frontier becomes candidate(x) = x + x, then is inlined.
-    const body_t syntax = make_body({int_type});
-    const node_id doubled = call(*syntax, add, {param(*syntax, 0), param(*syntax, 0)});
-    syntax->set_root(call(*syntax, first, {param(*syntax, 0), doubled}));
-    trace_model(syntax, 0);
+    // model(x) = first(x, x + x); x + x with no frontier becomes candidate(x) = x + x, then is inlined.
+    const expression_t e = make_expression({int_type});
+    const node_id doubled = call(*e, add, {param(*e, 0), param(*e, 0)});
+    e->root = call(*e, first, {param(*e, 0), doubled});
+    trace_model(e, 0);
 
-    const body_t candidate_syntax = make_body({int_type});
-    candidate_syntax->set_root(call(*candidate_syntax, add,
-                                    {param(*candidate_syntax, 0), param(*candidate_syntax, 0)}));
-    const definition_t candidate = body_definitions.make_body_definition("candidate", candidate_syntax);
-    std::optional<cut_replacement> prepared = preparer.try_prepare(
-        reader.read_cut(cut{.body = syntax.get(), .root = doubled, .frontier = {}}), candidate);
-    ASSERT_TRUE(prepared.has_value());
-    replacer.replace_cut(std::move(prepared.value()));
+    const expression_t candidate_expression = make_expression({int_type});
+    candidate_expression->root =
+        call(*candidate_expression, add, {param(*candidate_expression, 0), param(*candidate_expression, 0)});
+    const definition_t candidate = definitions.make_definition("candidate", candidate_expression);
+    std::optional<replacement> fitted = candidate_fitting.fit_candidate(
+        reader.read_cut(cut{.expression = e.get(), .root = doubled, .frontier = {}}), candidate);
+    ASSERT_TRUE(fitted.has_value());
+    replacer.replace_cut(std::move(fitted.value()));
     expect_trace_is_fresh();
-    const node_id planted = std::get<node::call>(syntax->get_node(syntax->get_root()).content).children.back();
-    EXPECT_TRUE(sut.try_inline_call(*syntax, planted));
-    EXPECT_EQ(syntax->get_nodes().size(), 5u);
+    const node_id placed = std::get<node::call>(e->nodes.at(e->root).content).children.back();
+    EXPECT_TRUE(sut.try_inline_call(*e, placed));
+    EXPECT_EQ(e->nodes.size(), 5u);
     expect_trace_is_fresh();
 }
 
-TEST_F(CallInlinerIntegrationTest, ABodyThatRunsInsideItselfIsInlinedAtEveryDepth) {
+TEST_F(CallInlinerIntegrationTest, AnExpressionThatRunsInsideItselfIsInlinedAtEveryDepth) {
     // twice(f, x) = step(f, step(f, x)); step(g, y) = apply(g, y); bump(y) = twice(increment, y);
-    // model(x) = twice(bump, x). The outer call of step in twice is inlined; twice runs inside twice.
-    const body_t increment_syntax = make_body({int_type});
-    increment_syntax->set_root(call(*increment_syntax, add,
-                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
-    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
-    const body_t step_syntax = make_body({unary_type, int_type});
-    step_syntax->set_root(call(*step_syntax, apply, {param(*step_syntax, 0), param(*step_syntax, 1)}));
-    const definition_t step = body_definitions.make_body_definition("step", step_syntax);
-    const body_t twice_syntax = make_body({unary_type, int_type});
-    const node_id inner = call(*twice_syntax, step, {param(*twice_syntax, 0), param(*twice_syntax, 1)});
-    const node_id outer = call(*twice_syntax, step, {param(*twice_syntax, 0), inner});
-    twice_syntax->set_root(outer);
-    const definition_t twice = body_definitions.make_body_definition("twice", twice_syntax);
-    const body_t bump_syntax = make_body({int_type});
-    bump_syntax->set_root(call(*bump_syntax, twice, {reference(*bump_syntax, increment), param(*bump_syntax, 0)}));
-    const definition_t bump = body_definitions.make_body_definition("bump", bump_syntax);
-    const body_t syntax = make_body({int_type});
-    syntax->set_root(call(*syntax, twice, {reference(*syntax, bump), param(*syntax, 0)}));
-    trace_model(syntax, 4);
+    // model(x) = twice(bump, x). The calls of step in twice are inlined; twice runs inside twice.
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t step_expression = make_expression({unary_type, int_type});
+    step_expression->root = call(*step_expression, apply, {param(*step_expression, 0), param(*step_expression, 1)});
+    const definition_t step = definitions.make_definition("step", step_expression);
+    const expression_t twice_expression = make_expression({unary_type, int_type});
+    const node_id inner = call(*twice_expression, step, {param(*twice_expression, 0), param(*twice_expression, 1)});
+    const node_id outer = call(*twice_expression, step, {param(*twice_expression, 0), inner});
+    twice_expression->root = outer;
+    const definition_t twice = definitions.make_definition("twice", twice_expression);
+    const expression_t bump_expression = make_expression({int_type});
+    bump_expression->root =
+        call(*bump_expression, twice, {reference(*bump_expression, increment), param(*bump_expression, 0)});
+    const definition_t bump = definitions.make_definition("bump", bump_expression);
+    const expression_t e = make_expression({int_type});
+    e->root = call(*e, twice, {reference(*e, bump), param(*e, 0)});
+    trace_model(e, 4);
+    ASSERT_EQ(count_evaluations(step_expression), 18u);
+    const size_t slack_before = slack_sum();
 
-    EXPECT_TRUE(sut.try_inline_call(*twice_syntax, outer));
+    EXPECT_TRUE(sut.try_inline_call(*twice_expression, outer));
+    EXPECT_EQ(count_evaluations(step_expression), 9u);
     expect_trace_is_fresh();
-    EXPECT_TRUE(sut.try_inline_call(*twice_syntax, inner));
+    EXPECT_TRUE(sut.try_inline_call(*twice_expression, inner));
+    EXPECT_EQ(count_evaluations(step_expression), 0u);
+    EXPECT_EQ(count_evaluations(twice_expression), 9u);
+    // One step less for each of the 18 calls of step.
+    EXPECT_EQ(slack_sum(), slack_before + 18);
     expect_trace_is_fresh();
-    EXPECT_TRUE(registry.get_accepted_invocations(step_syntax.get()).empty());
 }
 
-TEST_F(CallInlinerIntegrationTest, AnInvocationOfTheCallerMadeUnderAnUnreadArgumentGoesWithTheArgument) {
+TEST_F(CallInlinerIntegrationTest, AnEvaluationOfTheCallerMadeUnderAnUnreadArgumentGoesWithTheArgument) {
     // keep(a, b) = a + 1 never reads b. chain(f, x) = keep(x, apply(f, x)); wrap(y) = chain(increment, y);
     // model(x) = chain(wrap, x). Inlining keep in chain erases the apply, under which chain ran again.
-    const body_t increment_syntax = make_body({int_type});
-    increment_syntax->set_root(call(*increment_syntax, add,
-                                    {param(*increment_syntax, 0), call(*increment_syntax, one, {})}));
-    const definition_t increment = body_definitions.make_body_definition("increment", increment_syntax);
-    const body_t keep_syntax = make_body({int_type, int_type});
-    keep_syntax->set_root(call(*keep_syntax, add, {param(*keep_syntax, 0), call(*keep_syntax, one, {})}));
-    const definition_t keep = body_definitions.make_body_definition("keep", keep_syntax);
-    const body_t chain_syntax = make_body({unary_type, int_type});
-    const node_id applied = call(*chain_syntax, apply, {param(*chain_syntax, 0), param(*chain_syntax, 1)});
-    const node_id called = call(*chain_syntax, keep, {param(*chain_syntax, 1), applied});
-    chain_syntax->set_root(called);
-    const definition_t chain = body_definitions.make_body_definition("chain", chain_syntax);
-    const body_t wrap_syntax = make_body({int_type});
-    wrap_syntax->set_root(call(*wrap_syntax, chain, {reference(*wrap_syntax, increment), param(*wrap_syntax, 0)}));
-    const definition_t wrap = body_definitions.make_body_definition("wrap", wrap_syntax);
-    const body_t syntax = make_body({int_type});
-    syntax->set_root(call(*syntax, chain, {reference(*syntax, wrap), param(*syntax, 0)}));
-    trace_model(syntax, 1);
-    ASSERT_EQ(registry.get_accepted_invocations(chain_syntax.get()).size(), 6u);
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t keep_expression = make_expression({int_type, int_type});
+    keep_expression->root = call(*keep_expression, add, {param(*keep_expression, 0), call(*keep_expression, one, {})});
+    const definition_t keep = definitions.make_definition("keep", keep_expression);
+    const expression_t chain_expression = make_expression({unary_type, int_type});
+    const node_id applied = call(*chain_expression, apply, {param(*chain_expression, 0), param(*chain_expression, 1)});
+    const node_id called = call(*chain_expression, keep, {param(*chain_expression, 1), applied});
+    chain_expression->root = called;
+    const definition_t chain = definitions.make_definition("chain", chain_expression);
+    const expression_t wrap_expression = make_expression({int_type});
+    wrap_expression->root =
+        call(*wrap_expression, chain, {reference(*wrap_expression, increment), param(*wrap_expression, 0)});
+    const definition_t wrap = definitions.make_definition("wrap", wrap_expression);
+    const expression_t e = make_expression({int_type});
+    e->root = call(*e, chain, {reference(*e, wrap), param(*e, 0)});
+    trace_model(e, 1);
+    ASSERT_EQ(count_evaluations(chain_expression), 6u);
 
-    EXPECT_TRUE(sut.try_inline_call(*chain_syntax, called));
-    EXPECT_EQ(registry.get_accepted_invocations(chain_syntax.get()).size(), 3u);
-    EXPECT_TRUE(registry.get_accepted_invocations(wrap_syntax.get()).empty());
+    EXPECT_TRUE(sut.try_inline_call(*chain_expression, called));
+    EXPECT_EQ(chain_expression->nodes.size(), 3u);
+    EXPECT_EQ(count_evaluations(chain_expression), 3u);
+    EXPECT_EQ(count_evaluations(wrap_expression), 0u);
+    expect_trace_is_fresh();
+}
+
+TEST_F(CallInlinerIntegrationTest, ACallInAnExpressionTheModelDoesNotRunIsInlinedInItsSyntaxAlone) {
+    const expression_t increment_expression = make_expression({int_type});
+    increment_expression->root =
+        call(*increment_expression, add, {param(*increment_expression, 0), call(*increment_expression, one, {})});
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    const expression_t e = make_expression({int_type});
+    e->root = call(*e, increment, {param(*e, 0)});
+    trace_model(e, 1);
+    const size_t slack_before = slack_sum();
+    const expression_t spare = make_expression({int_type});
+    const node_id called = call(*spare, increment, {param(*spare, 0)});
+    spare->root = called;
+
+    EXPECT_TRUE(sut.try_inline_call(*spare, called));
+    EXPECT_EQ(spare->nodes.size(), 3u);
+    EXPECT_EQ(count_evaluations(increment_expression), 3u);
+    EXPECT_EQ(slack_sum(), slack_before);
     expect_trace_is_fresh();
 }

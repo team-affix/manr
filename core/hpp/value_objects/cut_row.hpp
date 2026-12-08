@@ -4,14 +4,16 @@
 #include <cstddef>
 #include "value_objects/example.hpp"
 
-struct invocation;
+struct evaluation;
+struct record;
 
-// What one invocation of a cut's body says about the cut: the inputs the cut saw there and the output it gave, and
-// the steps its interior took, which a replacement gets back.
+// What one evaluation of a cut's expression says about the cut: the trace record it is under, whose budget it
+// spends; the inputs the cut saw there and the output it gave; and the steps the cut's interior took there.
 struct cut_row {
-    invocation* row;
-    example seen;
-    size_t freed_steps;
+    ::evaluation* evaluation;
+    const record* trace_record;
+    ::example example;
+    size_t interior_steps;
 };
 
 #endif
