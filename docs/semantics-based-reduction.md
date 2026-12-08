@@ -217,19 +217,26 @@ rule, proposed for a cut that is a whole table:
   elements by the same candidates, or a lookup on them that these laws then reduce. A sum is also tried with `g` the
   smallest enumerated element term that every row agrees on, which needs no more lists than elements.
 
-- **Recurse** (tree domain). A table on trees becomes `fold(step, base, t)`, one step per node,
-  `step(value, fold(left), fold(right))`. The step is a cut of its own, and its rows are the inputs it is seen to take
-  while the data is folded: a node whose subtrees' outputs are known gives a row, and a node that is no row takes its
-  output from a row already seen with the same inputs, until no row is added. The step is keyed on all its arguments,
-  then on the fewest that still give one output per key; on each it is a candidate on its rows or else their table,
-  which the case laws then reduce. Size, depth, leaves, mirror, in-order and pre-order come out as
-  `fold(add(1, max(l, r)), 0, t)`, `fold(node(v, r, l), ., t)`, `fold(append(l, cons(v, r)), [], t)` and the like.
+- **Recurse.** A table on a value of a recursive type becomes `fold(step, base, x)`, one step per level over the
+  value's split, which the domain gives: a tree node into its integer and its two subtrees (`fold`), a list into its
+  head and tail (`foldr`), a count n into n and n − 1 (`recur`). The core draws the cut; the step is a cut of its own,
+  and its rows are the inputs it is seen to take while the data is folded: a value whose children's outputs are known
+  gives a row, and a value that is no row takes its output from a row already seen with the same inputs, until no row
+  is added. The step is keyed on all its arguments, then on the fewest that still give one output per key; on each it
+  is a candidate on its rows or else their table, which the case laws then reduce. A step that only calls a primitive
+  is that primitive. Factorial is `recur(multiply, 1, n)`, a countdown `recur(cons, [], n)`, an alternating sum
+  `foldr(subtract, 0, xs)`, a tree's depth `fold(add(1, max(l, r)), 0, t)`, its mirror `fold(node(v, r, l), ., t)`
+  and its in-order walk `fold(append(l, cons(v, r)), [], t)`.
+- **Filter** (list domain). A table whose every output keeps some of a list's elements in order becomes
+  `filter(p, xs)`, with the test `p` a cut whose rows are the elements and whether each is kept.
 - **Decompose.** A cut is redrawn at an intermediate value: a small bank term `g` over the cut's inputs whose value
   decides every row's output (rows on which it agrees give one output). The cut above `g` sees only `g`'s values, so
   whatever agrees with the outputs there replaces it, by the one rule: a constant candidate, or one of a library of
   small one-parameter functions (enumerated per type on probe values), or two of them chained, `h2(h1(g))`, when
-  `h1` still decides the outputs. The smallest `h(g)` is proposed. A dot product is `fold(add, 0, zip_with(multiply,
-  x0, x1))`: `g` is the zip, `h` the library's sum.
+  `h1` still decides the outputs, or a cut drawn above `g` at a list's elements (a filter's test, a map's function).
+  The smallest `h(g)` is proposed. A dot product is `fold(add, 0, zip_with(multiply, x0, x1))`: `g` is the zip, `h`
+  the library's sum. The positives in descending order are `filter(less(0, x), reverse(sort(xs)))`: `g` sorts, and a
+  filter cut above it finds the test.
 
 The core runtime (`richter_core_runtime`) searches with only these and the core candidates: constants (a constant, and
 affine interpolation), projections, the enumerated terms and decomposition. Conditionals come from the laws alone; no

@@ -81,6 +81,12 @@
 #include "infrastructure/list_printer.hpp"
 #include "infrastructure/tree_comparer.hpp"
 #include "infrastructure/tree_fold_callable.hpp"
+#include "infrastructure/tree_splitter.hpp"
+#include "infrastructure/definition_unwrapper.hpp"
+#include "infrastructure/list_foldr_callable.hpp"
+#include "infrastructure/list_splitter.hpp"
+#include "infrastructure/loop_recur_callable.hpp"
+#include "infrastructure/loop_splitter.hpp"
 #include "infrastructure/tree_left_callable.hpp"
 #include "infrastructure/tree_node_callable.hpp"
 #include "infrastructure/tree_printer.hpp"
@@ -139,7 +145,8 @@
 #include "synthesizers/piecewise_synthesizer.hpp"
 #include "synthesizers/projection_synthesizer.hpp"
 #include "synthesizers/decomposing_synthesizer.hpp"
-#include "synthesizers/tree_fold_synthesizer.hpp"
+#include "synthesizers/recursion_synthesizer.hpp"
+#include "synthesizers/list_filter_synthesizer.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
 #include "value_objects/integer.hpp"
@@ -425,15 +432,13 @@ struct richter_manifest {
     // constants and the small enumerated terms; cuts drawn at a list's elements (a map, a zip or a sum whose function
     // is fitted on the elements); and decomposition through an intermediate value into small steps. No candidate fits
     // a whole composite model.
-    struct constant_collector_t
-        : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t> {
-        using candidate_collector<constant_synthesizer_t, projection_synthesizer_t,
-                                  integer_affine_synthesizer_t>::candidate_collector;
-    };
+    // What fits the step above an intermediate value: constants, and the cuts drawn at a list's elements, a filter's
+    // test or a map's function, each fitted in turn by the small candidates. Defined below, after the filter.
+    struct outer_collector_t;
     struct decomposing_synthesizer_t
-        : decomposing_synthesizer<caching_enumerator_t, constant_collector_t, value_comparer_t, value_printer_t,
+        : decomposing_synthesizer<caching_enumerator_t, outer_collector_t, value_comparer_t, value_printer_t,
                                   term_writer_t, definition_maker_t> {
-        using decomposing_synthesizer<caching_enumerator_t, constant_collector_t, value_comparer_t, value_printer_t,
+        using decomposing_synthesizer<caching_enumerator_t, outer_collector_t, value_comparer_t, value_printer_t,
                                       term_writer_t, definition_maker_t>::decomposing_synthesizer;
     };
     // A recursion cut's step is fitted by the core's small candidates, decomposition among them.
@@ -443,21 +448,55 @@ struct richter_manifest {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                                   enumerating_synthesizer_t, decomposing_synthesizer_t>::candidate_collector;
     };
-    struct tree_fold_synthesizer_t
-        : tree_fold_synthesizer<step_collector_t, lookup_synthesizer_t, value_printer_t, value_comparer_t,
-                                literal_maker_t, term_writer_t, definition_maker_t> {
-        using tree_fold_synthesizer<step_collector_t, lookup_synthesizer_t, value_printer_t, value_comparer_t,
-                                    literal_maker_t, term_writer_t, definition_maker_t>::tree_fold_synthesizer;
+    // The cut drawn at the test of each element of a list.
+    struct list_filter_synthesizer_t
+        : list_filter_synthesizer<step_collector_t, lookup_synthesizer_t, term_writer_t, definition_maker_t> {
+        using list_filter_synthesizer<step_collector_t, lookup_synthesizer_t, term_writer_t,
+                                      definition_maker_t>::list_filter_synthesizer;
+    };
+    struct outer_collector_t
+        : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                              list_filter_synthesizer_t, lifted_map_synthesizer_t> {
+        using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                                  list_filter_synthesizer_t, lifted_map_synthesizer_t>::candidate_collector;
+    };
+    // The recursion cut over each recursive type: a tree, a list and a count.
+    struct tree_recursion_synthesizer_t
+        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, tree_splitter, value_printer_t,
+                                value_comparer_t, definition_unwrapper, literal_maker_t, term_writer_t,
+                                definition_maker_t> {
+        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, tree_splitter, value_printer_t,
+                                    value_comparer_t, definition_unwrapper, literal_maker_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
+    };
+    struct list_recursion_synthesizer_t
+        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, list_splitter, value_printer_t,
+                                value_comparer_t, definition_unwrapper, literal_maker_t, term_writer_t,
+                                definition_maker_t> {
+        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, list_splitter, value_printer_t,
+                                    value_comparer_t, definition_unwrapper, literal_maker_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
+    };
+    struct loop_recursion_synthesizer_t
+        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, loop_splitter, value_printer_t,
+                                value_comparer_t, definition_unwrapper, literal_maker_t, term_writer_t,
+                                definition_maker_t> {
+        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, loop_splitter, value_printer_t,
+                                    value_comparer_t, definition_unwrapper, literal_maker_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
     };
     struct core_collector_t
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                               enumerating_synthesizer_t, lifted_map_synthesizer_t, list_enumerated_sum_synthesizer_t,
-                              list_zip_synthesizer_t, lifted_sum_synthesizer_t, tree_fold_synthesizer_t,
+                              list_zip_synthesizer_t, lifted_sum_synthesizer_t, tree_recursion_synthesizer_t,
+                              list_recursion_synthesizer_t, loop_recursion_synthesizer_t, list_filter_synthesizer_t,
                               decomposing_synthesizer_t> {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                                   enumerating_synthesizer_t, lifted_map_synthesizer_t,
                                   list_enumerated_sum_synthesizer_t, list_zip_synthesizer_t, lifted_sum_synthesizer_t,
-                                  tree_fold_synthesizer_t, decomposing_synthesizer_t>::candidate_collector;
+                                  tree_recursion_synthesizer_t, list_recursion_synthesizer_t,
+                                  loop_recursion_synthesizer_t, list_filter_synthesizer_t,
+                                  decomposing_synthesizer_t>::candidate_collector;
     };
     using chosen_collector_t = typename IChooseCollector::template chosen_t<candidate_collector_t, core_collector_t>;
     struct caching_collector_t
@@ -596,6 +635,12 @@ struct richter_manifest {
     const type* tree_fold_integer_type_;
     const type* tree_fold_tree_type_;
     const type* tree_fold_list_type_;
+    const type* integer_boolean_step_type_;
+    const type* list_foldr_list_type_;
+    const type* list_foldr_boolean_type_;
+    const type* loop_recur_integer_type_;
+    const type* loop_recur_list_type_;
+    const type* loop_recur_boolean_type_;
 
     // The integer domain's primitives.
     definition_t integer_zero_;
@@ -662,6 +707,13 @@ struct richter_manifest {
     definition_t tree_fold_integer_;
     definition_t tree_fold_tree_;
     definition_t tree_fold_list_;
+    // Structural recursion over a list (from the right) and over a count, one per result type.
+    definition_t list_foldr_integer_;
+    definition_t list_foldr_list_;
+    definition_t list_foldr_boolean_;
+    definition_t loop_recur_integer_;
+    definition_t loop_recur_list_;
+    definition_t loop_recur_boolean_;
 
     // The synthesizers, and the search.
     constant_synthesizer_t constant_synthesizer_;
@@ -707,10 +759,17 @@ struct richter_manifest {
     term_enumerator_t decomposed_enumerator_;
     function_enumerator_t decomposition_function_enumerator_;
     std::vector<definition_t> decomposition_functions_;
-    constant_collector_t constant_collector_;
     decomposing_synthesizer_t decomposing_synthesizer_;
     step_collector_t step_collector_;
-    tree_fold_synthesizer_t tree_fold_synthesizer_;
+    definition_unwrapper definition_unwrapper_;
+    tree_splitter tree_splitter_;
+    list_splitter list_splitter_;
+    loop_splitter loop_splitter_;
+    tree_recursion_synthesizer_t tree_recursion_synthesizer_;
+    list_recursion_synthesizer_t list_recursion_synthesizer_;
+    loop_recursion_synthesizer_t loop_recursion_synthesizer_;
+    list_filter_synthesizer_t list_filter_synthesizer_;
+    outer_collector_t outer_collector_;
     core_collector_t core_collector_;
     candidate_table candidate_table_;
     caching_collector_t caching_collector_;
@@ -865,6 +924,19 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
           .parameter_types = {tree_node_type_, tree_type_, tree_type_}, .return_type = tree_type_}}))
     , tree_fold_list_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {list_step_type_, list_type_, tree_type_}, .return_type = list_type_}}))
+    , integer_boolean_step_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_, boolean_type_}, .return_type = boolean_type_}}))
+    , list_foldr_list_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {list_cons_type_, list_type_, list_type_}, .return_type = list_type_}}))
+    , list_foldr_boolean_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_boolean_step_type_, boolean_type_, list_type_}, .return_type = boolean_type_}}))
+    , loop_recur_integer_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_binary_type_, integer_type_, integer_type_}, .return_type = integer_type_}}))
+    , loop_recur_list_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {list_cons_type_, list_type_, integer_type_}, .return_type = list_type_}}))
+    , loop_recur_boolean_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_boolean_step_type_, boolean_type_, integer_type_},
+          .return_type = boolean_type_}}))
     , integer_zero_(literal_maker_.make_literal(integer_type_, std::any(integer(0))))
     , integer_one_(literal_maker_.make_literal(integer_type_, std::any(integer(1))))
     , integer_add_(primitive_maker_.make_primitive("add", integer_binary_type_, integer_add_callable()))
@@ -931,6 +1003,18 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                       tree_fold_callable<function_applier>(function_applier_)))
     , tree_fold_list_(primitive_maker_.make_primitive("fold", tree_fold_list_type_,
                                                       tree_fold_callable<function_applier>(function_applier_)))
+    , list_foldr_integer_(primitive_maker_.make_primitive("foldr", list_fold_type_,
+                                                          list_foldr_callable<function_applier>(function_applier_)))
+    , list_foldr_list_(primitive_maker_.make_primitive("foldr", list_foldr_list_type_,
+                                                       list_foldr_callable<function_applier>(function_applier_)))
+    , list_foldr_boolean_(primitive_maker_.make_primitive("foldr", list_foldr_boolean_type_,
+                                                          list_foldr_callable<function_applier>(function_applier_)))
+    , loop_recur_integer_(primitive_maker_.make_primitive("recur", loop_recur_integer_type_,
+                                                          loop_recur_callable<function_applier>(function_applier_)))
+    , loop_recur_list_(primitive_maker_.make_primitive("recur", loop_recur_list_type_,
+                                                       loop_recur_callable<function_applier>(function_applier_)))
+    , loop_recur_boolean_(primitive_maker_.make_primitive("recur", loop_recur_boolean_type_,
+                                                          loop_recur_callable<function_applier>(function_applier_)))
     , constant_synthesizer_(value_comparer_, literal_maker_, term_writer_, definition_maker_)
     , projection_synthesizer_(value_comparer_, term_writer_, definition_maker_)
     , lookup_synthesizer_(value_printer_, literal_maker_, case_maker_, names_, term_writer_, definition_maker_)
@@ -964,8 +1048,8 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     , term_enumerator_(value_printer_, reference_body_measurer_,
                        std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
                                                  integer_add_, integer_subtract_, integer_multiply_, integer_negate_,
-                                                 integer_max_, integer_min_, integer_less_, integer_equal_, integer_if_,
-                                                 boolean_and_, boolean_or_,
+                                                 integer_max_, integer_min_, integer_modulo_, integer_divide_,
+                                                 integer_less_, integer_equal_, integer_if_, boolean_and_, boolean_or_,
                                                  boolean_xor_, boolean_not_, list_length_, list_reverse_, list_cons_,
                                                  text_concat_, text_length_, text_reverse_, text_upper_, list_map_,
                                                  list_fold_, list_head_, list_last_, list_maximum_, list_minimum_,
@@ -1060,21 +1144,45 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     , decomposition_functions_(decomposition_function_enumerator_.enumerate_functions(
           {integer_unary_type_, integer_predicate_type_, boolean_unary_type_, list_measure_type_, list_unary_type_,
            list_test_type_, text_unary_type_, text_measure_type_}))
-    , constant_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_)
-    , decomposing_synthesizer_(caching_enumerator_, constant_collector_, value_comparer_, value_printer_,
+    , decomposing_synthesizer_(caching_enumerator_, outer_collector_, value_comparer_, value_printer_,
                                term_writer_, definition_maker_, decomposition_functions_,
                                k_richter_intermediate_size, k_richter_intermediates, k_richter_chained_intermediates,
                                k_richter_chained_size)
     , step_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
                       enumerating_synthesizer_, decomposing_synthesizer_)
-    , tree_fold_synthesizer_(step_collector_, lookup_synthesizer_, value_printer_, value_comparer_, literal_maker_,
-                             term_writer_, definition_maker_, integer_type_, tree_type_,
-                             std::map<const type*, definition_t>{{integer_type_, tree_fold_integer_},
-                                                                 {tree_type_, tree_fold_tree_},
-                                                                 {list_type_, tree_fold_list_}})
+    , definition_unwrapper_()
+    , tree_splitter_()
+    , list_splitter_()
+    , loop_splitter_()
+    , tree_recursion_synthesizer_(step_collector_, lookup_synthesizer_, tree_splitter_, value_printer_,
+                                  value_comparer_, definition_unwrapper_, literal_maker_, term_writer_,
+                                  definition_maker_, tree_type_,
+                                  std::vector<const type*>{integer_type_}, 2,
+                                  std::map<const type*, definition_t>{{integer_type_, tree_fold_integer_},
+                                                                      {tree_type_, tree_fold_tree_},
+                                                                      {list_type_, tree_fold_list_}})
+    , list_recursion_synthesizer_(step_collector_, lookup_synthesizer_, list_splitter_, value_printer_,
+                                  value_comparer_, definition_unwrapper_, literal_maker_, term_writer_,
+                                  definition_maker_, list_type_,
+                                  std::vector<const type*>{integer_type_}, 1,
+                                  std::map<const type*, definition_t>{{integer_type_, list_foldr_integer_},
+                                                                      {list_type_, list_foldr_list_},
+                                                                      {boolean_type_, list_foldr_boolean_}})
+    , loop_recursion_synthesizer_(step_collector_, lookup_synthesizer_, loop_splitter_, value_printer_,
+                                  value_comparer_, definition_unwrapper_, literal_maker_, term_writer_,
+                                  definition_maker_, integer_type_,
+                                  std::vector<const type*>{integer_type_}, 1,
+                                  std::map<const type*, definition_t>{{integer_type_, loop_recur_integer_},
+                                                                      {list_type_, loop_recur_list_},
+                                                                      {boolean_type_, loop_recur_boolean_}})
+    , list_filter_synthesizer_(step_collector_, lookup_synthesizer_, term_writer_, definition_maker_, integer_type_,
+                               boolean_type_, list_type_, list_filter_)
+    , outer_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
+                       list_filter_synthesizer_, lifted_map_synthesizer_)
     , core_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
                       enumerating_synthesizer_, lifted_map_synthesizer_, list_enumerated_sum_synthesizer_,
-                      list_zip_synthesizer_, lifted_sum_synthesizer_, tree_fold_synthesizer_,
+                      list_zip_synthesizer_, lifted_sum_synthesizer_, tree_recursion_synthesizer_,
+                      list_recursion_synthesizer_, loop_recursion_synthesizer_, list_filter_synthesizer_,
                       decomposing_synthesizer_)
     , candidate_table_()
     , caching_collector_(IChooseCollector::choose_collector(candidate_collector_, core_collector_), value_printer_,

@@ -586,6 +586,86 @@ std::vector<problem> problems() {
         return I(static_cast<long long>(tree.node->value) +
                  (left.node == nullptr ? 0 : static_cast<long long>(left.node->value)));
     }, 6);
+    // Counts: structural recursion over n, step(n, f(n − 1)) from f(0). Shown on 0 to 8, held out far beyond.
+    const auto counts = integers_1(0, 8);
+    const std::vector<inputs_t> count_out{{I(12)}, {I(15)}, {I(20)}};
+    add_one("factorial", {integer_index}, integer_index,
+            [](const inputs_t& x) {
+                integer product = 1;
+                for (long long factor = 2; factor <= i(x[0]); ++factor) product *= factor;
+                return std::any(product);
+            },
+            counts, count_out, 4);
+    add_one("triangular", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * (i(x[0]) + 1) / 2); }, counts, count_out, 4);
+    add_one("sum_of_first_squares", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * (i(x[0]) + 1) * (2 * i(x[0]) + 1) / 6); }, counts, count_out,
+            9);
+    add_one("power_of_two", {integer_index}, integer_index,
+            [](const inputs_t& x) { return std::any(integer(1) << static_cast<unsigned>(i(x[0]))); }, counts,
+            count_out, 7);
+    add_one("countdown", {integer_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list made_list;
+                for (long long value = i(x[0]); value >= 1; --value) made_list.push_back(integer(value));
+                return L(made_list);
+            },
+            counts, count_out, 4);
+    add_one("count_is_even", {integer_index}, boolean_index, [](const inputs_t& x) { return B(i(x[0]) % 2 == 0); },
+            counts, count_out, 6);
+    // Lists by structural recursion, f(x : xs) from x and f(xs).
+    add_one("all_positive", {list_index}, boolean_index,
+            [](const inputs_t& x) {
+                bool all = true;
+                for (const integer& element : l(x[0])) all = all && element > 0;
+                return B(all);
+            },
+            lists(41, 30), list_out, 9);
+    add_one("any_above_five", {list_index}, boolean_index,
+            [](const inputs_t& x) {
+                bool any = false;
+                for (const integer& element : l(x[0])) any = any || element > 5;
+                return B(any);
+            },
+            lists(42, 30), list_out, 10);
+    add_one("keep_odd", {list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list made_list;
+                for (const integer& element : l(x[0]))
+                    if (element % 2 != 0) made_list.push_back(element);
+                return L(made_list);
+            },
+            lists(43, 30), list_out, 14);
+    add_one("alternating_sum", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long sum = 0;
+                long long sign = 1;
+                for (const integer& element : l(x[0])) {
+                    sum += sign * static_cast<long long>(element);
+                    sign = -sign;
+                }
+                return I(sum);
+            },
+            lists(44, 30), list_out, 7);
+    // Booleans: circuits over more inputs.
+    add_one("greater_of_two_bits", {boolean_index, boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(2 * b(x[0]) + b(x[1]) > 2 * b(x[2]) + b(x[3])); }, booleans(4),
+            booleans(4), 11);
+    add_one("equal_two_bits", {boolean_index, boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(b(x[0]) == b(x[2]) && b(x[1]) == b(x[3])); }, booleans(4), booleans(4),
+            9);
+    add_one("exactly_one_of_three", {boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(b(x[0]) + b(x[1]) + b(x[2]) == 1); }, booleans(3), booleans(3), 10);
+    add_one("at_least_two_of_four", {boolean_index, boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(b(x[0]) + b(x[1]) + b(x[2]) + b(x[3]) >= 2); }, booleans(4),
+            booleans(4), 15);
+    add_one("parity_of_five",
+            {boolean_index, boolean_index, boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B((b(x[0]) + b(x[1]) + b(x[2]) + b(x[3]) + b(x[4])) % 2 == 1); },
+            booleans(5), booleans(5), 9);
+    add_one("two_bit_adder_high", {boolean_index, boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(((2 * b(x[0]) + b(x[1]) + 2 * b(x[2]) + b(x[3])) >> 1 & 1) == 1); },
+            booleans(4), booleans(4), 7);
     return made;
 }
 
