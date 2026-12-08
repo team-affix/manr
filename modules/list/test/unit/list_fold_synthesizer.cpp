@@ -16,7 +16,13 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
+using ::testing::ReturnRef;
+using bank_t = std::vector<banked_term>;
+using inputs_t = std::vector<std::vector<std::any>>;
 
+struct MockEnumerateTerms {
+    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+};
 struct MockMakeLiteral {
     MOCK_METHOD(std::shared_ptr<const function_definition>, make_literal, (const type*, std::any), (const));
 };
@@ -30,8 +36,9 @@ struct MockMakeDefinition {
 
 // Signature (integer, list) → integer. Steps are stack-built definitions with test callables: `add`, `multiply`,
 // `left` (the value so far) and `right` (the element). The literal maker names each literal by its value; the term
-// writer keeps the term it is handed.
+// writer keeps the term it is handed. The enumerator gives the fixture's bank, empty unless a test fills it.
 struct ListFoldSynthesizerTest : public ::testing::Test {
+    NiceMock<MockEnumerateTerms> enumerate_terms;
     NiceMock<MockMakeLiteral> make_literal;
     NiceMock<MockWriteTerm> write_term;
     NiceMock<MockMakeDefinition> make_definition;
@@ -62,8 +69,10 @@ struct ListFoldSynthesizerTest : public ::testing::Test {
         ::expression{.parameter_types = {}, .root = 0, .nodes = {}});
     std::shared_ptr<const function_definition> made = make_step("folded", {});
     term handed{.content = term::param{.index = 99}};
+    bank_t bank;
 
     void SetUp() override {
+        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
         ON_CALL(make_literal, make_literal(_, _)).WillByDefault([](const type*, std::any value) {
             return make_step(std::any_cast<const integer&>(value).str(), {});
         });
@@ -78,10 +87,19 @@ struct ListFoldSynthesizerTest : public ::testing::Test {
         return std::make_shared<const function_definition>(function_definition{
             .name = std::move(name), .function_type = nullptr, .callable = std::move(callable), .expression = nullptr});
     }
-    using sut_t = list_fold_synthesizer<NiceMock<MockMakeLiteral>, NiceMock<MockWriteTerm>, NiceMock<MockMakeDefinition>>;
+    using sut_t = list_fold_synthesizer<NiceMock<MockEnumerateTerms>, NiceMock<MockMakeLiteral>,
+                                        NiceMock<MockWriteTerm>, NiceMock<MockMakeDefinition>>;
     sut_t make_sut(std::vector<std::shared_ptr<const function_definition>> steps, std::vector<integer> starts) {
-        return sut_t{make_literal, write_term, make_definition, &integer_type, &list_type, fold, std::move(steps),
-                     std::move(starts), 1000};
+        return sut_t{enumerate_terms, make_literal,      write_term, make_definition, &integer_type, &list_type,
+                     fold,            std::move(steps), std::move(starts), 1000, 5};
+    }
+    // A banked step term of the given type and size, a call naming `enumerated`.
+    banked_term make_banked(const type* value_type, size_t size) const {
+        return banked_term{.built = term{.content = term::call{.definition = make_step("enumerated", {}),
+                                                                .children = {}}},
+                           .value_type = value_type,
+                           .values = {},
+                           .size = size};
     }
     static example make_row(integer_list list, int output) {
         return example{.inputs = {std::any(integer(0)), std::any(std::move(list))}, .output = std::any(integer(output))};
@@ -165,8 +183,8 @@ TEST_F(ListFoldSynthesizerTest, EveryStepCallGetsTheStepsPerCallAndAFreshRecord)
             owner.steps = 5;
             return arguments[1];
         });
-    const sut_t sut{make_literal, write_term,  make_definition, &integer_type, &list_type, fold, {counting},
-                    {integer(0)}, 7};
+    const sut_t sut{enumerate_terms, make_literal, write_term, make_definition, &integer_type, &list_type, fold,
+                    {counting},      {integer(0)}, 7,          5};
     sut.synthesize(signature, {make_row({integer(1), integer(2), integer(3)}, 3)});
     EXPECT_EQ(remaining_seen, (std::vector<size_t>{7, 7, 7}));
     EXPECT_EQ(record_steps_seen, (std::vector<size_t>{0, 0, 0}));
@@ -218,4 +236,45 @@ TEST_F(ListFoldSynthesizerTest, ALaterListInputIsTriedWhenTheFirstFitsNothing) {
                 .output = std::any(integer(5))}};
     EXPECT_EQ(sut.synthesize(two_lists, rows), made);
     EXPECT_EQ(std::get<term::param>(std::get<term::call>(handed.content).children[2].content).index, 1u);
+}
+
+TEST_F(ListFoldSynthesizerTest, AnEnumeratedStepIsWrittenAsAHelperAndFoldedWhenNoGivenStepFits) {
+    bank = {make_banked(&integer_type, 3)};
+    const std::shared_ptr<const function_definition> doubled_plus =
+        make_step("step", [](record&, size_t&, const std::any* arguments) {
+            return std::any(integer(2 * std::any_cast<const integer&>(arguments[0]) +
+                                    std::any_cast<const integer&>(arguments[1])));
+        });
+    ON_CALL(make_definition, make_definition("step", written)).WillByDefault(Return(doubled_plus));
+    const sut_t sut = make_sut({add}, {integer(0)});
+    // 2·(2·(2·0 + 1) + 0) + 1 = 5: binary digits.
+    EXPECT_EQ(sut.synthesize(signature, {make_row({integer(1), integer(0), integer(1)}, 5)}), made);
+    EXPECT_EQ(chosen(), (std::pair<std::string, std::string>{"step", "0"}));
+}
+
+TEST_F(ListFoldSynthesizerTest, StepsAreEnumeratedOverTwoIntegersOnAGridOfAccumulatorsAndElements) {
+    EXPECT_CALL(enumerate_terms,
+                enumerate_terms(std::vector<const type*>{&integer_type, &integer_type}, _))
+        .WillOnce([this](const std::vector<const type*>&, const inputs_t& grid) -> const bank_t& {
+            EXPECT_EQ(grid.size(), 49u);
+            EXPECT_EQ(std::any_cast<const integer&>(grid.front()[0]), integer(-3));
+            EXPECT_EQ(std::any_cast<const integer&>(grid.back()[1]), integer(3));
+            return bank;
+        });
+    const sut_t sut = make_sut({}, {integer(0)});
+    sut.synthesize(signature, {make_row({integer(1)}, 100)});
+}
+
+TEST_F(ListFoldSynthesizerTest, AnEnumeratedTermOfAnotherTypeOrOutsideTheStepSizesIsNoStep) {
+    bank = {make_banked(&list_type, 3), make_banked(&integer_type, 2), make_banked(&integer_type, 6)};
+    EXPECT_CALL(make_definition, make_definition("step", _)).Times(0);
+    const sut_t sut = make_sut({}, {integer(0)});
+    EXPECT_EQ(sut.synthesize(signature, {make_row({integer(1)}, 100)}), nullptr);
+}
+
+TEST_F(ListFoldSynthesizerTest, NoListInputEnumeratesNothing) {
+    EXPECT_CALL(enumerate_terms, enumerate_terms(_, _)).Times(0);
+    const sut_t sut = make_sut({}, {integer(0)});
+    const function_signature integer_input{.parameter_types = {&integer_type}, .return_type = &integer_type};
+    sut.synthesize(integer_input, {example{.inputs = {std::any(integer(0))}, .output = std::any(integer(0))}});
 }

@@ -145,6 +145,21 @@ comes from one of three sources, all feeding the same check:
    no enumerator finds `37x^2 - 1205`, and interpolation finds it at once. Beyond constants a synthesizer is a speedup
    for a shape enumeration would eventually reach.
 
+Because cuts are local, the terms a cut needs are usually small, and enumeration up to a few nodes is cheap: the
+enumerated bank (size 7, a few thousand terms, cached per set of inputs) is shared by every generic composer. The
+composers in the Richter solver:
+
+- **Piecewise** (divide and conquer). A condition from the bank, or a threshold `less(t, c)` on a small bank term
+  with `c` from the data, splits the rows; each side is fitted on its own rows by the leaf synthesizers or a bank
+  term, or split again, a few levels deep. Sides neither leaf fits are followed too, ranked by how many rows one small
+  term already gives. This finds clamps, maxima, medians, tax brackets and region-wise polynomials.
+- **Combination.** `c0 + Σ ci·fi` over bank features, coefficients solved exactly: `2·max(a, b) + 1`.
+- **Inverse.** `outer(inner)` for an outer with a known inverse (reverse, negate): the outputs are mapped back and the
+  inner is fitted on them.
+- **Sum over a list.** `fold(add, c, map(g, xs))`: the values of `g` on the elements seen are the unknowns of a linear
+  system, then `g` is fitted on them (by piecewise, say), so a conditional step need not be enumerated.
+- References to small definitions are bank terms, so `fold(add, length(xs), xs)` is enumerated.
+
 **Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it with
 needs no cuts. The seam between them is a small data set: rows of input values with the output each must give. Each row
 carries the cut's inputs, explicit and implicit, read on the same row. Reduction produces it from the trace; every

@@ -60,8 +60,9 @@ solver is `solvers/richter/`, with a greedy (best-improvement) and an eager (fir
 core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, expressions, evaluations, the trace,
 core/hpp/synthesizers                     reading a cut, fitting a candidate, writing a replacement, inlining a
 core/cpp/...                              call, extracting a cut; the gain, the step finder, the reducer and the
-core/test/{unit,integration}              model solver; the lookup, constant, projection and enumerating
-                                          synthesizers. core/test/main.cpp is the GTest entry
+core/test/{unit,integration}              model solver; the term enumerator and its bank cache; the lookup,
+                                          constant, projection, enumerating, piecewise and inverse synthesizers.
+                                          core/test/main.cpp is the GTest entry
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      the domain's values
   hpp/synthesizers/                       terms proposed from a cut's seen inputs and outputs, one per file
@@ -101,7 +102,10 @@ call can be inlined), or null. The search's strategy is the injected stopper (`e
 - The makefile `find`s every `.cpp` under `core/cpp`, `modules/*/cpp` and `solvers/*/cpp` (one library) and every
   test under each package, and adds `modules/*/hpp` and `solvers/*/hpp` to the include path: a new file, domain or
   solver needs no registering.
-- There is no regression gate yet: the end-to-end cases in `solvers/richter/test/integration/` are the nearest.
+- `make run_benchmark` builds `build/benchmark` (optimized) and runs `solvers/*/test/benchmark/`: composite problems
+  solved end to end by each runtime, each checked on held-out inputs and against a reference size a person would
+  write. It prints one `BENCH <strategy> <problem> solved|UNSOLVED nodes= reference= seconds=` line per run; filter
+  with `--gtest_filter='*Eager/<problem>'`. It is not part of `run_tests` (minutes, not seconds).
 
 ## Code style
 

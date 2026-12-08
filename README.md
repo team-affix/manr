@@ -40,6 +40,12 @@ Then:
 make run_tests
 ```
 
+The benchmark (composite problems solved end to end, checked on held-out inputs and against a reference size):
+
+```bash
+make run_benchmark
+```
+
 ## Docs
 
 - `docs/vision.md`: the goal.

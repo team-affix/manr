@@ -1,0 +1,58 @@
+#ifndef CACHING_ENUMERATOR_HPP
+#define CACHING_ENUMERATOR_HPP
+
+#include <any>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+#include "value_objects/banked_term.hpp"
+#include "value_objects/type.hpp"
+
+// Enumerates the terms over a set of inputs once: the same parameter types and input rows, met again, get the terms
+// enumerated the first time. Every synthesizer that reads the bank shares it.
+template<typename IEnumerateTerms, typename IPrintValue, typename IFindCached, typename IInsertCached>
+struct caching_enumerator {
+    caching_enumerator(IEnumerateTerms& enumerate_terms, IPrintValue& print_value, IFindCached& find_cached,
+                       IInsertCached& insert_cached);
+    const std::vector<banked_term>& enumerate_terms(const std::vector<const type*>& parameter_types,
+                                                    const std::vector<std::vector<std::any>>& inputs) const;
+private:
+    IEnumerateTerms& enumerate_terms_;
+    IPrintValue& print_value_;
+    IFindCached& find_cached_;
+    IInsertCached& insert_cached_;
+};
+
+#define CACHING_ENUMERATOR_TEMPLATE                                                                                 \
+    template<typename IEnumerateTerms, typename IPrintValue, typename IFindCached, typename IInsertCached>
+#define CACHING_ENUMERATOR caching_enumerator<IEnumerateTerms, IPrintValue, IFindCached, IInsertCached>
+
+CACHING_ENUMERATOR_TEMPLATE
+CACHING_ENUMERATOR::caching_enumerator(IEnumerateTerms& enumerate_terms, IPrintValue& print_value,
+                                       IFindCached& find_cached, IInsertCached& insert_cached)
+    : enumerate_terms_(enumerate_terms)
+    , print_value_(print_value)
+    , find_cached_(find_cached)
+    , insert_cached_(insert_cached) {}
+
+CACHING_ENUMERATOR_TEMPLATE
+const std::vector<banked_term>& CACHING_ENUMERATOR::enumerate_terms(
+    const std::vector<const type*>& parameter_types, const std::vector<std::vector<std::any>>& inputs) const {
+    std::string key;
+    for (const type* const parameter_type : parameter_types)
+        key += std::to_string(reinterpret_cast<std::uintptr_t>(parameter_type)) + ",";
+    for (const std::vector<std::any>& row : inputs) {
+        key += "\x1e";
+        for (size_t index = 0; index < parameter_types.size(); ++index)
+            key += print_value_.print_value(parameter_types[index], row[index]) + "\x1f";
+    }
+    const std::vector<banked_term>* const cached = find_cached_.find(key);
+    if (cached != nullptr) return *cached;
+    return insert_cached_.insert(std::move(key), enumerate_terms_.enumerate_terms(parameter_types, inputs));
+}
+
+#undef CACHING_ENUMERATOR_TEMPLATE
+#undef CACHING_ENUMERATOR
+
+#endif

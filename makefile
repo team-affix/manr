@@ -30,7 +30,8 @@ GTEST_SRC = googletest/googletest/src/gtest-all.cc googletest/googlemock/src/gmo
 LIBRARY_SRC      = $(shell find core/cpp modules/*/cpp solvers/*/cpp -name '*.cpp' 2>/dev/null | sort)
 CORE_TEST_SRC    = $(shell find core/test -name '*.cpp' 2>/dev/null | sort)
 MODULES_TEST_SRC = $(shell find modules/test modules/*/test -name '*.cpp' 2>/dev/null | sort)
-SOLVERS_TEST_SRC = $(shell find solvers/test solvers/*/test -name '*.cpp' 2>/dev/null | sort)
+SOLVERS_TEST_SRC = $(shell find solvers/test solvers/*/test -path '*/benchmark' -prune -o -name '*.cpp' -print 2>/dev/null | sort)
+BENCHMARK_SRC    = solvers/test/main.cpp $(shell find solvers/*/test/benchmark -name '*.cpp' 2>/dev/null | sort)
 
 # $(call objs,<variant>,<sources>) -> build/obj/<variant>/<source path>.o
 objs = $(patsubst %,build/obj/$(1)/%.o,$(basename $(2)))
@@ -39,7 +40,7 @@ objs = $(patsubst %,build/obj/$(1)/%.o,$(basename $(2)))
 # Targets
 # ==============================================================================
 
-.PHONY: all library core_debug core_debug_fast run_tests run_valgrind clean
+.PHONY: all library core_debug core_debug_fast run_tests run_benchmark run_valgrind clean
 
 all: library core_debug_fast
 
@@ -52,6 +53,10 @@ run_tests: core_debug_fast
 	./build/core_debug_fast
 	./build/modules_debug_fast
 	./build/solvers_debug_fast
+
+# The benchmark: composite problems solved end to end, optimized, with held-out checks. Not part of run_tests.
+run_benchmark: build/benchmark
+	./build/benchmark
 
 # Memory check: any lost block or memory error fails the run. Still-reachable blocks are Google Mock's own statics.
 VALGRIND = valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=1
@@ -81,7 +86,8 @@ build/obj/$(1)/%.o: %.cc
 	@mkdir -p $$(dir $$@)
 	$(CXX) $(CXXFLAGS) $(3) $(GTEST_CPPFLAGS) -c $$< -o $$@
 
--include $(patsubst %.o,%.d,$(call objs,$(1),$(LIBRARY_SRC) $(CORE_TEST_SRC) $(MODULES_TEST_SRC) $(SOLVERS_TEST_SRC) $(GTEST_SRC)))
+-include $(patsubst %.o,%.d,$(call objs,$(1),$(LIBRARY_SRC) $(CORE_TEST_SRC) $(MODULES_TEST_SRC) $(SOLVERS_TEST_SRC) \
+                                          $(BENCHMARK_SRC) $(GTEST_SRC)))
 endef
 
 # $(1) package, $(2) variant name, $(3) library suffix, $(4) test sources
@@ -99,3 +105,6 @@ $(eval $(call TEST_BINARY,modules,debug,_debug,$(MODULES_TEST_SRC)))
 $(eval $(call TEST_BINARY,modules,debug_fast,_debug_fast,$(MODULES_TEST_SRC)))
 $(eval $(call TEST_BINARY,solvers,debug,_debug,$(SOLVERS_TEST_SRC)))
 $(eval $(call TEST_BINARY,solvers,debug_fast,_debug_fast,$(SOLVERS_TEST_SRC)))
+
+build/benchmark: build/libmanr.a $(call objs,release,$(BENCHMARK_SRC) $(GTEST_SRC))
+	$(CXX) $(CXXFLAGS) -o $@ $(call objs,release,$(BENCHMARK_SRC) $(GTEST_SRC)) -Lbuild -lmanr -lpthread

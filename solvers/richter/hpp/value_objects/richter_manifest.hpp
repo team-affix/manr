@@ -8,11 +8,13 @@
 #include <vector>
 #include "infrastructure/boolean_and_callable.hpp"
 #include "infrastructure/boolean_comparer.hpp"
+#include "infrastructure/boolean_if_callable.hpp"
 #include "infrastructure/boolean_not_callable.hpp"
 #include "infrastructure/boolean_or_callable.hpp"
 #include "infrastructure/boolean_printer.hpp"
 #include "infrastructure/boolean_xor_callable.hpp"
 #include "infrastructure/caching_collector.hpp"
+#include "infrastructure/caching_enumerator.hpp"
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/candidate_fitter.hpp"
@@ -35,12 +37,12 @@
 #include "infrastructure/integer_add_callable.hpp"
 #include "infrastructure/integer_comparer.hpp"
 #include "infrastructure/integer_equal_callable.hpp"
-#include "infrastructure/integer_if_callable.hpp"
 #include "infrastructure/integer_less_callable.hpp"
 #include "infrastructure/integer_linear_solver.hpp"
 #include "infrastructure/integer_multiply_callable.hpp"
 #include "infrastructure/integer_negate_callable.hpp"
 #include "infrastructure/integer_printer.hpp"
+#include "infrastructure/integer_split_finder.hpp"
 #include "infrastructure/integer_subtract_callable.hpp"
 #include "infrastructure/integer_sum_writer.hpp"
 #include "infrastructure/list_comparer.hpp"
@@ -69,6 +71,9 @@
 #include "infrastructure/step_finder.hpp"
 #include "infrastructure/syntax_inliner.hpp"
 #include "infrastructure/syntax_replacer.hpp"
+#include "infrastructure/term_bank_table.hpp"
+#include "infrastructure/term_enumerator.hpp"
+#include "infrastructure/term_reader.hpp"
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/text_comparer.hpp"
 #include "infrastructure/text_concat_callable.hpp"
@@ -86,10 +91,15 @@
 #include "synthesizers/constant_synthesizer.hpp"
 #include "synthesizers/enumerating_synthesizer.hpp"
 #include "synthesizers/integer_affine_synthesizer.hpp"
+#include "synthesizers/integer_combination_synthesizer.hpp"
+#include "synthesizers/integer_multivariate_synthesizer.hpp"
 #include "synthesizers/integer_polynomial_synthesizer.hpp"
+#include "synthesizers/inverse_synthesizer.hpp"
 #include "synthesizers/list_fold_synthesizer.hpp"
 #include "synthesizers/list_map_synthesizer.hpp"
+#include "synthesizers/list_sum_synthesizer.hpp"
 #include "synthesizers/lookup_synthesizer.hpp"
+#include "synthesizers/piecewise_synthesizer.hpp"
 #include "synthesizers/projection_synthesizer.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
@@ -97,9 +107,9 @@
 #include "value_objects/integer_list.hpp"
 #include "value_objects/type.hpp"
 
-// The Richter solver over the integer, boolean, list and text domains: the core's cut replacement, starting from the lookup
-// piecewise, with every domain's primitives and synthesizers. The stopper is the search strategy: the first gaining
-// step or the best one. Constituents are declared in dependency order.
+// The Richter solver over the integer, boolean, list and text domains: the core's cut replacement, starting from the
+// lookup piecewise, with every domain's primitives and synthesizers. The stopper is the search strategy: the first
+// gaining step or the best one. Constituents are declared in dependency order.
 template<typename IStopSearch>
 struct richter_manifest {
     using definition_t = std::shared_ptr<const function_definition>;
@@ -198,27 +208,97 @@ struct richter_manifest {
         using integer_polynomial_synthesizer<integer_linear_solver, integer_sum_writer_t, term_writer_t,
                                              definition_maker_t>::integer_polynomial_synthesizer;
     };
-    struct enumerating_synthesizer_t : enumerating_synthesizer<value_printer_t, term_writer_t, definition_maker_t> {
-        using enumerating_synthesizer<value_printer_t, term_writer_t, definition_maker_t>::enumerating_synthesizer;
+    struct integer_multivariate_synthesizer_t
+        : integer_multivariate_synthesizer<integer_linear_solver, integer_sum_writer_t, term_writer_t,
+                                           definition_maker_t> {
+        using integer_multivariate_synthesizer<integer_linear_solver, integer_sum_writer_t, term_writer_t,
+                                               definition_maker_t>::integer_multivariate_synthesizer;
     };
-    struct element_collector_t : candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t,
-                                                     enumerating_synthesizer_t> {
+    struct term_enumerator_t : term_enumerator<value_printer_t> {
+        using term_enumerator<value_printer_t>::term_enumerator;
+    };
+    struct caching_enumerator_t
+        : caching_enumerator<term_enumerator_t, value_printer_t, term_bank_table, term_bank_table> {
+        using caching_enumerator<term_enumerator_t, value_printer_t, term_bank_table,
+                                 term_bank_table>::caching_enumerator;
+    };
+    struct enumerating_synthesizer_t
+        : enumerating_synthesizer<caching_enumerator_t, value_comparer_t, term_writer_t, definition_maker_t> {
+        using enumerating_synthesizer<caching_enumerator_t, value_comparer_t, term_writer_t,
+                                      definition_maker_t>::enumerating_synthesizer;
+    };
+    struct integer_combination_synthesizer_t
+        : integer_combination_synthesizer<caching_enumerator_t, integer_linear_solver, integer_sum_writer_t,
+                                          term_writer_t, definition_maker_t> {
+        using integer_combination_synthesizer<caching_enumerator_t, integer_linear_solver, integer_sum_writer_t,
+                                              term_writer_t, definition_maker_t>::integer_combination_synthesizer;
+    };
+    struct integer_split_finder_t : integer_split_finder<literal_maker_t> {
+        using integer_split_finder<literal_maker_t>::integer_split_finder;
+    };
+    struct leaf_collector_t
+        : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                              integer_polynomial_synthesizer_t> {
+        using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                                  integer_polynomial_synthesizer_t>::candidate_collector;
+    };
+    struct caching_leaf_collector_t
+        : caching_collector<leaf_collector_t, value_printer_t, candidate_table, candidate_table> {
+        using caching_collector<leaf_collector_t, value_printer_t, candidate_table,
+                                candidate_table>::caching_collector;
+    };
+    struct piecewise_synthesizer_t
+        : piecewise_synthesizer<caching_enumerator_t, caching_leaf_collector_t, integer_split_finder_t,
+                                value_comparer_t, term_reader, term_writer_t, definition_maker_t> {
+        using piecewise_synthesizer<caching_enumerator_t, caching_leaf_collector_t, integer_split_finder_t,
+                                    value_comparer_t, term_reader, term_writer_t,
+                                    definition_maker_t>::piecewise_synthesizer;
+    };
+    struct element_collector_t
+        : candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t,
+                              integer_combination_synthesizer_t, enumerating_synthesizer_t, piecewise_synthesizer_t> {
         using candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t,
-                                  enumerating_synthesizer_t>::candidate_collector;
+                                  integer_combination_synthesizer_t, enumerating_synthesizer_t,
+                                  piecewise_synthesizer_t>::candidate_collector;
+    };
+    struct list_sum_synthesizer_t : list_sum_synthesizer<integer_linear_solver, element_collector_t, literal_maker_t,
+                                                         term_writer_t, definition_maker_t> {
+        using list_sum_synthesizer<integer_linear_solver, element_collector_t, literal_maker_t, term_writer_t,
+                                   definition_maker_t>::list_sum_synthesizer;
     };
     struct list_map_synthesizer_t : list_map_synthesizer<element_collector_t, term_writer_t, definition_maker_t> {
         using list_map_synthesizer<element_collector_t, term_writer_t, definition_maker_t>::list_map_synthesizer;
     };
-    struct list_fold_synthesizer_t : list_fold_synthesizer<literal_maker_t, term_writer_t, definition_maker_t> {
-        using list_fold_synthesizer<literal_maker_t, term_writer_t, definition_maker_t>::list_fold_synthesizer;
+    struct list_fold_synthesizer_t
+        : list_fold_synthesizer<caching_enumerator_t, literal_maker_t, term_writer_t, definition_maker_t> {
+        using list_fold_synthesizer<caching_enumerator_t, literal_maker_t, term_writer_t,
+                                    definition_maker_t>::list_fold_synthesizer;
+    };
+    struct inner_collector_t
+        : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                              integer_polynomial_synthesizer_t, integer_combination_synthesizer_t,
+                              list_map_synthesizer_t, list_fold_synthesizer_t, enumerating_synthesizer_t> {
+        using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
+                                  integer_polynomial_synthesizer_t, integer_combination_synthesizer_t,
+                                  list_map_synthesizer_t, list_fold_synthesizer_t,
+                                  enumerating_synthesizer_t>::candidate_collector;
+    };
+    struct inverse_synthesizer_t
+        : inverse_synthesizer<inner_collector_t, term_reader, term_writer_t, definition_maker_t> {
+        using inverse_synthesizer<inner_collector_t, term_reader, term_writer_t,
+                                  definition_maker_t>::inverse_synthesizer;
     };
     struct candidate_collector_t
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
-                              integer_polynomial_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
-                              enumerating_synthesizer_t> {
+                              integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
+                              integer_combination_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
+                              list_sum_synthesizer_t, enumerating_synthesizer_t, piecewise_synthesizer_t,
+                              inverse_synthesizer_t> {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
-                                  integer_polynomial_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
-                                  enumerating_synthesizer_t>::candidate_collector;
+                                  integer_polynomial_synthesizer_t, integer_multivariate_synthesizer_t,
+                                  integer_combination_synthesizer_t, list_map_synthesizer_t, list_fold_synthesizer_t,
+                                  list_sum_synthesizer_t, enumerating_synthesizer_t,
+                                  piecewise_synthesizer_t, inverse_synthesizer_t>::candidate_collector;
     };
     struct caching_collector_t
         : caching_collector<candidate_collector_t, value_printer_t, candidate_table, candidate_table> {
@@ -293,6 +373,9 @@ struct richter_manifest {
     const type* integer_choice_type_;
     const type* boolean_unary_type_;
     const type* boolean_binary_type_;
+    const type* boolean_choice_type_;
+    const type* list_choice_type_;
+    const type* text_choice_type_;
     const type* list_measure_type_;
     const type* list_unary_type_;
     const type* list_cons_type_;
@@ -320,6 +403,7 @@ struct richter_manifest {
     definition_t boolean_or_;
     definition_t boolean_xor_;
     definition_t boolean_not_;
+    definition_t boolean_if_;
 
     // The list domain's primitives.
     definition_t list_length_;
@@ -327,12 +411,14 @@ struct richter_manifest {
     definition_t list_cons_;
     definition_t list_map_;
     definition_t list_fold_;
+    definition_t list_if_;
 
     // The text domain's primitives.
     definition_t text_concat_;
     definition_t text_length_;
     definition_t text_reverse_;
     definition_t text_upper_;
+    definition_t text_if_;
 
     // The synthesizers, and the search.
     constant_synthesizer_t constant_synthesizer_;
@@ -342,10 +428,24 @@ struct richter_manifest {
     integer_sum_writer_t integer_sum_writer_;
     integer_affine_synthesizer_t integer_affine_synthesizer_;
     integer_polynomial_synthesizer_t integer_polynomial_synthesizer_;
+    integer_multivariate_synthesizer_t integer_multivariate_synthesizer_;
+    term_enumerator_t term_enumerator_;
+    term_bank_table term_bank_table_;
+    caching_enumerator_t caching_enumerator_;
+    term_reader term_reader_;
     enumerating_synthesizer_t enumerating_synthesizer_;
+    integer_combination_synthesizer_t integer_combination_synthesizer_;
+    integer_split_finder_t integer_split_finder_;
+    leaf_collector_t leaf_collector_;
+    candidate_table leaf_table_;
+    caching_leaf_collector_t caching_leaf_collector_;
+    piecewise_synthesizer_t piecewise_synthesizer_;
     element_collector_t element_collector_;
     list_map_synthesizer_t list_map_synthesizer_;
     list_fold_synthesizer_t list_fold_synthesizer_;
+    list_sum_synthesizer_t list_sum_synthesizer_;
+    inner_collector_t inner_collector_;
+    inverse_synthesizer_t inverse_synthesizer_;
     candidate_collector_t candidate_collector_;
     candidate_table candidate_table_;
     caching_collector_t caching_collector_;
@@ -421,6 +521,12 @@ RICHTER_MANIFEST::richter_manifest()
           .parameter_types = {boolean_type_}, .return_type = boolean_type_}}))
     , boolean_binary_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {boolean_type_, boolean_type_}, .return_type = boolean_type_}}))
+    , boolean_choice_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {boolean_type_, boolean_type_, boolean_type_}, .return_type = boolean_type_}}))
+    , list_choice_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {boolean_type_, list_type_, list_type_}, .return_type = list_type_}}))
+    , text_choice_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {boolean_type_, text_type_, text_type_}, .return_type = text_type_}}))
     , list_measure_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {list_type_}, .return_type = integer_type_}}))
     , list_unary_type_(types_.intern(type{.content = function_signature{
@@ -447,13 +553,14 @@ RICHTER_MANIFEST::richter_manifest()
     , integer_negate_(primitive_maker_.make_primitive("negate", integer_unary_type_, integer_negate_callable()))
     , integer_less_(primitive_maker_.make_primitive("less", integer_test_type_, integer_less_callable()))
     , integer_equal_(primitive_maker_.make_primitive("equal", integer_test_type_, integer_equal_callable()))
-    , integer_if_(primitive_maker_.make_primitive("if", integer_choice_type_, integer_if_callable()))
+    , integer_if_(primitive_maker_.make_primitive("if", integer_choice_type_, boolean_if_callable()))
     , boolean_true_(literal_maker_.make_literal(boolean_type_, std::any(true)))
     , boolean_false_(literal_maker_.make_literal(boolean_type_, std::any(false)))
     , boolean_and_(primitive_maker_.make_primitive("and", boolean_binary_type_, boolean_and_callable()))
     , boolean_or_(primitive_maker_.make_primitive("or", boolean_binary_type_, boolean_or_callable()))
     , boolean_xor_(primitive_maker_.make_primitive("xor", boolean_binary_type_, boolean_xor_callable()))
     , boolean_not_(primitive_maker_.make_primitive("not", boolean_unary_type_, boolean_not_callable()))
+    , boolean_if_(primitive_maker_.make_primitive("if", boolean_choice_type_, boolean_if_callable()))
     , list_length_(primitive_maker_.make_primitive("length", list_measure_type_, list_length_callable()))
     , list_reverse_(primitive_maker_.make_primitive("reverse", list_unary_type_, list_reverse_callable()))
     , list_cons_(primitive_maker_.make_primitive("cons", list_cons_type_, list_cons_callable()))
@@ -461,10 +568,12 @@ RICHTER_MANIFEST::richter_manifest()
                                                 list_map_callable<function_applier>(function_applier_)))
     , list_fold_(primitive_maker_.make_primitive("fold", list_fold_type_,
                                                  list_fold_callable<function_applier>(function_applier_)))
+    , list_if_(primitive_maker_.make_primitive("if", list_choice_type_, boolean_if_callable()))
     , text_concat_(primitive_maker_.make_primitive("concat", text_binary_type_, text_concat_callable()))
     , text_length_(primitive_maker_.make_primitive("text_length", text_measure_type_, text_length_callable()))
     , text_reverse_(primitive_maker_.make_primitive("text_reverse", text_unary_type_, text_reverse_callable()))
     , text_upper_(primitive_maker_.make_primitive("upper", text_unary_type_, text_upper_callable()))
+    , text_if_(primitive_maker_.make_primitive("if", text_choice_type_, boolean_if_callable()))
     , constant_synthesizer_(value_comparer_, literal_maker_, term_writer_, definition_maker_)
     , projection_synthesizer_(value_comparer_, term_writer_, definition_maker_)
     , lookup_synthesizer_(value_printer_, literal_maker_, case_maker_, names_, term_writer_, definition_maker_)
@@ -474,21 +583,50 @@ RICHTER_MANIFEST::richter_manifest()
                                   integer_type_)
     , integer_polynomial_synthesizer_(integer_linear_solver_, integer_sum_writer_, term_writer_, definition_maker_,
                                       integer_type_, integer_multiply_)
-    , enumerating_synthesizer_(value_printer_, term_writer_, definition_maker_,
-                               std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
-                                                         integer_add_, integer_subtract_, integer_multiply_,
-                                                         integer_negate_, integer_less_, integer_equal_, integer_if_,
-                                                         boolean_and_, boolean_or_, boolean_xor_, boolean_not_,
-                                                         list_length_, list_reverse_, list_cons_, text_concat_,
-                                                         text_length_, text_reverse_, text_upper_})
-    , element_collector_(integer_affine_synthesizer_, integer_polynomial_synthesizer_, enumerating_synthesizer_)
+    , integer_multivariate_synthesizer_(integer_linear_solver_, integer_sum_writer_, term_writer_, definition_maker_,
+                                        integer_type_, integer_multiply_)
+    , term_enumerator_(value_printer_,
+                       std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
+                                                 integer_add_, integer_subtract_, integer_multiply_, integer_negate_,
+                                                 integer_less_, integer_equal_, integer_if_, boolean_and_, boolean_or_,
+                                                 boolean_xor_, boolean_not_, list_length_, list_reverse_, list_cons_,
+                                                 text_concat_, text_length_, text_reverse_, text_upper_, list_map_,
+                                                 list_fold_},
+                       std::vector<definition_t>{integer_add_, integer_multiply_, integer_negate_})
+    , term_bank_table_()
+    , caching_enumerator_(term_enumerator_, value_printer_, term_bank_table_, term_bank_table_)
+    , term_reader_()
+    , enumerating_synthesizer_(caching_enumerator_, value_comparer_, term_writer_, definition_maker_)
+    , integer_combination_synthesizer_(caching_enumerator_, integer_linear_solver_, integer_sum_writer_,
+                                       term_writer_, definition_maker_, integer_type_)
+    , integer_split_finder_(literal_maker_, integer_type_, integer_less_)
+    , leaf_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
+                      integer_polynomial_synthesizer_)
+    , leaf_table_()
+    , caching_leaf_collector_(leaf_collector_, value_printer_, leaf_table_, leaf_table_)
+    , piecewise_synthesizer_(caching_enumerator_, caching_leaf_collector_, integer_split_finder_, value_comparer_,
+                             term_reader_, term_writer_, definition_maker_, boolean_type_, std::any(true),
+                             std::vector<definition_t>{integer_if_, boolean_if_, list_if_, text_if_})
+    , element_collector_(integer_affine_synthesizer_, integer_polynomial_synthesizer_,
+                         integer_combination_synthesizer_, enumerating_synthesizer_, piecewise_synthesizer_)
     , list_map_synthesizer_(element_collector_, term_writer_, definition_maker_, integer_type_, list_type_, list_map_)
-    , list_fold_synthesizer_(literal_maker_, term_writer_, definition_maker_, integer_type_, list_type_, list_fold_,
-                             std::vector<definition_t>{integer_add_, integer_multiply_},
+    , list_fold_synthesizer_(caching_enumerator_, literal_maker_, term_writer_, definition_maker_, integer_type_,
+                             list_type_, list_fold_, std::vector<definition_t>{integer_add_, integer_multiply_},
                              std::vector<integer>{integer(0), integer(1)})
+    , list_sum_synthesizer_(integer_linear_solver_, element_collector_, literal_maker_, term_writer_, definition_maker_,
+                            integer_type_, list_type_, integer_add_, list_map_, list_fold_)
+    , inner_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
+                       integer_polynomial_synthesizer_, integer_combination_synthesizer_, list_map_synthesizer_,
+                       list_fold_synthesizer_, enumerating_synthesizer_)
+    , inverse_synthesizer_(inner_collector_, term_reader_, term_writer_, definition_maker_,
+                           std::vector<typename inverse_synthesizer_t::pair_t>{{list_reverse_, list_reverse_},
+                                                                      {integer_negate_, integer_negate_},
+                                                                      {text_reverse_, text_reverse_}})
     , candidate_collector_(constant_synthesizer_, projection_synthesizer_, integer_affine_synthesizer_,
-                           integer_polynomial_synthesizer_, list_map_synthesizer_, list_fold_synthesizer_,
-                           enumerating_synthesizer_)
+                           integer_polynomial_synthesizer_, integer_multivariate_synthesizer_,
+                           integer_combination_synthesizer_, list_map_synthesizer_, list_fold_synthesizer_,
+                           list_sum_synthesizer_, enumerating_synthesizer_, piecewise_synthesizer_,
+                           inverse_synthesizer_)
     , candidate_table_()
     , caching_collector_(candidate_collector_, value_printer_, candidate_table_, candidate_table_)
     , stopper_()

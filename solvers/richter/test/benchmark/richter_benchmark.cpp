@@ -1,0 +1,361 @@
+#include <algorithm>
+#include <any>
+#include <chrono>
+#include <cstddef>
+#include <functional>
+#include <iostream>
+#include <random>
+#include <string>
+#include <typeindex>
+#include <vector>
+#include <gtest/gtest.h>
+#include "runtime/richter_eager_runtime.hpp"
+#include "runtime/richter_greedy_runtime.hpp"
+#include "value_objects/example.hpp"
+#include "value_objects/integer.hpp"
+#include "value_objects/integer_list.hpp"
+
+namespace {
+
+using inputs_t = std::vector<std::any>;
+using target_t = std::function<std::any(const inputs_t&)>;
+
+// One problem: a hidden function, the inputs it is shown on, the inputs held out, and the size of a model a person
+// would write (the reference size). Solved means every held-out output is right.
+struct problem {
+    std::string name;
+    std::vector<std::type_index> input_types;
+    std::type_index output_type;
+    target_t target;
+    std::vector<inputs_t> shown;
+    std::vector<inputs_t> held_out;
+    size_t reference_size;
+};
+
+std::any I(long long value) { return std::any(integer(value)); }
+std::any B(bool value) { return std::any(value); }
+std::any L(integer_list value) { return std::any(std::move(value)); }
+std::any T(std::string value) { return std::any(std::move(value)); }
+long long i(const std::any& value) { return static_cast<long long>(std::any_cast<const integer&>(value)); }
+bool b(const std::any& value) { return std::any_cast<bool>(value); }
+const integer_list& l(const std::any& value) { return std::any_cast<const integer_list&>(value); }
+const std::string& t(const std::any& value) { return std::any_cast<const std::string&>(value); }
+
+std::type_index integer_index = typeid(integer);
+std::type_index boolean_index = typeid(bool);
+std::type_index list_index = typeid(integer_list);
+std::type_index text_index = typeid(std::string);
+
+std::vector<inputs_t> integers_1(long long from, long long to) {
+    std::vector<inputs_t> made;
+    for (long long x = from; x <= to; ++x) made.push_back({I(x)});
+    return made;
+}
+std::vector<inputs_t> integers_2(long long from, long long to) {
+    std::vector<inputs_t> made;
+    for (long long x = from; x <= to; ++x)
+        for (long long y = from; y <= to; ++y) made.push_back({I(x), I(y)});
+    return made;
+}
+std::vector<inputs_t> integers_3(long long from, long long to) {
+    std::vector<inputs_t> made;
+    for (long long x = from; x <= to; ++x)
+        for (long long y = from; y <= to; ++y)
+            for (long long z = from; z <= to; ++z) made.push_back({I(x), I(y), I(z)});
+    return made;
+}
+std::vector<inputs_t> booleans(size_t count) {
+    std::vector<inputs_t> made;
+    for (size_t bits = 0; bits < (size_t(1) << count); ++bits) {
+        inputs_t row;
+        for (size_t index = 0; index < count; ++index) row.push_back(B(((bits >> index) & 1) == 1));
+        made.push_back(row);
+    }
+    return made;
+}
+std::vector<inputs_t> lists(unsigned seed, size_t count) {
+    std::mt19937 generator(seed);
+    std::uniform_int_distribution<int> lengths(0, 5);
+    std::uniform_int_distribution<int> values(-5, 9);
+    std::vector<inputs_t> made{{L({})}};
+    while (made.size() < count) {
+        integer_list made_list;
+        const int length = lengths(generator);
+        for (int index = 0; index < length; ++index) made_list.push_back(integer(values(generator)));
+        made.push_back({L(made_list)});
+    }
+    return made;
+}
+std::vector<inputs_t> texts() {
+    std::vector<inputs_t> made;
+    for (const char* word : {"", "a", "ab", "hey", "abc", "hello", "Mixed", "x y"}) made.push_back({T(word)});
+    return made;
+}
+
+std::vector<problem> problems() {
+    std::vector<problem> made;
+    const auto one = integers_1(-6, 8);
+    const std::vector<inputs_t> one_out{{I(-25)}, {I(17)}, {I(40)}};
+    const auto two = integers_2(-3, 4);
+    const std::vector<inputs_t> two_out{{I(10), I(-7)}, {I(-9), I(12)}, {I(20), I(20)}, {I(-15), I(-30)}};
+    const auto three = integers_3(-2, 2);
+    const std::vector<inputs_t> three_out{{I(10), I(-7), I(3)}, {I(-9), I(12), I(40)}, {I(5), I(5), I(-5)}};
+    const std::vector<inputs_t> list_out{{L({7, -3, 2, 2, 8, 1})}, {L({20})}, {L({-4, -4})}};
+    const std::vector<inputs_t> text_out{{T("Zebra")}, {T("qq")}, {T("long word")}};
+    const auto add_one = [&](std::string name, std::vector<std::type_index> in, std::type_index out, target_t target,
+                             std::vector<inputs_t> shown, std::vector<inputs_t> held_out, size_t size) {
+        made.push_back(problem{name, in, out, target, shown, held_out, size});
+    };
+    // Integers, one input.
+    add_one("square_or_shift", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) < 3 ? i(x[0]) * i(x[0]) : i(x[0]) + 10); }, one, one_out, 10);
+    add_one("abs_plus_square", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(std::abs(i(x[0])) + i(x[0]) * i(x[0])); }, one, one_out, 11);
+    add_one("distance_from_three", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(std::abs(i(x[0]) - 3)); }, one, one_out, 10);
+    add_one("cube_minus_x", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * i(x[0]) * i(x[0]) - i(x[0])); }, one, one_out, 7);
+    add_one("clamp_0_5", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(std::clamp(i(x[0]), 0LL, 5LL)); }, one, one_out, 11);
+    add_one("sign", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) < 0 ? -1 : (i(x[0]) > 0 ? 1 : 0)); }, one, one_out, 11);
+    add_one("max_of_square_and_line", {integer_index}, integer_index,
+            [](const inputs_t& x) { return I(std::max(i(x[0]) * i(x[0]), 2 * i(x[0]) + 3)); }, one, one_out, 16);
+    // Integers, two inputs.
+    add_one("twice_max_plus_one", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(2 * std::max(i(x[0]), i(x[1])) + 1); }, two, two_out, 10);
+    add_one("absolute_difference", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(std::abs(i(x[0]) - i(x[1]))); }, two, two_out, 10);
+    add_one("product_plus_sum", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * i(x[1]) + i(x[0]) + i(x[1])); }, two, two_out, 7);
+    add_one("square_of_sum", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I((i(x[0]) + i(x[1])) * (i(x[0]) + i(x[1]))); }, two, two_out, 7);
+    add_one("sum_of_squares", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * i(x[0]) + i(x[1]) * i(x[1])); }, two, two_out, 7);
+    add_one("quadratic_form", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * i(x[0]) + i(x[1]) * i(x[1]) + i(x[0]) * i(x[1])); }, two,
+            two_out, 11);
+    add_one("product_or_sum", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) < i(x[1]) ? i(x[0]) * i(x[1]) : i(x[0]) + i(x[1])); }, two,
+            two_out, 11);
+    add_one("min_times_three_minus_max", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) {
+                return I(3 * std::min(i(x[0]), i(x[1])) - std::max(i(x[0]), i(x[1])));
+            },
+            two, two_out, 18);
+    // Integers, three inputs.
+    add_one("max_of_three", {integer_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(std::max({i(x[0]), i(x[1]), i(x[2])})); }, three, three_out, 16);
+    add_one("median_of_three", {integer_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) {
+                std::vector<long long> sorted{i(x[0]), i(x[1]), i(x[2])};
+                std::sort(sorted.begin(), sorted.end());
+                return I(sorted[1]);
+            },
+            three, three_out, 26);
+    add_one("product_plus_third", {integer_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * i(x[1]) + i(x[2])); }, three, three_out, 5);
+    add_one("sum_times_third", {integer_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I((i(x[0]) + i(x[1])) * i(x[2])); }, three, three_out, 5);
+    add_one("choose_by_sign", {integer_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) < 0 ? i(x[1]) - i(x[2]) : i(x[1]) * i(x[2])); }, three,
+            three_out, 11);
+    // Booleans.
+    add_one("choice_of_operation", {boolean_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(b(x[0]) ? i(x[1]) + i(x[2]) : i(x[1]) * i(x[2])); },
+            [] {
+                std::vector<inputs_t> made_rows;
+                for (bool op : {false, true})
+                    for (long long y = -2; y <= 3; ++y)
+                        for (long long z = -2; z <= 3; ++z) made_rows.push_back({B(op), I(y), I(z)});
+                return made_rows;
+            }(),
+            {{B(true), I(30), I(12)}, {B(false), I(6), I(7)}}, 8);
+    add_one("majority", {boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(b(x[0]) + b(x[1]) + b(x[2]) >= 2); }, booleans(3), booleans(3), 9);
+    add_one("parity_of_three", {boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(b(x[0]) != b(x[1]) != b(x[2])); }, booleans(3), booleans(3), 5);
+    add_one("multiplexer", {boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(b(x[0]) ? b(x[1]) : b(x[2])); }, booleans(3), booleans(3), 8);
+    add_one("parity_of_four", {boolean_index, boolean_index, boolean_index, boolean_index}, boolean_index,
+            [](const inputs_t& x) { return B(b(x[0]) != b(x[1]) != b(x[2]) != b(x[3])); }, booleans(4), booleans(4),
+            7);
+    // Lists.
+    add_one("sum_of_list_squares", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long sum = 0;
+                for (const integer& element : l(x[0])) sum += static_cast<long long>(element * element);
+                return I(sum);
+            },
+            lists(1, 10), list_out, 9);
+    add_one("twice_length_plus_one", {list_index}, integer_index,
+            [](const inputs_t& x) { return I(2 * static_cast<long long>(l(x[0]).size()) + 1); }, lists(2, 8), list_out,
+            6);
+    add_one("sum_plus_length", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long sum = 0;
+                for (const integer& element : l(x[0])) sum += static_cast<long long>(element);
+                return I(sum + static_cast<long long>(l(x[0]).size()));
+            },
+            lists(3, 10), list_out, 7);
+    add_one("product_of_list", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                integer product = 1;
+                for (const integer& element : l(x[0])) product *= element;
+                return std::any(product);
+            },
+            lists(4, 10), list_out, 4);
+    add_one("map_square", {list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list mapped;
+                for (const integer& element : l(x[0])) mapped.push_back(element * element);
+                return L(mapped);
+            },
+            lists(5, 8), list_out, 6);
+    add_one("reverse_of_doubled", {list_index}, list_index,
+            [](const inputs_t& x) {
+                integer_list mapped;
+                for (const integer& element : l(x[0])) mapped.insert(mapped.begin(), 2 * element);
+                return L(mapped);
+            },
+            lists(6, 8), list_out, 8);
+    // Text.
+    add_one("shout_then_echo", {text_index}, text_index,
+            [](const inputs_t& x) {
+                std::string upper = t(x[0]);
+                for (char& character : upper) character = static_cast<char>(std::toupper(character));
+                return T(upper + t(x[0]));
+            },
+            texts(), text_out, 4);
+    add_one("twice_text_length", {text_index}, integer_index,
+            [](const inputs_t& x) { return I(2 * static_cast<long long>(t(x[0]).size())); }, texts(), text_out, 4);
+    add_one("reverse_shout", {text_index}, text_index,
+            [](const inputs_t& x) {
+                std::string upper(t(x[0]).rbegin(), t(x[0]).rend());
+                for (char& character : upper) character = static_cast<char>(std::toupper(character));
+                return T(upper);
+            },
+            texts(), text_out, 3);
+    // Composites: several regions, nested calls and folds with conditions.
+    const auto wide = integers_1(-15, 20);
+    const std::vector<inputs_t> wide_out{{I(-40)}, {I(-9)}, {I(2)}, {I(33)}};
+    add_one("three_piece_polynomial", {integer_index}, integer_index,
+            [](const inputs_t& x) {
+                const long long v = i(x[0]);
+                return I(v < 0 ? v * v + 1 : (v < 5 ? 3 * v - 2 : v * v * v - v));
+            },
+            wide, wide_out, 25);
+    add_one("tax_brackets", {integer_index}, integer_index,
+            [](const inputs_t& x) {
+                const long long v = i(x[0]);
+                return I(v < 10 ? 0 : (v < 30 ? 2 * v - 20 : 4 * v - 80));
+            },
+            integers_1(0, 45), {{I(100)}, {I(12)}, {I(-3)}}, 19);
+    add_one("six_regions", {integer_index}, integer_index,
+            [](const inputs_t& x) {
+                const long long v = i(x[0]);
+                if (v < -8) return I(2 * v + 5);
+                if (v < -3) return I(v * v);
+                if (v < 0) return I(-v);
+                if (v < 4) return I(v * v * v);
+                if (v < 10) return I(3 * v - 1);
+                return I(50);
+            },
+            wide, wide_out, 41);
+    add_one("clamp_product", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(std::clamp(i(x[0]) * i(x[1]), -6LL, 6LL)); }, integers_2(-4, 5),
+            two_out, 17);
+    add_one("bilinear_regions", {integer_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) {
+                return I(i(x[0]) < i(x[1]) ? i(x[0]) * i(x[2]) + i(x[1]) : i(x[1]) * i(x[1]) - i(x[2]));
+            },
+            three, three_out, 14);
+    add_one("cubic_in_three", {integer_index, integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) { return I(i(x[0]) * i(x[1]) * i(x[2]) + i(x[0]) * i(x[0]) - 2 * i(x[1]) + 3); },
+            three, three_out, 15);
+    add_one("quadrants", {integer_index, integer_index}, integer_index,
+            [](const inputs_t& x) {
+                const long long u = i(x[0]);
+                const long long v = i(x[1]);
+                if (u < 0) return I(v < 0 ? u * v + 1 : v - u * u);
+                if (v < 0) return I(u * u * v);
+                return I(u < v ? u + 2 * v : u * v - v);
+            },
+            integers_2(-5, 5), two_out, 41);
+    add_one("sum_of_positive_squares", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long sum = 0;
+                for (const integer& element : l(x[0]))
+                    if (element > 0) sum += static_cast<long long>(element * element);
+                return I(sum);
+            },
+            lists(7, 40), list_out, 14);
+    add_one("count_above_two", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long count = 0;
+                for (const integer& element : l(x[0])) count += element > 2 ? 1 : 0;
+                return I(count);
+            },
+            lists(8, 40), list_out, 12);
+    add_one("sum_of_odd_images", {list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long sum = 0;
+                for (const integer& element : l(x[0])) sum += 2 * static_cast<long long>(element) + 1;
+                return I(sum);
+            },
+            lists(9, 12), list_out, 11);
+    add_one("shout_reverse_echo", {text_index}, text_index,
+            [](const inputs_t& x) {
+                std::string upper(t(x[0]).rbegin(), t(x[0]).rend());
+                for (char& character : upper) character = static_cast<char>(std::toupper(character));
+                return T(upper + t(x[0]));
+            },
+            texts(), text_out, 5);
+    return made;
+}
+
+struct RichterBenchmark : public ::testing::TestWithParam<problem> {
+    template<typename runtime_t>
+    void run(const char* strategy) {
+        const problem& solved = GetParam();
+        runtime_t sut;
+        std::vector<example> examples;
+        for (const inputs_t& inputs : solved.shown)
+            examples.push_back(example{.inputs = inputs, .output = solved.target(inputs)});
+        const auto start = std::chrono::steady_clock::now();
+        const bool found = sut.solve(examples, solved.input_types, solved.output_type);
+        const double seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        ASSERT_TRUE(found);
+        size_t right = 0;
+        for (const inputs_t& inputs : solved.held_out) {
+            const std::any expected = solved.target(inputs);
+            const std::any got = sut.run(inputs);
+            const bool same = solved.output_type == integer_index ? i(got) == i(expected)
+                              : solved.output_type == boolean_index ? b(got) == b(expected)
+                              : solved.output_type == list_index    ? l(got) == l(expected)
+                                                                    : t(got) == t(expected);
+            right += same ? 1 : 0;
+        }
+        const bool generalizes = right == solved.held_out.size();
+        std::cout << "BENCH " << strategy << " " << solved.name << " " << (generalizes ? "solved" : "UNSOLVED")
+                  << " nodes=" << sut.count_nodes() << " reference=" << solved.reference_size
+                  << " seconds=" << seconds << "\n";
+        if (!generalizes || sut.count_nodes() > solved.reference_size) std::cout << sut.print();
+        EXPECT_TRUE(generalizes);
+        EXPECT_LE(sut.count_nodes(), solved.reference_size);
+    }
+};
+
+}
+
+TEST_P(RichterBenchmark, Eager) {
+    run<richter_eager_runtime>("eager");
+}
+
+TEST_P(RichterBenchmark, Greedy) {
+    run<richter_greedy_runtime>("greedy");
+}
+
+INSTANTIATE_TEST_SUITE_P(Problems, RichterBenchmark, ::testing::ValuesIn(problems()),
+                         [](const ::testing::TestParamInfo<problem>& info) { return info.param.name; });
