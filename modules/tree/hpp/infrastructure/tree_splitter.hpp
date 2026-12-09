@@ -3,11 +3,11 @@
 
 #include <any>
 #include <optional>
-#include "value_objects/value_split.hpp"
+#include "value_objects/recursion_value_split.hpp"
 
 // Splits a tree node into its integer and its left and right subtrees; the empty tree does not split.
 struct tree_splitter {
-    std::optional<value_split> split_value(const std::any& split) const;
+    std::optional<recursion_value_split> split_value(const std::any& split) const;
 };
 
 #endif

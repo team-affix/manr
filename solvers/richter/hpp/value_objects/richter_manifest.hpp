@@ -15,15 +15,15 @@
 #include "infrastructure/boolean_printer.hpp"
 #include "infrastructure/boolean_xor_callable.hpp"
 #include "infrastructure/caching_collector.hpp"
-#include "infrastructure/caching_enumerator.hpp"
-#include "infrastructure/case_rewriter.hpp"
+#include "infrastructure/default_caching_enumerator.hpp"
+#include "rules/default_case_rewriter.hpp"
 #include "infrastructure/rewrite_collector.hpp"
 #include "rules/boolean_case_rewriter.hpp"
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/candidate_table.hpp"
-#include "infrastructure/case_maker.hpp"
+#include "infrastructure/default_case_maker.hpp"
 #include "infrastructure/cut_finder.hpp"
 #include "infrastructure/cut_reader.hpp"
 #include "infrastructure/cut_replacer.hpp"
@@ -62,7 +62,7 @@
 #include "infrastructure/integer_subtract_callable.hpp"
 #include "infrastructure/integer_sum_writer.hpp"
 #include "infrastructure/list_comparer.hpp"
-#include "infrastructure/function_enumerator.hpp"
+#include "infrastructure/default_function_enumerator.hpp"
 #include "infrastructure/list_append_callable.hpp"
 #include "infrastructure/list_cons_callable.hpp"
 #include "infrastructure/list_drop_callable.hpp"
@@ -82,18 +82,20 @@
 #include "infrastructure/tree_comparer.hpp"
 #include "infrastructure/tree_fold_callable.hpp"
 #include "infrastructure/tree_splitter.hpp"
-#include "infrastructure/definition_unwrapper.hpp"
+#include "infrastructure/default_definition_unwrapper.hpp"
 #include "infrastructure/list_foldr_callable.hpp"
 #include "infrastructure/list_splitter.hpp"
 #include "infrastructure/loop_recur_callable.hpp"
 #include "infrastructure/loop_splitter.hpp"
+#include "infrastructure/integer_digit_splitter.hpp"
+#include "infrastructure/integer_digits_callable.hpp"
 #include "infrastructure/tree_left_callable.hpp"
 #include "infrastructure/tree_node_callable.hpp"
 #include "infrastructure/tree_printer.hpp"
 #include "infrastructure/tree_right_callable.hpp"
 #include "infrastructure/tree_value_callable.hpp"
 #include "infrastructure/list_reverse_callable.hpp"
-#include "infrastructure/literal_maker.hpp"
+#include "infrastructure/default_literal_maker.hpp"
 #include "infrastructure/model_printer.hpp"
 #include "infrastructure/model_solver.hpp"
 #include "infrastructure/model_tracer.hpp"
@@ -112,11 +114,11 @@
 #include "infrastructure/step_finder.hpp"
 #include "infrastructure/syntax_inliner.hpp"
 #include "infrastructure/syntax_replacer.hpp"
-#include "infrastructure/term_bank_table.hpp"
-#include "infrastructure/term_enumerator.hpp"
+#include "infrastructure/default_term_bank_table.hpp"
+#include "infrastructure/default_term_enumerator.hpp"
 #include "infrastructure/term_reader.hpp"
-#include "infrastructure/term_inliner.hpp"
-#include "infrastructure/partial_maker.hpp"
+#include "infrastructure/default_term_inliner.hpp"
+#include "infrastructure/default_partial_maker.hpp"
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/text_comparer.hpp"
 #include "infrastructure/text_concat_callable.hpp"
@@ -131,26 +133,26 @@
 #include "infrastructure/type_registrar.hpp"
 #include "infrastructure/value_comparer.hpp"
 #include "infrastructure/value_printer.hpp"
-#include "synthesizers/constant_synthesizer.hpp"
-#include "synthesizers/enumerating_synthesizer.hpp"
+#include "synthesizers/default_constant_synthesizer.hpp"
+#include "synthesizers/default_enumerating_synthesizer.hpp"
 #include "synthesizers/integer_affine_synthesizer.hpp"
 #include "synthesizers/integer_combination_synthesizer.hpp"
 #include "synthesizers/integer_multivariate_synthesizer.hpp"
 #include "synthesizers/integer_polynomial_synthesizer.hpp"
-#include "synthesizers/inverse_synthesizer.hpp"
+#include "synthesizers/default_inverse_synthesizer.hpp"
 #include "synthesizers/list_fold_synthesizer.hpp"
 #include "synthesizers/list_map_synthesizer.hpp"
 #include "synthesizers/list_enumerated_sum_synthesizer.hpp"
 #include "synthesizers/list_zip_synthesizer.hpp"
 #include "synthesizers/list_sum_synthesizer.hpp"
-#include "synthesizers/lookup_synthesizer.hpp"
-#include "synthesizers/piecewise_synthesizer.hpp"
-#include "synthesizers/projection_synthesizer.hpp"
-#include "synthesizers/decomposing_synthesizer.hpp"
+#include "synthesizers/default_lookup_synthesizer.hpp"
+#include "synthesizers/default_piecewise_synthesizer.hpp"
+#include "synthesizers/default_projection_synthesizer.hpp"
+#include "synthesizers/default_decomposing_synthesizer.hpp"
 #include "synthesizers/recursion_synthesizer.hpp"
-#include "synthesizers/history_synthesizer.hpp"
-#include "synthesizers/pair_synthesizer.hpp"
-#include "synthesizers/loop_synthesizer.hpp"
+#include "synthesizers/recursion_history_synthesizer.hpp"
+#include "synthesizers/recursion_pair_synthesizer.hpp"
+#include "synthesizers/recursion_loop_synthesizer.hpp"
 #include "synthesizers/list_filter_synthesizer.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
@@ -202,6 +204,9 @@ inline constexpr size_t k_richter_program_steps = 400;
 // pair, in its pair synthesizer.
 inline constexpr size_t k_richter_loop_part_size = 3;
 inline constexpr size_t k_richter_part_term_size = 5;
+// The largest step searched for a recursion whose step the data does not show.
+inline constexpr size_t k_richter_searched_step_size = 7;
+inline constexpr size_t k_richter_searched_steps = 4000;
 
 // The Richter solver over the integer, boolean, list and text domains: the core's cut replacement, starting from the
 // lookup piecewise, with every domain's primitives and synthesizers. The stopper is the search strategy: the first
@@ -272,30 +277,32 @@ struct richter_manifest {
     struct term_writer_t : term_writer<id_maker> {
         using term_writer<id_maker>::term_writer;
     };
-    struct literal_maker_t : literal_maker<value_printer_t, type_pool, primitive_maker> {
-        using literal_maker<value_printer_t, type_pool, primitive_maker>::literal_maker;
+    struct literal_maker_t : default_literal_maker<value_printer_t, type_pool, primitive_maker> {
+        using default_literal_maker<value_printer_t, type_pool, primitive_maker>::default_literal_maker;
     };
-    struct partial_maker_t : partial_maker<type_pool, primitive_maker> {
-        using partial_maker<type_pool, primitive_maker>::partial_maker;
+    struct partial_maker_t : default_partial_maker<type_pool, primitive_maker> {
+        using default_partial_maker<type_pool, primitive_maker>::default_partial_maker;
     };
-    struct term_inliner_t : term_inliner<term_reader> {
-        using term_inliner<term_reader>::term_inliner;
+    struct term_inliner_t : default_term_inliner<term_reader> {
+        using default_term_inliner<term_reader>::default_term_inliner;
     };
-    struct case_maker_t : case_maker<value_comparer_t, function_applier, type_pool, primitive_maker> {
-        using case_maker<value_comparer_t, function_applier, type_pool, primitive_maker>::case_maker;
+    struct case_maker_t : default_case_maker<value_comparer_t, function_applier, type_pool, primitive_maker> {
+        using default_case_maker<value_comparer_t, function_applier, type_pool, primitive_maker>::default_case_maker;
     };
     struct constant_synthesizer_t
-        : constant_synthesizer<value_comparer_t, literal_maker_t, term_writer_t, definition_maker_t> {
-        using constant_synthesizer<value_comparer_t, literal_maker_t, term_writer_t,
-                                   definition_maker_t>::constant_synthesizer;
+        : default_constant_synthesizer<value_comparer_t, literal_maker_t, term_writer_t, definition_maker_t> {
+        using default_constant_synthesizer<value_comparer_t, literal_maker_t, term_writer_t,
+                                   definition_maker_t>::default_constant_synthesizer;
     };
-    struct projection_synthesizer_t : projection_synthesizer<value_comparer_t, term_writer_t, definition_maker_t> {
-        using projection_synthesizer<value_comparer_t, term_writer_t, definition_maker_t>::projection_synthesizer;
+    struct projection_synthesizer_t
+        : default_projection_synthesizer<value_comparer_t, term_writer_t, definition_maker_t> {
+        using default_projection_synthesizer<value_comparer_t, term_writer_t,
+                                             definition_maker_t>::default_projection_synthesizer;
     };
-    struct lookup_synthesizer_t : lookup_synthesizer<value_printer_t, literal_maker_t, case_maker_t, name_maker,
+    struct lookup_synthesizer_t : default_lookup_synthesizer<value_printer_t, literal_maker_t, case_maker_t, name_maker,
                                                      term_writer_t, definition_maker_t> {
-        using lookup_synthesizer<value_printer_t, literal_maker_t, case_maker_t, name_maker, term_writer_t,
-                                 definition_maker_t>::lookup_synthesizer;
+        using default_lookup_synthesizer<value_printer_t, literal_maker_t, case_maker_t, name_maker, term_writer_t,
+                                 definition_maker_t>::default_lookup_synthesizer;
     };
     struct integer_sum_writer_t : integer_sum_writer<literal_maker_t> {
         using integer_sum_writer<literal_maker_t>::integer_sum_writer;
@@ -317,21 +324,23 @@ struct richter_manifest {
         using integer_multivariate_synthesizer<integer_linear_solver, integer_sum_writer_t, term_writer_t,
                                                definition_maker_t>::integer_multivariate_synthesizer;
     };
-    struct term_enumerator_t : term_enumerator<value_printer_t, reference_body_measurer> {
-        using term_enumerator<value_printer_t, reference_body_measurer>::term_enumerator;
+    struct term_enumerator_t : default_term_enumerator<value_printer_t, reference_body_measurer> {
+        using default_term_enumerator<value_printer_t, reference_body_measurer>::default_term_enumerator;
     };
-    struct function_enumerator_t : function_enumerator<term_enumerator_t, term_writer_t, definition_maker_t> {
-        using function_enumerator<term_enumerator_t, term_writer_t, definition_maker_t>::function_enumerator;
+    struct function_enumerator_t : default_function_enumerator<term_enumerator_t, term_writer_t, definition_maker_t> {
+        using default_function_enumerator<term_enumerator_t, term_writer_t,
+                                          definition_maker_t>::default_function_enumerator;
     };
     struct caching_enumerator_t
-        : caching_enumerator<term_enumerator_t, value_printer_t, term_bank_table, term_bank_table> {
-        using caching_enumerator<term_enumerator_t, value_printer_t, term_bank_table,
-                                 term_bank_table>::caching_enumerator;
+        : default_caching_enumerator<term_enumerator_t, value_printer_t, default_term_bank_table,
+                                     default_term_bank_table> {
+        using default_caching_enumerator<term_enumerator_t, value_printer_t, default_term_bank_table,
+                                 default_term_bank_table>::default_caching_enumerator;
     };
     struct enumerating_synthesizer_t
-        : enumerating_synthesizer<caching_enumerator_t, value_comparer_t, term_writer_t, definition_maker_t> {
-        using enumerating_synthesizer<caching_enumerator_t, value_comparer_t, term_writer_t,
-                                      definition_maker_t>::enumerating_synthesizer;
+        : default_enumerating_synthesizer<caching_enumerator_t, value_comparer_t, term_writer_t, definition_maker_t> {
+        using default_enumerating_synthesizer<caching_enumerator_t, value_comparer_t, term_writer_t,
+                                      definition_maker_t>::default_enumerating_synthesizer;
     };
     struct integer_combination_synthesizer_t
         : integer_combination_synthesizer<caching_enumerator_t, integer_linear_solver, integer_sum_writer_t,
@@ -354,11 +363,11 @@ struct richter_manifest {
                                 candidate_table>::caching_collector;
     };
     struct piecewise_synthesizer_t
-        : piecewise_synthesizer<caching_enumerator_t, caching_leaf_collector_t, integer_split_finder_t,
+        : default_piecewise_synthesizer<caching_enumerator_t, caching_leaf_collector_t, integer_split_finder_t,
                                 value_comparer_t, term_reader, term_writer_t, definition_maker_t> {
-        using piecewise_synthesizer<caching_enumerator_t, caching_leaf_collector_t, integer_split_finder_t,
+        using default_piecewise_synthesizer<caching_enumerator_t, caching_leaf_collector_t, integer_split_finder_t,
                                     value_comparer_t, term_reader, term_writer_t,
-                                    definition_maker_t>::piecewise_synthesizer;
+                                    definition_maker_t>::default_piecewise_synthesizer;
     };
     struct element_collector_t
         : candidate_collector<integer_affine_synthesizer_t, integer_polynomial_synthesizer_t,
@@ -401,9 +410,9 @@ struct richter_manifest {
                                   enumerating_synthesizer_t>::candidate_collector;
     };
     struct inverse_synthesizer_t
-        : inverse_synthesizer<inner_collector_t, term_reader, term_writer_t, definition_maker_t> {
-        using inverse_synthesizer<inner_collector_t, term_reader, term_writer_t,
-                                  definition_maker_t>::inverse_synthesizer;
+        : default_inverse_synthesizer<inner_collector_t, term_reader, term_writer_t, definition_maker_t> {
+        using default_inverse_synthesizer<inner_collector_t, term_reader, term_writer_t,
+                                  definition_maker_t>::default_inverse_synthesizer;
     };
     struct candidate_collector_t
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
@@ -440,9 +449,9 @@ struct richter_manifest {
                                   list_zip_synthesizer_t>::candidate_collector;
     };
     struct lifted_inverse_synthesizer_t
-        : inverse_synthesizer<lifted_collector_t, term_reader, term_writer_t, definition_maker_t> {
-        using inverse_synthesizer<lifted_collector_t, term_reader, term_writer_t,
-                                  definition_maker_t>::inverse_synthesizer;
+        : default_inverse_synthesizer<lifted_collector_t, term_reader, term_writer_t, definition_maker_t> {
+        using default_inverse_synthesizer<lifted_collector_t, term_reader, term_writer_t,
+                                  definition_maker_t>::default_inverse_synthesizer;
     };
     // The core's candidates alone, so that cut replacement does the work: the constant, the projections, affine
     // constants and the small enumerated terms; cuts drawn at a list's elements (a map, a zip or a sum whose function
@@ -452,10 +461,11 @@ struct richter_manifest {
     // test or a map's function, each fitted in turn by the small candidates. Defined below, after the filter.
     struct outer_collector_t;
     struct decomposing_synthesizer_t
-        : decomposing_synthesizer<caching_enumerator_t, outer_collector_t, value_comparer_t, value_printer_t,
+        : default_decomposing_synthesizer<caching_enumerator_t, outer_collector_t, value_comparer_t, value_printer_t,
                                   term_writer_t, definition_maker_t> {
-        using decomposing_synthesizer<caching_enumerator_t, outer_collector_t, value_comparer_t, value_printer_t,
-                                      term_writer_t, definition_maker_t>::decomposing_synthesizer;
+        using default_decomposing_synthesizer<caching_enumerator_t, outer_collector_t, value_comparer_t,
+                                              value_printer_t,
+                                      term_writer_t, definition_maker_t>::default_decomposing_synthesizer;
     };
     // A part of a pair is fitted by the core's smallest candidates.
     struct part_collector_t
@@ -464,8 +474,10 @@ struct richter_manifest {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                                   enumerating_synthesizer_t>::candidate_collector;
     };
-    struct pair_synthesizer_t : pair_synthesizer<part_collector_t, term_inliner_t, term_writer_t, definition_maker_t> {
-        using pair_synthesizer<part_collector_t, term_inliner_t, term_writer_t, definition_maker_t>::pair_synthesizer;
+    struct pair_synthesizer_t
+        : recursion_pair_synthesizer<part_collector_t, term_inliner_t, term_writer_t, definition_maker_t> {
+        using recursion_pair_synthesizer<part_collector_t, term_inliner_t, term_writer_t,
+                                         definition_maker_t>::recursion_pair_synthesizer;
     };
     // A recursion cut's step is fitted by the core's small candidates, decomposition among them; a step over pairs,
     // part by part.
@@ -492,67 +504,86 @@ struct richter_manifest {
         using candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
                                   list_filter_synthesizer_t, lifted_map_synthesizer_t>::candidate_collector;
     };
-    // The recursion cut over each recursive type: a tree, a list and a count.
+    // The recursion cut over each recursive type: a tree, a list, a count, and a number's binary and decimal digits.
     struct tree_recursion_synthesizer_t
-        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, tree_splitter, value_printer_t,
-                                value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                term_inliner_t, term_writer_t, definition_maker_t> {
-        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, tree_splitter, value_printer_t,
-                                    value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                    term_inliner_t, term_writer_t, definition_maker_t>::recursion_synthesizer;
+        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t, tree_splitter,
+                                value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                partial_maker_t, term_inliner_t, term_writer_t, definition_maker_t> {
+        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t, tree_splitter,
+                                    value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                    partial_maker_t, term_inliner_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
     };
     struct list_recursion_synthesizer_t
-        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, list_splitter, value_printer_t,
-                                value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                term_inliner_t, term_writer_t, definition_maker_t> {
-        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, list_splitter, value_printer_t,
-                                    value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                    term_inliner_t, term_writer_t, definition_maker_t>::recursion_synthesizer;
+        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t, list_splitter,
+                                value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                partial_maker_t, term_inliner_t, term_writer_t, definition_maker_t> {
+        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t, list_splitter,
+                                    value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                    partial_maker_t, term_inliner_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
     };
     struct loop_recursion_synthesizer_t
-        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, loop_splitter, value_printer_t,
-                                value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                term_inliner_t, term_writer_t, definition_maker_t> {
-        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, loop_splitter, value_printer_t,
-                                    value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                    term_inliner_t, term_writer_t, definition_maker_t>::recursion_synthesizer;
+        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t, loop_splitter,
+                                value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                partial_maker_t, term_inliner_t, term_writer_t, definition_maker_t> {
+        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t, loop_splitter,
+                                    value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                    partial_maker_t, term_inliner_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
+    };
+    struct digit_recursion_synthesizer_t
+        : recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t, integer_digit_splitter,
+                                value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                partial_maker_t, term_inliner_t, term_writer_t, definition_maker_t> {
+        using recursion_synthesizer<step_collector_t, lookup_synthesizer_t, caching_enumerator_t,
+                                    integer_digit_splitter, value_printer_t, value_comparer_t,
+                                    default_definition_unwrapper, literal_maker_t, partial_maker_t, term_inliner_t,
+                                    term_writer_t, definition_maker_t>::recursion_synthesizer;
     };
     // The recursion cut into pairs, over a list and a count.
     struct list_pair_recursion_synthesizer_t
-        : recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, list_splitter, value_printer_t,
-                                value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                term_inliner_t, term_writer_t, definition_maker_t> {
-        using recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, list_splitter, value_printer_t,
-                                    value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                    term_inliner_t, term_writer_t, definition_maker_t>::recursion_synthesizer;
+        : recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, caching_enumerator_t, list_splitter,
+                                value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                partial_maker_t, term_inliner_t, term_writer_t, definition_maker_t> {
+        using recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, caching_enumerator_t, list_splitter,
+                                    value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                    partial_maker_t, term_inliner_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
     };
     struct loop_pair_recursion_synthesizer_t
-        : recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, loop_splitter, value_printer_t,
-                                value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                term_inliner_t, term_writer_t, definition_maker_t> {
-        using recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, loop_splitter, value_printer_t,
-                                    value_comparer_t, definition_unwrapper, literal_maker_t, partial_maker_t,
-                                    term_inliner_t, term_writer_t, definition_maker_t>::recursion_synthesizer;
+        : recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, caching_enumerator_t, loop_splitter,
+                                value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                partial_maker_t, term_inliner_t, term_writer_t, definition_maker_t> {
+        using recursion_synthesizer<pair_step_collector_t, lookup_synthesizer_t, caching_enumerator_t, loop_splitter,
+                                    value_printer_t, value_comparer_t, default_definition_unwrapper, literal_maker_t,
+                                    partial_maker_t, term_inliner_t, term_writer_t,
+                                    definition_maker_t>::recursion_synthesizer;
     };
     // A recurrence on the last two outputs, over a list and a count.
     struct list_history_synthesizer_t
-        : history_synthesizer<list_pair_recursion_synthesizer_t, list_splitter, value_printer_t, size_counter_t,
+        : recursion_history_synthesizer<list_pair_recursion_synthesizer_t, list_splitter, value_printer_t,
+                                        size_counter_t,
                               term_inliner_t, term_writer_t, definition_maker_t> {
-        using history_synthesizer<list_pair_recursion_synthesizer_t, list_splitter, value_printer_t, size_counter_t,
-                                  term_inliner_t, term_writer_t, definition_maker_t>::history_synthesizer;
+        using recursion_history_synthesizer<list_pair_recursion_synthesizer_t, list_splitter, value_printer_t,
+                                            size_counter_t,
+                                  term_inliner_t, term_writer_t, definition_maker_t>::recursion_history_synthesizer;
     };
     struct loop_history_synthesizer_t
-        : history_synthesizer<loop_pair_recursion_synthesizer_t, loop_splitter, value_printer_t, size_counter_t,
+        : recursion_history_synthesizer<loop_pair_recursion_synthesizer_t, loop_splitter, value_printer_t,
+                                        size_counter_t,
                               term_inliner_t, term_writer_t, definition_maker_t> {
-        using history_synthesizer<loop_pair_recursion_synthesizer_t, loop_splitter, value_printer_t, size_counter_t,
-                                  term_inliner_t, term_writer_t, definition_maker_t>::history_synthesizer;
+        using recursion_history_synthesizer<loop_pair_recursion_synthesizer_t, loop_splitter, value_printer_t,
+                                            size_counter_t,
+                                  term_inliner_t, term_writer_t, definition_maker_t>::recursion_history_synthesizer;
     };
     // A while loop over the pair of two integers, its step's parts enumerated and its test a cut.
     struct loop_synthesizer_t
-        : loop_synthesizer<term_enumerator_t, part_collector_t, value_comparer_t, value_printer_t, term_inliner_t,
+        : recursion_loop_synthesizer<term_enumerator_t, part_collector_t, value_comparer_t, value_printer_t,
+                                     term_inliner_t,
                            term_writer_t, definition_maker_t> {
-        using loop_synthesizer<term_enumerator_t, part_collector_t, value_comparer_t, value_printer_t,
-                               term_inliner_t, term_writer_t, definition_maker_t>::loop_synthesizer;
+        using recursion_loop_synthesizer<term_enumerator_t, part_collector_t, value_comparer_t, value_printer_t,
+                               term_inliner_t, term_writer_t, definition_maker_t>::recursion_loop_synthesizer;
     };
     struct core_collector_t
         : candidate_collector<constant_synthesizer_t, projection_synthesizer_t, integer_affine_synthesizer_t,
@@ -576,12 +607,12 @@ struct richter_manifest {
                                 candidate_table>::caching_collector;
     };
     struct case_rewriter_t
-        : case_rewriter<caching_enumerator_t, chosen_collector_t, integer_split_finder_t, value_comparer_t,
+        : default_case_rewriter<caching_enumerator_t, chosen_collector_t, integer_split_finder_t, value_comparer_t,
                         value_printer_t, term_reader, term_writer_t, definition_maker_t, literal_maker_t, case_maker_t,
                         name_maker> {
-        using case_rewriter<caching_enumerator_t, chosen_collector_t, integer_split_finder_t, value_comparer_t,
+        using default_case_rewriter<caching_enumerator_t, chosen_collector_t, integer_split_finder_t, value_comparer_t,
                             value_printer_t, term_reader, term_writer_t, definition_maker_t, literal_maker_t,
-                            case_maker_t, name_maker>::case_rewriter;
+                            case_maker_t, name_maker>::default_case_rewriter;
     };
     struct boolean_case_rewriter_t : boolean_case_rewriter<term_reader, term_writer_t, definition_maker_t> {
         using boolean_case_rewriter<term_reader, term_writer_t, definition_maker_t>::boolean_case_rewriter;
@@ -598,23 +629,36 @@ struct richter_manifest {
         using reducer<step_finder_t, cut_replacer_t, call_inliner_t>::reducer;
     };
     struct exhaustive_synthesizer_t
-        : enumerating_synthesizer<term_enumerator_t, value_comparer_t, term_writer_t, definition_maker_t> {
-        using enumerating_synthesizer<term_enumerator_t, value_comparer_t, term_writer_t,
-                                      definition_maker_t>::enumerating_synthesizer;
+        : default_enumerating_synthesizer<term_enumerator_t, value_comparer_t, term_writer_t, definition_maker_t> {
+        using default_enumerating_synthesizer<term_enumerator_t, value_comparer_t, term_writer_t,
+                                      definition_maker_t>::default_enumerating_synthesizer;
     };
-    struct searched_collector_t : candidate_collector<exhaustive_synthesizer_t, exhaustive_synthesizer_t> {
-        using candidate_collector<exhaustive_synthesizer_t, exhaustive_synthesizer_t>::candidate_collector;
+    // The synthesizers the root's data is handed to: a lookup, which fits any data; the recursions whose steps are
+    // searched when the data shows none, too costly for every cut; then exhaustive searches by size that fit the
+    // whole model (the complete layer), which the core runs without.
+    struct searched_start_collector_t
+        : candidate_collector<lookup_synthesizer_t, tree_recursion_synthesizer_t, list_recursion_synthesizer_t,
+                              loop_recursion_synthesizer_t, digit_recursion_synthesizer_t,
+                              digit_recursion_synthesizer_t, exhaustive_synthesizer_t, exhaustive_synthesizer_t> {
+        using candidate_collector<lookup_synthesizer_t, tree_recursion_synthesizer_t, list_recursion_synthesizer_t,
+                                  loop_recursion_synthesizer_t, digit_recursion_synthesizer_t,
+                                  digit_recursion_synthesizer_t, exhaustive_synthesizer_t,
+                                  exhaustive_synthesizer_t>::candidate_collector;
     };
-    // The core runs no complete layer: no search fits the whole model, so the model is what cut replacement makes.
-    struct unsearched_collector_t : candidate_collector<> {
-        using candidate_collector<>::candidate_collector;
+    struct unsearched_start_collector_t
+        : candidate_collector<lookup_synthesizer_t, tree_recursion_synthesizer_t, list_recursion_synthesizer_t,
+                              loop_recursion_synthesizer_t, digit_recursion_synthesizer_t,
+                              digit_recursion_synthesizer_t> {
+        using candidate_collector<lookup_synthesizer_t, tree_recursion_synthesizer_t, list_recursion_synthesizer_t,
+                                  loop_recursion_synthesizer_t, digit_recursion_synthesizer_t,
+                                  digit_recursion_synthesizer_t>::candidate_collector;
     };
-    using chosen_searched_collector_t =
-        typename IChooseCollector::template chosen_t<searched_collector_t, unsearched_collector_t>;
-    struct model_solver_t : model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
-                                         chosen_searched_collector_t, size_counter_t> {
-        using model_solver<example_deduplicator_t, lookup_synthesizer_t, model_tracer_t, reducer_t,
-                           chosen_searched_collector_t, size_counter_t>::model_solver;
+    using chosen_start_collector_t =
+        typename IChooseCollector::template chosen_t<searched_start_collector_t, unsearched_start_collector_t>;
+    struct model_solver_t
+        : model_solver<example_deduplicator_t, chosen_start_collector_t, model_tracer_t, reducer_t, size_counter_t> {
+        using model_solver<example_deduplicator_t, chosen_start_collector_t, model_tracer_t, reducer_t,
+                           size_counter_t>::model_solver;
     };
 
     richter_manifest(size_t loop_body_size = k_richter_default_loop_body_size,
@@ -706,6 +750,8 @@ struct richter_manifest {
     const type* tree_fold_integer_type_;
     const type* tree_fold_tree_type_;
     const type* tree_fold_list_type_;
+    const type* boolean_tree_step_type_;
+    const type* tree_fold_boolean_type_;
     const type* integer_boolean_step_type_;
     const type* list_foldr_list_type_;
     const type* list_foldr_boolean_type_;
@@ -781,6 +827,7 @@ struct richter_manifest {
     definition_t tree_fold_integer_;
     definition_t tree_fold_tree_;
     definition_t tree_fold_list_;
+    definition_t tree_fold_boolean_;
     // Structural recursion over a list (from the right) and over a count, one per result type.
     definition_t list_foldr_integer_;
     definition_t list_foldr_list_;
@@ -790,6 +837,11 @@ struct richter_manifest {
     definition_t loop_recur_boolean_;
     definition_t list_foldr_pair_;
     definition_t loop_recur_pair_;
+    // Recursion over a number's binary and decimal digits, one per result type.
+    definition_t binary_fold_integer_;
+    definition_t binary_fold_boolean_;
+    definition_t decimal_fold_integer_;
+    definition_t decimal_fold_boolean_;
 
     // The synthesizers, and the search.
     constant_synthesizer_t constant_synthesizer_;
@@ -805,10 +857,10 @@ struct richter_manifest {
     function_enumerator_t function_enumerator_;
     std::vector<definition_t> functions_;
     term_enumerator_t term_enumerator_;
-    term_bank_table term_bank_table_;
+    default_term_bank_table term_bank_table_;
     caching_enumerator_t caching_enumerator_;
     term_enumerator_t element_enumerator_;
-    term_bank_table element_bank_table_;
+    default_term_bank_table element_bank_table_;
     caching_enumerator_t caching_element_enumerator_;
     term_reader term_reader_;
     enumerating_synthesizer_t enumerating_synthesizer_;
@@ -839,22 +891,34 @@ struct richter_manifest {
     partial_maker_t partial_maker_;
     term_inliner_t term_inliner_;
     term_enumerator_t part_enumerator_;
-    term_bank_table part_bank_table_;
+    default_term_bank_table part_bank_table_;
     caching_enumerator_t caching_part_enumerator_;
     enumerating_synthesizer_t part_enumerating_synthesizer_;
     part_collector_t part_collector_;
     pair_synthesizer_t pair_synthesizer_;
     step_collector_t step_collector_;
     pair_step_collector_t pair_step_collector_;
-    definition_unwrapper definition_unwrapper_;
+    default_definition_unwrapper definition_unwrapper_;
     tree_splitter tree_splitter_;
     list_splitter list_splitter_;
     loop_splitter loop_splitter_;
+    integer_digit_splitter binary_splitter_;
+    integer_digit_splitter decimal_splitter_;
+    term_enumerator_t step_enumerator_;
+    default_term_bank_table step_bank_table_;
+    caching_enumerator_t caching_step_enumerator_;
+    std::map<const type*, std::vector<std::any>> recursion_seeds_;
     tree_recursion_synthesizer_t tree_recursion_synthesizer_;
     list_recursion_synthesizer_t list_recursion_synthesizer_;
     loop_recursion_synthesizer_t loop_recursion_synthesizer_;
     list_pair_recursion_synthesizer_t list_pair_recursion_synthesizer_;
     loop_pair_recursion_synthesizer_t loop_pair_recursion_synthesizer_;
+    // The same recursions searched when the data shows no step: handed only the root's data, so searched once.
+    tree_recursion_synthesizer_t searched_tree_recursion_synthesizer_;
+    list_recursion_synthesizer_t searched_list_recursion_synthesizer_;
+    loop_recursion_synthesizer_t searched_loop_recursion_synthesizer_;
+    digit_recursion_synthesizer_t searched_binary_recursion_synthesizer_;
+    digit_recursion_synthesizer_t searched_decimal_recursion_synthesizer_;
     list_history_synthesizer_t list_history_synthesizer_;
     loop_history_synthesizer_t loop_history_synthesizer_;
     term_enumerator_t loop_part_enumerator_;
@@ -877,8 +941,8 @@ struct richter_manifest {
     std::vector<definition_t> loop_functions_;
     term_enumerator_t program_enumerator_;
     exhaustive_synthesizer_t program_synthesizer_;
-    searched_collector_t searched_collector_;
-    unsearched_collector_t unsearched_collector_;
+    searched_start_collector_t searched_start_collector_;
+    unsearched_start_collector_t unsearched_start_collector_;
     model_solver_t model_solver_;
 };
 
@@ -1015,6 +1079,10 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
           .parameter_types = {tree_node_type_, tree_type_, tree_type_}, .return_type = tree_type_}}))
     , tree_fold_list_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {list_step_type_, list_type_, tree_type_}, .return_type = list_type_}}))
+    , boolean_tree_step_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {integer_type_, boolean_type_, boolean_type_}, .return_type = boolean_type_}}))
+    , tree_fold_boolean_type_(types_.intern(type{.content = function_signature{
+          .parameter_types = {boolean_tree_step_type_, boolean_type_, tree_type_}, .return_type = boolean_type_}}))
     , integer_boolean_step_type_(types_.intern(type{.content = function_signature{
           .parameter_types = {integer_type_, boolean_type_}, .return_type = boolean_type_}}))
     , list_foldr_list_type_(types_.intern(type{.content = function_signature{
@@ -1102,6 +1170,8 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                       tree_fold_callable<function_applier>(function_applier_)))
     , tree_fold_list_(primitive_maker_.make_primitive("fold", tree_fold_list_type_,
                                                       tree_fold_callable<function_applier>(function_applier_)))
+    , tree_fold_boolean_(primitive_maker_.make_primitive("fold", tree_fold_boolean_type_,
+                                                         tree_fold_callable<function_applier>(function_applier_)))
     , list_foldr_integer_(primitive_maker_.make_primitive("foldr", list_fold_type_,
                                                           list_foldr_callable<function_applier>(function_applier_)))
     , list_foldr_list_(primitive_maker_.make_primitive("foldr", list_foldr_list_type_,
@@ -1118,6 +1188,18 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                        list_foldr_callable<function_applier>(function_applier_)))
     , loop_recur_pair_(primitive_maker_.make_primitive("recur", loop_recur_pair_type_,
                                                        loop_recur_callable<function_applier>(function_applier_)))
+    , binary_fold_integer_(primitive_maker_.make_primitive(
+          "fold_bits", loop_recur_integer_type_,
+          integer_digits_callable<function_applier>(function_applier_, integer(2))))
+    , binary_fold_boolean_(primitive_maker_.make_primitive(
+          "fold_bits", loop_recur_boolean_type_,
+          integer_digits_callable<function_applier>(function_applier_, integer(2))))
+    , decimal_fold_integer_(primitive_maker_.make_primitive(
+          "fold_digits", loop_recur_integer_type_,
+          integer_digits_callable<function_applier>(function_applier_, integer(10))))
+    , decimal_fold_boolean_(primitive_maker_.make_primitive(
+          "fold_digits", loop_recur_boolean_type_,
+          integer_digits_callable<function_applier>(function_applier_, integer(10))))
     , constant_synthesizer_(value_comparer_, literal_maker_, term_writer_, definition_maker_)
     , projection_synthesizer_(value_comparer_, term_writer_, definition_maker_)
     , lookup_synthesizer_(value_printer_, literal_maker_, case_maker_, names_, term_writer_, definition_maker_)
@@ -1135,8 +1217,8 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                           integer_subtract_, integer_multiply_, integer_negate_,
                                                           integer_less_, integer_equal_, integer_if_, boolean_and_,
                                                           boolean_or_, boolean_not_},
-                                std::vector<definition_t>{}, k_richter_function_body_size, k_core_default_max_terms,
-                                k_core_default_steps_per_call)
+                                std::vector<definition_t>{}, k_richter_function_body_size, k_default_default_max_terms,
+                                k_default_default_steps_per_call)
     , function_enumerator_(function_term_enumerator_, term_writer_, definition_maker_,
                            std::map<const type*, std::vector<std::any>>{
                                {integer_type_, {std::any(integer(-2)), std::any(integer(-1)), std::any(integer(0)),
@@ -1168,7 +1250,7 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                     integer_negate_, integer_less_, integer_equal_, integer_if_,
                                                     boolean_and_, boolean_or_, boolean_not_},
                           std::vector<definition_t>{}, k_richter_element_term_size, k_richter_element_terms,
-                          k_core_default_steps_per_call)
+                          k_default_default_steps_per_call)
     , element_bank_table_()
     , caching_element_enumerator_(element_enumerator_, value_printer_, element_bank_table_, element_bank_table_)
     , term_reader_()
@@ -1228,7 +1310,7 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                        list_tail_, list_sort_, list_append_, list_take_, list_drop_,
                                                        list_zip_with_, list_filter_},
                              functions_, k_richter_decomposed_term_size, k_richter_decomposed_terms,
-                             k_core_default_steps_per_call)
+                             k_default_default_steps_per_call)
     , decomposition_function_enumerator_(
           decomposed_enumerator_, term_writer_, definition_maker_,
           std::map<const type*, std::vector<std::any>>{
@@ -1259,8 +1341,8 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                  integer_max_, integer_min_, integer_modulo_, integer_divide_,
                                                  integer_less_, integer_equal_, integer_if_, boolean_and_, boolean_or_,
                                                  boolean_xor_, boolean_not_},
-                       std::vector<definition_t>{}, k_richter_part_term_size, k_core_default_max_terms,
-                       k_core_default_steps_per_call)
+                       std::vector<definition_t>{}, k_richter_part_term_size, k_default_default_max_terms,
+                       k_default_default_steps_per_call)
     , part_bank_table_()
     , caching_part_enumerator_(part_enumerator_, value_printer_, part_bank_table_, part_bank_table_)
     , part_enumerating_synthesizer_(caching_part_enumerator_, value_comparer_, term_writer_, definition_maker_)
@@ -1275,37 +1357,130 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
     , tree_splitter_()
     , list_splitter_()
     , loop_splitter_()
-    , tree_recursion_synthesizer_(step_collector_, lookup_synthesizer_, tree_splitter_, value_printer_,
-                                  value_comparer_, definition_unwrapper_, literal_maker_, partial_maker_,
-                                  term_inliner_, term_writer_, definition_maker_, tree_type_,
-                                  std::vector<const type*>{integer_type_}, 2,
-                                  std::map<const type*, definition_t>{{integer_type_, tree_fold_integer_},
-                                                                      {tree_type_, tree_fold_tree_},
-                                                                      {list_type_, tree_fold_list_}})
-    , list_recursion_synthesizer_(step_collector_, lookup_synthesizer_, list_splitter_, value_printer_,
-                                  value_comparer_, definition_unwrapper_, literal_maker_, partial_maker_,
-                                  term_inliner_, term_writer_, definition_maker_, list_type_,
-                                  std::vector<const type*>{integer_type_}, 1,
-                                  std::map<const type*, definition_t>{{integer_type_, list_foldr_integer_},
-                                                                      {list_type_, list_foldr_list_},
-                                                                      {boolean_type_, list_foldr_boolean_}})
-    , loop_recursion_synthesizer_(step_collector_, lookup_synthesizer_, loop_splitter_, value_printer_,
-                                  value_comparer_, definition_unwrapper_, literal_maker_, partial_maker_,
-                                  term_inliner_, term_writer_, definition_maker_, integer_type_,
-                                  std::vector<const type*>{integer_type_}, 1,
-                                  std::map<const type*, definition_t>{{integer_type_, loop_recur_integer_},
-                                                                      {list_type_, loop_recur_list_},
-                                                                      {boolean_type_, loop_recur_boolean_}})
-    , list_pair_recursion_synthesizer_(pair_step_collector_, lookup_synthesizer_, list_splitter_, value_printer_,
-                                       value_comparer_, definition_unwrapper_, literal_maker_, partial_maker_,
-                                       term_inliner_, term_writer_, definition_maker_, list_type_,
-                                       std::vector<const type*>{integer_type_}, 1,
-                                       std::map<const type*, definition_t>{{integer_pair_type_, list_foldr_pair_}})
-    , loop_pair_recursion_synthesizer_(pair_step_collector_, lookup_synthesizer_, loop_splitter_, value_printer_,
-                                       value_comparer_, definition_unwrapper_, literal_maker_, partial_maker_,
-                                       term_inliner_, term_writer_, definition_maker_, integer_type_,
-                                       std::vector<const type*>{integer_type_}, 1,
-                                       std::map<const type*, definition_t>{{integer_pair_type_, loop_recur_pair_}})
+    , binary_splitter_(integer(2))
+    , decimal_splitter_(integer(10))
+    , step_enumerator_(value_printer_, reference_body_measurer_,
+                       std::vector<definition_t>{integer_zero_, integer_one_, boolean_true_, boolean_false_,
+                                                 integer_add_, integer_subtract_, integer_multiply_, integer_max_,
+                                                 integer_min_, integer_less_, integer_equal_, integer_if_,
+                                                 boolean_and_, boolean_or_, boolean_not_},
+                       std::vector<definition_t>{}, k_richter_searched_step_size, k_richter_searched_steps,
+                       k_default_default_steps_per_call)
+    , step_bank_table_()
+    , caching_step_enumerator_(step_enumerator_, value_printer_, step_bank_table_, step_bank_table_)
+    , recursion_seeds_{{integer_type_, {std::any(integer(0)), std::any(integer(1))}},
+                       {boolean_type_, {std::any(false), std::any(true)}},
+                       {list_type_, {std::any(integer_list{})}}}
+    , tree_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, tree_splitter_, value_printer_, value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        tree_type_,
+        std::vector<const type*>{integer_type_}, 2,
+        std::map<const type*, definition_t>{
+            {integer_type_, tree_fold_integer_},
+            {tree_type_, tree_fold_tree_},
+            {list_type_, tree_fold_list_},
+            {boolean_type_, tree_fold_boolean_}},
+        std::map<const type*, std::vector<std::any>>{}, k_recursion_default_steps_per_step,
+        k_recursion_default_max_keyed_arguments, 0)
+    , list_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, list_splitter_, value_printer_, value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        list_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_type_, list_foldr_integer_},
+            {list_type_, list_foldr_list_},
+            {boolean_type_, list_foldr_boolean_}},
+        std::map<const type*, std::vector<std::any>>{}, k_recursion_default_steps_per_step,
+        k_recursion_default_max_keyed_arguments, 0)
+    , loop_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, loop_splitter_, value_printer_, value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        integer_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_type_, loop_recur_integer_},
+            {list_type_, loop_recur_list_},
+            {boolean_type_, loop_recur_boolean_}},
+        std::map<const type*, std::vector<std::any>>{}, k_recursion_default_steps_per_step,
+        k_recursion_default_max_keyed_arguments, 0)
+    , list_pair_recursion_synthesizer_(
+        pair_step_collector_, lookup_synthesizer_, caching_step_enumerator_, list_splitter_, value_printer_,
+        value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        list_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_pair_type_, list_foldr_pair_}},
+        std::map<const type*, std::vector<std::any>>{}, k_recursion_default_steps_per_step,
+        k_recursion_default_max_keyed_arguments, 0)
+    , loop_pair_recursion_synthesizer_(
+        pair_step_collector_, lookup_synthesizer_, caching_step_enumerator_, loop_splitter_, value_printer_,
+        value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        integer_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_pair_type_, loop_recur_pair_}},
+        std::map<const type*, std::vector<std::any>>{}, k_recursion_default_steps_per_step,
+        k_recursion_default_max_keyed_arguments, 0)
+    , searched_tree_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, tree_splitter_, value_printer_, value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        tree_type_,
+        std::vector<const type*>{integer_type_}, 2,
+        std::map<const type*, definition_t>{
+            {integer_type_, tree_fold_integer_},
+            {tree_type_, tree_fold_tree_},
+            {list_type_, tree_fold_list_},
+            {boolean_type_, tree_fold_boolean_}},
+        recursion_seeds_, k_recursion_default_steps_per_step, k_recursion_default_max_keyed_arguments,
+        k_richter_searched_steps)
+    , searched_list_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, list_splitter_, value_printer_, value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        list_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_type_, list_foldr_integer_},
+            {list_type_, list_foldr_list_},
+            {boolean_type_, list_foldr_boolean_}},
+        recursion_seeds_, k_recursion_default_steps_per_step, k_recursion_default_max_keyed_arguments,
+        k_richter_searched_steps)
+    , searched_loop_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, loop_splitter_, value_printer_, value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        integer_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_type_, loop_recur_integer_},
+            {list_type_, loop_recur_list_},
+            {boolean_type_, loop_recur_boolean_}},
+        recursion_seeds_, k_recursion_default_steps_per_step, k_recursion_default_max_keyed_arguments,
+        k_richter_searched_steps)
+    , searched_binary_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, binary_splitter_, value_printer_,
+        value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        integer_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_type_, binary_fold_integer_},
+            {boolean_type_, binary_fold_boolean_}},
+        recursion_seeds_, k_recursion_default_steps_per_step, k_recursion_default_max_keyed_arguments,
+        k_richter_searched_steps)
+    , searched_decimal_recursion_synthesizer_(
+        step_collector_, lookup_synthesizer_, caching_step_enumerator_, decimal_splitter_, value_printer_,
+        value_comparer_,
+        definition_unwrapper_, literal_maker_, partial_maker_, term_inliner_, term_writer_, definition_maker_,
+        integer_type_,
+        std::vector<const type*>{integer_type_}, 1,
+        std::map<const type*, definition_t>{
+            {integer_type_, decimal_fold_integer_},
+            {boolean_type_, decimal_fold_boolean_}},
+        recursion_seeds_, k_recursion_default_steps_per_step, k_recursion_default_max_keyed_arguments,
+        k_richter_searched_steps)
     , list_history_synthesizer_(list_pair_recursion_synthesizer_, list_splitter_, value_printer_, size_counter_,
                                 term_inliner_, term_writer_, definition_maker_, list_type_, integer_type_,
                                 integer_pair_type_, integer_pair_, integer_first_)
@@ -1316,8 +1491,8 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                             std::vector<definition_t>{integer_zero_, integer_one_, integer_add_, integer_subtract_,
                                                       integer_multiply_, integer_modulo_, integer_divide_,
                                                       integer_max_, integer_min_},
-                            std::vector<definition_t>{}, k_richter_loop_part_size, k_core_default_max_terms,
-                            k_core_default_steps_per_call)
+                            std::vector<definition_t>{}, k_richter_loop_part_size, k_default_default_max_terms,
+                            k_default_default_steps_per_call)
     , loop_synthesizer_(loop_part_enumerator_, part_collector_, value_comparer_, value_printer_, term_inliner_,
                         term_writer_, definition_maker_, integer_type_, integer_pair_type_, boolean_type_,
                         integer_pair_, integer_first_, integer_second_, loop_until_)
@@ -1356,7 +1531,7 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                      list_tail_, list_sort_, list_append_, list_take_, list_drop_,
                                                      list_zip_with_, list_filter_},
                            functions_, k_richter_searched_term_size, k_richter_searched_terms,
-                           k_core_default_steps_per_call)
+                           k_default_default_steps_per_call)
     , exhaustive_synthesizer_(searched_enumerator_, value_comparer_, term_writer_, definition_maker_)
     , loop_body_enumerator_(value_printer_, reference_body_measurer_,
                             std::vector<definition_t>{integer_zero_, integer_one_, integer_add_, integer_subtract_,
@@ -1364,7 +1539,7 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                       integer_less_, integer_equal_, integer_pair_, integer_first_,
                                                       integer_second_},
                             std::vector<definition_t>{}, loop_body_size, k_richter_loop_body_terms,
-                            k_core_default_steps_per_call)
+                            k_default_default_steps_per_call)
     , loop_function_enumerator_(loop_body_enumerator_, term_writer_, definition_maker_,
                                 std::map<const type*, std::vector<std::any>>{
                                     {integer_pair_type_, {
@@ -1440,10 +1615,16 @@ RICHTER_MANIFEST::richter_manifest(size_t loop_body_size, size_t program_size)
                                                     integer_second_, loop_until_, loop_iterate_},
                           loop_functions_, program_size, k_richter_program_terms, k_richter_program_steps)
     , program_synthesizer_(program_enumerator_, value_comparer_, term_writer_, definition_maker_)
-    , searched_collector_(exhaustive_synthesizer_, program_synthesizer_)
-    , unsearched_collector_()
-    , model_solver_(example_deduplicator_, lookup_synthesizer_, model_tracer_, reducer_,
-                    IChooseCollector::choose_collector(searched_collector_, unsearched_collector_), size_counter_) {}
+    , searched_start_collector_(lookup_synthesizer_, searched_tree_recursion_synthesizer_,
+                                searched_list_recursion_synthesizer_, searched_loop_recursion_synthesizer_,
+                                searched_binary_recursion_synthesizer_, searched_decimal_recursion_synthesizer_,
+                                exhaustive_synthesizer_, program_synthesizer_)
+    , unsearched_start_collector_(lookup_synthesizer_, searched_tree_recursion_synthesizer_,
+                                  searched_list_recursion_synthesizer_, searched_loop_recursion_synthesizer_,
+                                  searched_binary_recursion_synthesizer_, searched_decimal_recursion_synthesizer_)
+    , model_solver_(example_deduplicator_,
+                    IChooseCollector::choose_collector(searched_start_collector_, unsearched_start_collector_),
+                    model_tracer_, reducer_, size_counter_) {}
 
 #undef RICHTER_MANIFEST_TEMPLATE
 #undef RICHTER_MANIFEST

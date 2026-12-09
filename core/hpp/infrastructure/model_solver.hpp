@@ -2,47 +2,43 @@
 #define MODEL_SOLVER_HPP
 
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <vector>
 #include "value_objects/example.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
 
-// Finds a small model of some examples: starts from the lookup piecewise over them, which reproduces them by
-// construction, traces it, and reduces it by cut replacement (the fast layer). Then the complete layer: exhaustive
-// searches by size, each within its budget, propose models of the examples; the smallest replaces the reduced model
-// if it is smaller, and is traced and reduced in turn. Returns null when the examples give two outputs for one input,
-// or the lookup does not run within the budget.
-template<typename IDeduplicate, typename ISynthesizeLookup, typename ITraceModel, typename IReduce,
-         typename ICollectSearched, typename ICountSize>
+// Finds a small model of some examples. The injected synthesizers propose models of the deduplicated rows, in order,
+// from the data alone; each one smaller than the best so far is traced and reduced by cut replacement, and the
+// smallest is kept, its trace the last made. Returns null when none is proposed or none traces within the budget.
+template<typename IDeduplicate, typename ICollectCandidates, typename ITraceModel, typename IReduce,
+         typename ICountSize>
 struct model_solver {
-    model_solver(IDeduplicate& deduplicate, ISynthesizeLookup& synthesize_lookup, ITraceModel& trace_model,
-                 IReduce& reduce, ICollectSearched& collect_searched, ICountSize& count_size);
+    model_solver(IDeduplicate& deduplicate, ICollectCandidates& collect_candidates, ITraceModel& trace_model,
+                 IReduce& reduce, ICountSize& count_size);
     std::shared_ptr<const function_definition> solve(const function_signature& signature,
                                                      const std::vector<example>& examples, size_t budget) const;
 private:
     IDeduplicate& deduplicate_;
-    ISynthesizeLookup& synthesize_lookup_;
+    ICollectCandidates& collect_candidates_;
     ITraceModel& trace_model_;
     IReduce& reduce_;
-    ICollectSearched& collect_searched_;
     ICountSize& count_size_;
 };
 
-#define MODEL_SOLVER_TEMPLATE                                                                                       \
-    template<typename IDeduplicate, typename ISynthesizeLookup, typename ITraceModel, typename IReduce,             \
-             typename ICollectSearched, typename ICountSize>
-#define MODEL_SOLVER                                                                                                \
-    model_solver<IDeduplicate, ISynthesizeLookup, ITraceModel, IReduce, ICollectSearched, ICountSize>
+#define MODEL_SOLVER_TEMPLATE                                                                                          \
+    template<typename IDeduplicate, typename ICollectCandidates, typename ITraceModel, typename IReduce,               \
+             typename ICountSize>
+#define MODEL_SOLVER model_solver<IDeduplicate, ICollectCandidates, ITraceModel, IReduce, ICountSize>
 
 MODEL_SOLVER_TEMPLATE
-MODEL_SOLVER::model_solver(IDeduplicate& deduplicate, ISynthesizeLookup& synthesize_lookup, ITraceModel& trace_model,
-                           IReduce& reduce, ICollectSearched& collect_searched, ICountSize& count_size)
+MODEL_SOLVER::model_solver(IDeduplicate& deduplicate, ICollectCandidates& collect_candidates,
+                           ITraceModel& trace_model, IReduce& reduce, ICountSize& count_size)
     : deduplicate_(deduplicate)
-    , synthesize_lookup_(synthesize_lookup)
+    , collect_candidates_(collect_candidates)
     , trace_model_(trace_model)
     , reduce_(reduce)
-    , collect_searched_(collect_searched)
     , count_size_(count_size) {}
 
 MODEL_SOLVER_TEMPLATE
@@ -50,22 +46,23 @@ std::shared_ptr<const function_definition> MODEL_SOLVER::solve(const function_si
                                                                const std::vector<example>& examples,
                                                                size_t budget) const {
     const std::vector<example> rows = deduplicate_.deduplicate(signature, examples);
-    const std::shared_ptr<const function_definition> model = synthesize_lookup_.synthesize(signature, rows);
-    if (model == nullptr) return nullptr;
-    if (!trace_model_.trace_model(*model, examples, budget)) return nullptr;
-    reduce_.reduce(*model->expression);
-    std::shared_ptr<const function_definition> searched;
-    size_t smallest = count_size_.count_size(*model->expression);
-    for (const std::shared_ptr<const function_definition>& found :
-         collect_searched_.collect_candidates(signature, rows)) {
-        const size_t size = count_size_.count_size(*found->expression);
+    std::shared_ptr<const function_definition> kept;
+    std::shared_ptr<const function_definition> last_traced;
+    size_t smallest = std::numeric_limits<size_t>::max();
+    for (const std::shared_ptr<const function_definition>& candidate :
+         collect_candidates_.collect_candidates(signature, rows)) {
+        if (count_size_.count_size(*candidate->expression) >= smallest) continue;
+        last_traced = candidate;
+        if (!trace_model_.trace_model(*candidate, examples, budget)) continue;
+        reduce_.reduce(*candidate->expression);
+        const size_t size = count_size_.count_size(*candidate->expression);
         if (size >= smallest) continue;
-        searched = found;
+        kept = candidate;
         smallest = size;
     }
-    if (searched == nullptr || !trace_model_.trace_model(*searched, examples, budget)) return model;
-    reduce_.reduce(*searched->expression);
-    return searched;
+    if (kept == nullptr) return nullptr;
+    if (last_traced != kept && !trace_model_.trace_model(*kept, examples, budget)) return nullptr;
+    return kept;
 }
 
 #undef MODEL_SOLVER_TEMPLATE

@@ -23,7 +23,7 @@ using rational = boost::multiprecision::cpp_rational;
 using summands_t = std::vector<std::pair<integer, term>>;
 using equations_t = std::vector<std::vector<rational>>;
 using solution_t = std::optional<std::vector<rational>>;
-using bank_t = std::vector<banked_term>;
+using bank_t = std::vector<default_banked_term>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
@@ -88,11 +88,11 @@ struct IntegerCombinationSynthesizerTest : public ::testing::Test {
         return std::make_shared<const function_definition>(function_definition{
             .name = std::move(name), .function_type = nullptr, .callable = {}, .expression = nullptr});
     }
-    banked_term make_feature(std::string name, std::vector<int> values, size_t size) const {
+    default_banked_term make_feature(std::string name, std::vector<int> values, size_t size) const {
         std::vector<std::any> held;
         for (const int value : values)
             held.push_back(std::any(integer(value)));
-        return banked_term{
+        return default_banked_term{
             .built = term{.content = term::call{.definition = make_named(std::move(name)), .children = {}}},
             .value_type = &integer_type,
             .values = std::move(held),
@@ -175,7 +175,7 @@ TEST_F(IntegerCombinationSynthesizerTest, AZeroCoefficientGivesNothing) {
 
 TEST_F(IntegerCombinationSynthesizerTest, ConstantAndNonIntegerTermsAreNoFeatures) {
     bank = {make_feature("constant", {6, 6, 6, 6}, 1),
-            banked_term{.built = term{.content = term::param{.index = 0}},
+            default_banked_term{.built = term{.content = term::param{.index = 0}},
                         .value_type = &boolean_type,
                         .values = {std::any(true), std::any(false), std::any(true), std::any(false)},
                         .size = 1}};

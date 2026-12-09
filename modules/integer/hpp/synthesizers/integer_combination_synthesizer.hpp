@@ -9,7 +9,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
-#include "value_objects/banked_term.hpp"
+#include "value_objects/default_banked_term.hpp"
 #include "value_objects/example.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
@@ -37,7 +37,7 @@ struct integer_combination_synthesizer {
                                                           const std::vector<example>& rows) const;
 private:
     struct feature {
-        const banked_term* kept;
+        const default_banked_term* kept;
         std::vector<integer> values;
     };
     struct combination {
@@ -63,10 +63,10 @@ private:
     size_t max_features_;
 };
 
-#define INTEGER_COMBINATION_SYNTHESIZER_TEMPLATE                                                                    \
-    template<typename IEnumerateTerms, typename ISolveLinear, typename IWriteSum, typename IWriteTerm,              \
+#define INTEGER_COMBINATION_SYNTHESIZER_TEMPLATE                                                                       \
+    template<typename IEnumerateTerms, typename ISolveLinear, typename IWriteSum, typename IWriteTerm,                 \
              typename IMakeDefinition>
-#define INTEGER_COMBINATION_SYNTHESIZER                                                                             \
+#define INTEGER_COMBINATION_SYNTHESIZER                                                                                \
     integer_combination_synthesizer<IEnumerateTerms, ISolveLinear, IWriteSum, IWriteTerm, IMakeDefinition>
 
 INTEGER_COMBINATION_SYNTHESIZER_TEMPLATE
@@ -96,8 +96,8 @@ std::shared_ptr<const function_definition> INTEGER_COMBINATION_SYNTHESIZER::synt
         outputs.push_back(std::any_cast<const integer&>(row.output));
     }
     std::vector<feature> features;
-    const std::vector<banked_term>& bank = enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
-    for (const banked_term& kept : bank) {
+    const std::vector<default_banked_term>& bank = enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
+    for (const default_banked_term& kept : bank) {
         if (kept.value_type != integer_type_) continue;
         std::vector<integer> values;
         for (const std::any& value : kept.values)

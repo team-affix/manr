@@ -19,10 +19,11 @@ does there is its generalization, chosen only by smallness.
 - There are no free variables and no holes. A state never contains an unknown.
 - There are no residual goals. Nothing in a state is an obligation still to be discharged, so the search never works
   in a region whose validity it cannot yet confirm.
-- The start state is the **lookup piecewise**: the lookup synthesizer, which always succeeds, writes `D` as a `case`
-  on the input that splits the rows into the fewest groups, each arm a helper over the same arguments, built the same
-  way from its own rows, down to constants. It is closed, fits `D` by construction, and is large. Reduction shrinks
-  it.
+- The start state is **synthesis on `D`**: the injected synthesizers are handed the data alone, and each model they
+  propose is traced and reduced; the smallest is kept. There is no separate start path. With the default module's
+  lookup among them, one is the **lookup piecewise**, which always succeeds: `D` as a `case` on the input that splits
+  the rows into the fewest groups, each arm a helper over the same arguments, built the same way from its own rows,
+  down to constants. It is closed, fits `D` by construction, and is large. Reduction shrinks it.
 - The `case` is lazy: its arms are function values, and only the chosen arm is applied. So each arm is its own
   context and sees only its routed rows. Root synthesis is no special step: it is the cut of the whole piecewise. A
   cut of one arm is synthesis on a subset of `D`; once helpers exist, a cut inside one reduces that helper's syntax.
@@ -229,7 +230,14 @@ rule, proposed for a cut that is a whole table:
   and its in-order walk `fold(append(l, cons(v, r)), [], t)`. The function's other arguments are the fold's context:
   the step may take them first, handed over by partial application, and the base is the one output of the rows whose
   value does not split or a context argument they all pass through. With context the step is fitted only when the data
-  shows it at least once per context. Power is `recur(partial(multiply(x0, x2), x0), 1, x1)`.
+  shows it at least once per context. Power is `recur(partial(multiply(x0, x2), x0), 1, x1)`. A number also splits
+  into its last digit and its other digits, in base 2 (`fold_bits`) and 10 (`fold_digits`): a digit sum is
+  `fold_digits(add, 0, n)`, a popcount `fold_bits(add, 0, n)`. When the data shows no step (random lists are seldom
+  each other's tails), the steps are searched: each enumerated term on the step's arguments, by size, is kept when
+  folding every row gives its output; failing that, with the whole folded value as context too, and with no base row,
+  from a seed such as 0 or `false`. The search is costly, so the solver hands it only the root's data, as one of the
+  synthesizers of the start state. Membership is `foldr(partial(or(x2, equal(x0, x1)), x0), false, xs)`, Horner's
+  rule `foldr(partial(add(x1, multiply(x0, x2)), x0), 0, cs)`.
 - **Remember** (lists and counts). A recurrence on the two outputs before, f(n) = g(n, f(n − 1), f(n − 2)), is no
   fold of f, but it is one of F(n) = pair(f(n), f(n − 1)): F's rows are read off f's (the value that does not split is
   paired with an unknown, tried as each of the first outputs seen) and the recursion cut fits F, with `first(F)`
@@ -253,11 +261,12 @@ rule, proposed for a cut that is a whole table:
   the library's sum. The positives in descending order are `filter(less(0, x), reverse(sort(xs)))`: `g` sorts, and a
   filter cut above it finds the test.
 
-The core runtime (`richter_core_runtime`) searches with only these and the core candidates: constants (a constant, and
-affine interpolation), projections, the enumerated terms, decomposition, recursion, memory and loops. Conditionals come
+The core runtime (`richter_core_runtime`) searches with only these and the simple candidates of the default and
+recursion modules: constants (a constant, and affine interpolation), projections, the enumerated terms,
+decomposition, recursion, memory and loops. Conditionals come
 from the laws alone; no composer (piecewise, combination, inverse over composers) is used, and there is no complete
 layer, so whatever it finds is found by cut replacement. The eager and greedy runtimes add every composer and the
-complete layer. The candidate collector and the searched collector are picked by the manifest's chooser, so the same
+complete layer. The candidate collector and the start collector are picked by the manifest's chooser, so the same
 manifest makes both.
 
 **Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it with
@@ -525,9 +534,10 @@ Running an expression on arguments makes an evaluation and evaluates its root:
 It also owns the search: finding cuts (each call's whole subtree, and small cuts with a frontier), the gain of a
 candidate (nodes removed, including helpers that become unreachable, less nodes added, including helpers newly
 reached), the step finder with its injected strategy (the first gaining step, or the best), the reducer (replace,
-then inline, until no step gains), the model solver (lookup, trace, reduce, then the complete layer's exhaustive
-search) and the printer; the function enumerator (function terms for higher-order primitives); and the domain-free
-synthesizers: lookup, constant, projection, and bottom-up enumeration with observational equivalence.
+then inline, until no step gains), the model solver (each start model the synthesizers propose, traced and reduced)
+and the printer. It holds no synthesizer: lookup, constant, projection, bottom-up enumeration with observational
+equivalence, the function enumerator and the case laws are the default module's; recursion, memory and loops are
+the recursion module's.
 
 Not built yet: extension as a fast path, laws within a context, normal forms, cheap filters, and caching synthesis
 across steps.

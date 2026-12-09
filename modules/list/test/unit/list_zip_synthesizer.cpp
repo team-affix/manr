@@ -19,7 +19,7 @@ using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::ReturnRef;
 
-using bank_t = std::vector<banked_term>;
+using bank_t = std::vector<default_banked_term>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
@@ -93,21 +93,21 @@ struct ListZipSynthesizerTest : public ::testing::Test {
             list.push_back(integer(element));
         return list;
     }
-    static banked_term make_banked(std::string name, const type* value_type, std::vector<int> values) {
+    static default_banked_term make_banked(std::string name, const type* value_type, std::vector<int> values) {
         std::vector<std::any> held;
         for (const int value : values)
             held.push_back(std::any(integer(value)));
-        return banked_term{.built = term{.content = term::call{.definition = make_named(std::move(name)),
+        return default_banked_term{.built = term{.content = term::call{.definition = make_named(std::move(name)),
                                                                .children = {}}},
                            .value_type = value_type,
                            .values = std::move(held),
                            .size = 3};
     }
-    banked_term make_source(std::string name, size_t size, std::vector<std::vector<int>> lists) {
+    default_banked_term make_source(std::string name, size_t size, std::vector<std::vector<int>> lists) {
         std::vector<std::any> held;
         for (std::vector<int>& list : lists)
             held.push_back(std::any(make_list(std::move(list))));
-        return banked_term{.built = term{.content = term::call{.definition = make_named(std::move(name)),
+        return default_banked_term{.built = term{.content = term::call{.definition = make_named(std::move(name)),
                                                                .children = {}}},
                            .value_type = &list_type,
                            .values = std::move(held),

@@ -23,7 +23,7 @@ TEST_F(TreeSplitterTest, TheEmptyTreeDoesNotSplit) {
 TEST_F(TreeSplitterTest, ANodeSplitsIntoItsIntegerAndItsLeftAndRightSubtrees) {
     const integer_tree tree{.node = std::make_shared<const integer_tree_node>(
         integer_tree_node{.value = integer(5), .left = leaf, .right = empty})};
-    const std::optional<value_split> split = sut.split_value(std::any(tree));
+    const std::optional<recursion_value_split> split = sut.split_value(std::any(tree));
     ASSERT_TRUE(split.has_value());
     ASSERT_EQ(split.value().fields.size(), 1u);
     EXPECT_EQ(std::any_cast<integer>(split.value().fields[0]), integer(5));

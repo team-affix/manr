@@ -19,7 +19,7 @@ using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::ReturnRef;
 
-using bank_t = std::vector<banked_term>;
+using bank_t = std::vector<default_banked_term>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
@@ -38,8 +38,9 @@ struct MockMakeDefinition {
 
 // Signature list → integer over the rows [2, 1] → 9, [3] → 8, [] → 1: one plus the sum of 2x + 1. The source bank
 // holds the input `x0` (size 1). The elements, in the order first seen, are 2, 1, 3. The element bank holds
-// `double_x` (4, 2, 6; it misses every row by a different amount) and then `odd` (5, 3, 7). The literal maker names each literal by its value; the term writer prints its term into
-// `handed`, and the definition maker names what it makes as asked.
+// `double_x` (4, 2, 6; it misses every row by a different amount) and then `odd` (5, 3, 7). The literal maker names
+// each literal by its value; the term writer prints its term into `handed`, and the definition maker names what it
+// makes as asked.
 struct ListEnumeratedSumSynthesizerTest : public ::testing::Test {
     NiceMock<MockEnumerateTerms> enumerate_sources;
     NiceMock<MockEnumerateTerms> enumerate_terms;
@@ -80,21 +81,21 @@ struct ListEnumeratedSumSynthesizerTest : public ::testing::Test {
         return std::make_shared<const function_definition>(function_definition{
             .name = std::move(name), .function_type = nullptr, .callable = {}, .expression = nullptr});
     }
-    static banked_term make_banked(std::string name, const type* value_type, std::vector<int> values) {
+    static default_banked_term make_banked(std::string name, const type* value_type, std::vector<int> values) {
         std::vector<std::any> held;
         for (const int value : values)
             held.push_back(std::any(integer(value)));
-        return banked_term{.built = term{.content = term::call{.definition = make_named(std::move(name)),
+        return default_banked_term{.built = term{.content = term::call{.definition = make_named(std::move(name)),
                                                                .children = {}}},
                            .value_type = value_type,
                            .values = std::move(held),
                            .size = 3};
     }
-    banked_term make_source(term built, size_t size, const std::vector<example>& lists) {
+    default_banked_term make_source(term built, size_t size, const std::vector<example>& lists) {
         std::vector<std::any> held;
         for (const example& row : lists)
             held.push_back(row.inputs.back());
-        return banked_term{.built = std::move(built), .value_type = &list_type, .values = std::move(held),
+        return default_banked_term{.built = std::move(built), .value_type = &list_type, .values = std::move(held),
                            .size = size};
     }
     static example make_row(std::vector<int> elements, int output) {

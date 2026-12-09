@@ -11,12 +11,13 @@ short:
 
 - **The big idea: cut replacement.** Reduction is local semantic equivalence. Any fragment of the model (a cut) may
   be swapped for any term that agrees with it on the inputs that fragment actually sees, and nowhere else. So the
-  problem decomposes: the start state is the lookup piecewise over the data, each arm a helper that sees only its own
-  rows; a cut of the whole piecewise is root synthesis, a cut of one arm is synthesis on a subset of the data, and a
-  cut inside a helper is a cut of that helper's syntax. Every move of the search is one cut replacement, then
-  inlining the call.
+  problem decomposes: the start state is synthesis on the data, by the injected synthesizers; with a lookup among
+  them it can be the lookup piecewise, each arm a helper that sees only its own rows. A cut of the whole piecewise is
+  root synthesis, a cut of one arm is synthesis on a subset of the data, and a cut inside a helper is a cut of that
+  helper's syntax. Every move of the search is one cut replacement, then inlining the call.
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no
-  residual goals. The start state is always the lazy lookup piecewise: it reproduces the data by construction.
+  residual goals. The start state is the smallest model the injected synthesizers fit on the data alone, reduced;
+  there is no separate start path (a lookup is one synthesizer, in the default module).
 - **The one rule.** A candidate `t`, a function definition, can replace a cut `j` iff `t ≡ j (mod I_j)`, where `I_j`
   is the set of input tuples seen at `j` while the root is evaluated on the data. A cut names nodes by ID (its root
   and its frontier); a body is a tree, so the same subterm twice is two nodes. A cut's inputs are the edges it severs;
@@ -44,29 +45,38 @@ short:
   stored. An expression's evaluations are found by walking the trace. Prospective work never writes: what it makes is
   owned by whoever holds it, and is dropped or moved into the trace.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
-- **The core is domain-free**: types, definitions, syntax, evaluation and the trace, the step budget, cuts, the rule,
-  the laws between contexts; later enumeration and search. A domain adds primitives, types, laws, synthesizers
-  (above all for constants) and cheap filters.
+- **The core is domain-free, and it holds no synthesizer**: the representation of types and definitions (it predefines
+  none), syntax, evaluation and the trace, the step budget, cuts, the rule, the laws between contexts, the search.
+  Every synthesizer, primitive and type comes from a module. A module adds primitives, types, laws, synthesizers and
+  cheap filters. Changing the core is a last resort: that new problems are solved by modules alone, the core
+  unchanged, is the evidence the foundation is sound.
+- **Synthesizers take only data.** A synthesis call's arguments are a signature and rows, never syntax of the model
+  or of the cut it may replace; a synthesizer may read syntax only of what its own nested synthesis calls return.
+  Whatever needs the model's syntax is a law.
 
 The earlier syntax-based system (holes `?n`, piecewise catch-alls, binders, modules per domain, solvers, benchmarks)
 was removed. Its last state is `d416c62` on `master`.
 
 ## Layout
 
-Three layers, each depending only on those above it. The domains are `modules/{integer,boolean,list,text}/`; the one
-solver is `solvers/richter/`, with a greedy (best-improvement), an eager (first-improvement) and a core runtime (the
-case laws and core candidates only, no domain composers).
+Three layers, each depending only on those above it. The modules are `default` (the vocabulary and synthesizers
+nearly every problem uses), `recursion` (folds, histories, pairs and loops fitted from data), and the domains
+`integer`, `boolean`, `list`, `tree`, `loop` and `text`; the one solver is `solvers/richter/`, with a greedy
+(best-improvement), an eager (first-improvement) and a core runtime (simple synthesizers only, no domain composers).
 
 ```
-core/hpp/{infrastructure,value_objects}   domain-free: types, definitions, expressions, evaluations, the trace,
-core/hpp/synthesizers                     reading a cut, fitting a candidate, writing a replacement, inlining a
-core/cpp/...                              call, extracting a cut; the gain, the step finder, the reducer and the
-core/test/{unit,integration}              model solver; the term enumerator and its bank cache; the lookup,
-                                          constant, projection, enumerating, piecewise and inverse synthesizers;
-                                          the case rewriter (share, rekey, split on a table of cases).
+core/hpp/{infrastructure,value_objects}   domain-free, no synthesizers: types, definitions, expressions,
+core/cpp/...                              evaluations, the trace, reading a cut, fitting a candidate, writing a
+core/test/{unit,integration}              replacement, inlining a call, extracting a cut; the gain, the step
+                                          finder, the reducer, the model solver and the collectors.
                                           core/test/main.cpp is the GTest entry
+modules/default/                          literals, case, partial application, the term enumerator and its bank
+                                          cache; the lookup, constant, projection, enumerating, piecewise,
+                                          decomposing and inverse synthesizers; the case rewriter (a law)
+modules/recursion/                        the recursion, history, pair and loop synthesizers
 modules/<domain>/                         ONE DOMAIN each; every file carries the domain's prefix
   hpp/value_objects/                      the domain's values
+  hpp/rules/                              laws, one per file
   hpp/synthesizers/                       terms proposed from a cut's seen inputs and outputs, one per file
   hpp/infrastructure/                     callables, equality, format, and what synthesizers use
   cpp/, test/{unit,integration}/

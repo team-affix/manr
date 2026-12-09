@@ -8,7 +8,7 @@
 #include <optional>
 #include <utility>
 #include <vector>
-#include "value_objects/banked_term.hpp"
+#include "value_objects/default_banked_term.hpp"
 #include "value_objects/example.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
@@ -38,7 +38,7 @@ struct list_enumerated_sum_synthesizer {
     std::shared_ptr<const function_definition> synthesize(const function_signature& signature,
                                                           const std::vector<example>& rows) const;
 private:
-    std::optional<integer> find_start(const std::vector<example>& rows, const banked_term& source,
+    std::optional<integer> find_start(const std::vector<example>& rows, const default_banked_term& source,
                                       const std::map<integer, size_t>& positions,
                                       const std::vector<std::any>* element_values) const;
 
@@ -55,10 +55,10 @@ private:
     size_t max_source_size_;
 };
 
-#define LIST_ENUMERATED_SUM_SYNTHESIZER_TEMPLATE                                                                    \
-    template<typename IEnumerateTerms0, typename IEnumerateTerms1, typename IMakeLiteral, typename IWriteTerm,      \
+#define LIST_ENUMERATED_SUM_SYNTHESIZER_TEMPLATE                                                                       \
+    template<typename IEnumerateTerms0, typename IEnumerateTerms1, typename IMakeLiteral, typename IWriteTerm,         \
              typename IMakeDefinition>
-#define LIST_ENUMERATED_SUM_SYNTHESIZER                                                                             \
+#define LIST_ENUMERATED_SUM_SYNTHESIZER                                                                                \
     list_enumerated_sum_synthesizer<IEnumerateTerms0, IEnumerateTerms1, IMakeLiteral, IWriteTerm, IMakeDefinition>
 
 LIST_ENUMERATED_SUM_SYNTHESIZER_TEMPLATE
@@ -86,7 +86,7 @@ std::shared_ptr<const function_definition> LIST_ENUMERATED_SUM_SYNTHESIZER::synt
     std::vector<std::vector<std::any>> inputs;
     for (const example& row : rows)
         inputs.push_back(row.inputs);
-    for (const banked_term& source : enumerate_sources_.enumerate_terms(signature.parameter_types, inputs)) {
+    for (const default_banked_term& source : enumerate_sources_.enumerate_terms(signature.parameter_types, inputs)) {
         if (source.value_type != list_type_ || source.size > max_source_size_) continue;
         std::map<integer, size_t> positions;
         std::vector<std::vector<std::any>> elements;
@@ -100,7 +100,7 @@ std::shared_ptr<const function_definition> LIST_ENUMERATED_SUM_SYNTHESIZER::synt
         std::optional<term> mapped;
         std::optional<integer> start = find_start(rows, source, positions, nullptr);
         if (start.has_value()) mapped = source.built;
-        for (const banked_term& kept : enumerate_elements_.enumerate_terms({integer_type_}, elements)) {
+        for (const default_banked_term& kept : enumerate_elements_.enumerate_terms({integer_type_}, elements)) {
             if (mapped.has_value()) break;
             if (kept.value_type != integer_type_) continue;
             start = find_start(rows, source, positions, &kept.values);
@@ -130,7 +130,7 @@ std::shared_ptr<const function_definition> LIST_ENUMERATED_SUM_SYNTHESIZER::synt
 // element values (the element itself when there are none); nothing when the rows disagree.
 LIST_ENUMERATED_SUM_SYNTHESIZER_TEMPLATE
 std::optional<integer> LIST_ENUMERATED_SUM_SYNTHESIZER::find_start(const std::vector<example>& rows,
-                                                                   const banked_term& source,
+                                                                   const default_banked_term& source,
                                                                    const std::map<integer, size_t>& positions,
                                                                    const std::vector<std::any>* element_values) const {
     std::optional<integer> start;

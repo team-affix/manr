@@ -17,7 +17,7 @@ using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::ReturnRef;
-using bank_t = std::vector<banked_term>;
+using bank_t = std::vector<default_banked_term>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
@@ -94,15 +94,16 @@ struct ListFoldSynthesizerTest : public ::testing::Test {
                      fold,            std::move(steps), std::move(starts), 1000, 5};
     }
     // A banked step term of the given type and size, a call naming `enumerated`.
-    banked_term make_banked(const type* value_type, size_t size) const {
-        return banked_term{.built = term{.content = term::call{.definition = make_step("enumerated", {}),
+    default_banked_term make_banked(const type* value_type, size_t size) const {
+        return default_banked_term{.built = term{.content = term::call{.definition = make_step("enumerated", {}),
                                                                 .children = {}}},
                            .value_type = value_type,
                            .values = {},
                            .size = size};
     }
     static example make_row(integer_list list, int output) {
-        return example{.inputs = {std::any(integer(0)), std::any(std::move(list))}, .output = std::any(integer(output))};
+        return example{.inputs = {std::any(integer(0)), std::any(std::move(list))},
+                       .output = std::any(integer(output))};
     }
     // The fold's step and start, as names.
     std::pair<std::string, std::string> chosen() const {

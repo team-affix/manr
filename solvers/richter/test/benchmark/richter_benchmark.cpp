@@ -524,6 +524,83 @@ std::vector<problem> problems() {
                 return shown;
             }(),
             {{I(2), I(20)}, {I(3), I(13)}, {I(-5), I(7)}, {I(10), I(9)}}, 15);
+    // Recursion over a number's digits: shown the numbers up to 40, held out on much larger ones.
+    const auto fold_digits = [](long long number, long long base, long long start, long long (*step)(long long,
+                                                                                                      long long)) {
+        std::vector<long long> digits;
+        for (long long rest = number; rest > 0; rest /= base) digits.push_back(rest % base);
+        long long folded = start;
+        for (auto digit = digits.rbegin(); digit != digits.rend(); ++digit) folded = step(*digit, folded);
+        return folded;
+    };
+    const std::vector<inputs_t> large_numbers{{I(1234)}, {I(98765)}, {I(65535)}, {I(1000000007)}};
+    add_one("digit_sum", {integer_index}, integer_index,
+            [fold_digits](const inputs_t& x) {
+                return I(fold_digits(i(x[0]), 10, 0, [](long long digit, long long sum) { return digit + sum; }));
+            },
+            integers_1(0, 40), large_numbers, 4);
+    add_one("popcount", {integer_index}, integer_index,
+            [fold_digits](const inputs_t& x) {
+                return I(fold_digits(i(x[0]), 2, 0, [](long long bit, long long count) { return bit + count; }));
+            },
+            integers_1(0, 40), large_numbers, 4);
+    add_one("largest_digit", {integer_index}, integer_index,
+            [fold_digits](const inputs_t& x) {
+                return I(fold_digits(i(x[0]), 10, 0,
+                                     [](long long digit, long long most) { return std::max(digit, most); }));
+            },
+            integers_1(0, 40), large_numbers, 4);
+    // Folds that take another argument as their context, over random lists that are seldom each other's tails.
+    const auto value_and_list = [](unsigned seed, size_t count) {
+        std::mt19937 generator(seed);
+        std::uniform_int_distribution<int> values(-3, 4);
+        std::vector<inputs_t> made;
+        for (const inputs_t& listed : lists(seed, count)) made.push_back({I(values(generator)), listed[0]});
+        return made;
+    };
+    add_one("list_contains", {integer_index, list_index}, boolean_index,
+            [](const inputs_t& x) {
+                const integer_list& list = l(x[1]);
+                return B(std::find(list.begin(), list.end(), integer(i(x[0]))) != list.end());
+            },
+            value_and_list(51, 24), value_and_list(52, 6), 11);
+    add_one("horner", {integer_index, list_index}, integer_index,
+            [](const inputs_t& x) {
+                long long value = 0;
+                const integer_list& coefficients = l(x[1]);
+                for (auto coefficient = coefficients.rbegin(); coefficient != coefficients.rend(); ++coefficient)
+                    value = static_cast<long long>(*coefficient) + i(x[0]) * value;
+                return I(value);
+            },
+            value_and_list(53, 24), value_and_list(54, 6), 11);
+    // A value and a tree that holds it about half the time, at any depth.
+    const auto value_and_tree = [](unsigned seed, size_t count, int from, int to) {
+        std::mt19937 generator(seed);
+        std::uniform_int_distribution<int> values(-5, 9);
+        std::vector<inputs_t> made;
+        for (const inputs_t& tree : trees(seed, count, from, to)) {
+            std::vector<long long> held;
+            std::function<void(const integer_tree&)> collect = [&](const integer_tree& below) {
+                if (below.node == nullptr) return;
+                held.push_back(static_cast<long long>(below.node->value));
+                collect(below.node->left);
+                collect(below.node->right);
+            };
+            collect(tr(tree[0]));
+            const bool held_one = !held.empty() && generator() % 2 == 0;
+            made.push_back({I(held_one ? held[generator() % held.size()] : values(generator)), tree[0]});
+        }
+        return made;
+    };
+    add_one("tree_contains", {integer_index, tree_index}, boolean_index,
+            [](const inputs_t& x) {
+                std::function<bool(const integer_tree&)> contains = [&](const integer_tree& tree) {
+                    return tree.node != nullptr && (static_cast<long long>(tree.node->value) == i(x[0]) ||
+                                                    contains(tree.node->left) || contains(tree.node->right));
+                };
+                return B(contains(tr(x[1])));
+            },
+            value_and_tree(57, 32, 1, 6), value_and_tree(58, 6, 8, 12), 13);
     // Trees: structural recursion into integers, trees and lists. Shown trees are random, of up to six nodes, and
     // held-out ones of eight to twelve.
     const auto tree_shown = trees(31, 24, 1, 6);

@@ -6,7 +6,7 @@
 #include <memory>
 #include <utility>
 #include <vector>
-#include "value_objects/banked_term.hpp"
+#include "value_objects/default_banked_term.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/evaluation_failure.hpp"
 #include "value_objects/example.hpp"
@@ -56,7 +56,7 @@ private:
     size_t max_step_size_;
 };
 
-#define LIST_FOLD_SYNTHESIZER_TEMPLATE                                                                              \
+#define LIST_FOLD_SYNTHESIZER_TEMPLATE                                                                                 \
     template<typename IEnumerateTerms, typename IMakeLiteral, typename IWriteTerm, typename IMakeDefinition>
 #define LIST_FOLD_SYNTHESIZER list_fold_synthesizer<IEnumerateTerms, IMakeLiteral, IWriteTerm, IMakeDefinition>
 
@@ -96,7 +96,7 @@ std::shared_ptr<const function_definition> LIST_FOLD_SYNTHESIZER::synthesize(con
     for (int accumulator = -3; accumulator <= 3; ++accumulator)
         for (int element = -3; element <= 3; ++element)
             grid.push_back({std::any(integer(accumulator)), std::any(integer(element))});
-    for (const banked_term& kept : enumerate_terms_.enumerate_terms(step_types, grid)) {
+    for (const default_banked_term& kept : enumerate_terms_.enumerate_terms(step_types, grid)) {
         if (kept.value_type != integer_type_ || kept.size < 3 || kept.size > max_step_size_) continue;
         const std::shared_ptr<const function_definition> step =
             make_definition_.make_definition("step", write_term_.write_term(step_types, kept.built));

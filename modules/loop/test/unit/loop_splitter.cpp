@@ -21,7 +21,7 @@ TEST_F(LoopSplitterTest, ANegativeCountDoesNotSplit) {
 }
 
 TEST_F(LoopSplitterTest, APositiveCountSplitsIntoItselfAndTheCountOneLess) {
-    const std::optional<value_split> split = sut.split_value(std::any(integer(4)));
+    const std::optional<recursion_value_split> split = sut.split_value(std::any(integer(4)));
     ASSERT_TRUE(split.has_value());
     ASSERT_EQ(split.value().fields.size(), 1u);
     EXPECT_EQ(std::any_cast<integer>(split.value().fields[0]), integer(4));

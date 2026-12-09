@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 #include <vector>
-#include "value_objects/banked_term.hpp"
+#include "value_objects/default_banked_term.hpp"
 #include "value_objects/example.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
@@ -35,8 +35,8 @@ struct list_zip_synthesizer {
     std::shared_ptr<const function_definition> synthesize(const function_signature& signature,
                                                           const std::vector<example>& rows) const;
 private:
-    std::optional<term> find_function(const std::vector<example>& rows, const banked_term& left,
-                                      const banked_term& right) const;
+    std::optional<term> find_function(const std::vector<example>& rows, const default_banked_term& left,
+                                      const default_banked_term& right) const;
 
     IEnumerateTerms0& enumerate_sources_;
     IEnumerateTerms1& enumerate_pairs_;
@@ -48,9 +48,9 @@ private:
     size_t max_zipped_size_;
 };
 
-#define LIST_ZIP_SYNTHESIZER_TEMPLATE                                                                               \
+#define LIST_ZIP_SYNTHESIZER_TEMPLATE                                                                                  \
     template<typename IEnumerateTerms0, typename IEnumerateTerms1, typename IWriteTerm, typename IMakeDefinition>
-#define LIST_ZIP_SYNTHESIZER                                                                                        \
+#define LIST_ZIP_SYNTHESIZER                                                                                           \
     list_zip_synthesizer<IEnumerateTerms0, IEnumerateTerms1, IWriteTerm, IMakeDefinition>
 
 LIST_ZIP_SYNTHESIZER_TEMPLATE
@@ -75,12 +75,12 @@ std::shared_ptr<const function_definition> LIST_ZIP_SYNTHESIZER::synthesize(cons
     std::vector<std::vector<std::any>> inputs;
     for (const example& row : rows)
         inputs.push_back(row.inputs);
-    std::vector<const banked_term*> sources;
-    for (const banked_term& source : enumerate_sources_.enumerate_terms(signature.parameter_types, inputs))
+    std::vector<const default_banked_term*> sources;
+    for (const default_banked_term& source : enumerate_sources_.enumerate_terms(signature.parameter_types, inputs))
         if (source.value_type == list_type_ && source.size <= max_zipped_size_) sources.push_back(&source);
     for (size_t total = 2; total <= 2 * max_zipped_size_; ++total) {
-        for (const banked_term* const left : sources) {
-            for (const banked_term* const right : sources) {
+        for (const default_banked_term* const left : sources) {
+            for (const default_banked_term* const right : sources) {
                 if (left->size + right->size != total) continue;
                 const std::optional<term> function = find_function(rows, *left, *right);
                 if (!function.has_value()) continue;
@@ -97,8 +97,9 @@ std::shared_ptr<const function_definition> LIST_ZIP_SYNTHESIZER::synthesize(cons
 // A reference to the smallest function of two integers that gives every output's integers from the pairs in the same
 // place, when every output is as long as the shorter list and equal pairs give equal integers; nothing otherwise.
 LIST_ZIP_SYNTHESIZER_TEMPLATE
-std::optional<term> LIST_ZIP_SYNTHESIZER::find_function(const std::vector<example>& rows, const banked_term& left,
-                                                        const banked_term& right) const {
+std::optional<term> LIST_ZIP_SYNTHESIZER::find_function(const std::vector<example>& rows,
+                                                        const default_banked_term& left,
+                                                        const default_banked_term& right) const {
     std::map<std::string, size_t> positions;
     std::vector<std::vector<std::any>> pairs;
     std::vector<integer> wanted;
@@ -121,7 +122,7 @@ std::optional<term> LIST_ZIP_SYNTHESIZER::find_function(const std::vector<exampl
         }
     }
     if (!informative) return std::nullopt;
-    for (const banked_term& kept : enumerate_pairs_.enumerate_terms({integer_type_, integer_type_}, pairs)) {
+    for (const default_banked_term& kept : enumerate_pairs_.enumerate_terms({integer_type_, integer_type_}, pairs)) {
         if (kept.value_type != integer_type_) continue;
         bool fits = true;
         for (size_t pair = 0; pair < pairs.size() && fits; ++pair)

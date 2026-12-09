@@ -41,20 +41,20 @@ struct IntegerSplitFinderTest : public ::testing::Test {
         return std::make_shared<const function_definition>(function_definition{
             .name = std::move(name), .function_type = nullptr, .callable = {}, .expression = nullptr});
     }
-    banked_term make_operand(std::string name, std::vector<int> values, size_t size) const {
+    default_banked_term make_operand(std::string name, std::vector<int> values, size_t size) const {
         std::vector<std::any> held;
         for (const int value : values)
             held.push_back(std::any(integer(value)));
-        return banked_term{
+        return default_banked_term{
             .built = term{.content = term::call{.definition = make_named(std::move(name)), .children = {}}},
             .value_type = &integer_type,
             .values = std::move(held),
             .size = size};
     }
     // A split printed as `less(<operand>,<threshold>)`.
-    static std::vector<std::string> print_splits(const std::vector<banked_term>& splits) {
+    static std::vector<std::string> print_splits(const std::vector<default_banked_term>& splits) {
         std::vector<std::string> printed;
-        for (const banked_term& split : splits) {
+        for (const default_banked_term& split : splits) {
             const term::call& call = std::get<term::call>(split.built.content);
             printed.push_back(call.definition->name + "(" +
                               std::get<term::call>(call.children[0].content).definition->name + "," +
@@ -72,7 +72,7 @@ TEST_F(IntegerSplitFinderTest, EveryDistinctValueButTheGreatestGivesAThresholdOn
 }
 
 TEST_F(IntegerSplitFinderTest, ASplitGivesWhetherEachRowsValueIsBelowTheThreshold) {
-    const std::vector<banked_term> splits = sut.find_splits({make_operand("x", {3, 1, 2}, 1)});
+    const std::vector<default_banked_term> splits = sut.find_splits({make_operand("x", {3, 1, 2}, 1)});
     ASSERT_EQ(splits.size(), 2u);
     std::vector<bool> below;
     for (const std::any& value : splits[1].values)
@@ -81,7 +81,7 @@ TEST_F(IntegerSplitFinderTest, ASplitGivesWhetherEachRowsValueIsBelowTheThreshol
 }
 
 TEST_F(IntegerSplitFinderTest, ASplitIsOfLesssReturnTypeAndTwoLargerThanItsOperand) {
-    const std::vector<banked_term> splits = sut.find_splits({make_operand("product", {1, 2}, 3)});
+    const std::vector<default_banked_term> splits = sut.find_splits({make_operand("product", {1, 2}, 3)});
     ASSERT_EQ(splits.size(), 1u);
     EXPECT_EQ(splits[0].value_type, &boolean_type);
     EXPECT_EQ(splits[0].size, 5u);
@@ -101,7 +101,7 @@ TEST_F(IntegerSplitFinderTest, OneValueGivesNoSplit) {
 }
 
 TEST_F(IntegerSplitFinderTest, OnlyIntegerTermsAreSplitEachInTurn) {
-    const banked_term flag{.built = term{.content = term::param{.index = 1}},
+    const default_banked_term flag{.built = term{.content = term::param{.index = 1}},
                            .value_type = &boolean_type,
                            .values = {std::any(true), std::any(false)},
                            .size = 1};

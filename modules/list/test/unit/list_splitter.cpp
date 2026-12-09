@@ -17,7 +17,8 @@ TEST_F(ListSplitterTest, TheEmptyListDoesNotSplit) {
 }
 
 TEST_F(ListSplitterTest, AListSplitsIntoItsHeadAndItsTail) {
-    const std::optional<value_split> split = sut.split_value(std::any(integer_list{integer(3), integer(4), integer(5)}));
+    const std::optional<recursion_value_split> split = sut.split_value(std::any(integer_list{integer(3), integer(4),
+                                                                                             integer(5)}));
     ASSERT_TRUE(split.has_value());
     ASSERT_EQ(split.value().fields.size(), 1u);
     EXPECT_EQ(std::any_cast<integer>(split.value().fields[0]), integer(3));
