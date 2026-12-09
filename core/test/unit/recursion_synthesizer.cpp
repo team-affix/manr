@@ -43,6 +43,12 @@ struct MockUnwrapDefinition {
 struct MockMakeLiteral {
     MOCK_METHOD(definition_t, make_literal, (const type*, const std::any&), ());
 };
+struct MockMakePartial {
+    MOCK_METHOD(definition_t, make_partial, (const type*, size_t), (const));
+};
+struct MockInlineCall {
+    MOCK_METHOD(term, inline_call, (const definition_t&, std::vector<term>), (const));
+};
 struct MockWriteTerm {
     MOCK_METHOD(std::shared_ptr<expression>, write_term, (std::vector<const type*>, const term&), (const));
 };
@@ -52,7 +58,8 @@ struct MockMakeDefinition {
 
 using sut_t = recursion_synthesizer<NiceMock<MockCollectCandidates>, NiceMock<MockSynthesizeLookup>,
                                     NiceMock<MockSplitValue>, NiceMock<MockPrintValue>, NiceMock<MockCompareValues>,
-                                    NiceMock<MockUnwrapDefinition>, NiceMock<MockMakeLiteral>, NiceMock<MockWriteTerm>,
+                                    NiceMock<MockUnwrapDefinition>, NiceMock<MockMakeLiteral>,
+                                    NiceMock<MockMakePartial>, NiceMock<MockInlineCall>, NiceMock<MockWriteTerm>,
                                     NiceMock<MockMakeDefinition>>;
 
 // Values are ints, split into their last digit (the field) and the rest (the child); 0 and below do not split. The
@@ -67,6 +74,8 @@ struct RecursionSynthesizerTest : public ::testing::Test {
     NiceMock<MockCompareValues> compare_values;
     NiceMock<MockUnwrapDefinition> unwrap_definition;
     NiceMock<MockMakeLiteral> make_literal;
+    NiceMock<MockMakePartial> make_partial;
+    NiceMock<MockInlineCall> inline_call;
     NiceMock<MockWriteTerm> write_term;
     NiceMock<MockMakeDefinition> make_definition;
 
@@ -74,7 +83,8 @@ struct RecursionSynthesizerTest : public ::testing::Test {
     type other_type{.content = std::type_index(typeid(bool))};
     definition_t fold = make_step("fold", 0);
     sut_t sut{collect_candidates, synthesize_lookup, split_value, print_value, compare_values, unwrap_definition,
-              make_literal, write_term, make_definition, &value_type, std::vector<const type*>{&value_type}, 1,
+              make_literal, make_partial, inline_call, write_term, make_definition, &value_type,
+              std::vector<const type*>{&value_type}, 1,
               std::map<const type*, definition_t>{{&value_type, fold}}, 100};
 
     function_signature signature{.parameter_types = {&value_type}, .return_type = &value_type};
@@ -102,6 +112,10 @@ struct RecursionSynthesizerTest : public ::testing::Test {
             return unwrapped;
         });
         ON_CALL(make_literal, make_literal(_, _)).WillByDefault(Return(literal));
+        ON_CALL(inline_call, inline_call(_, _))
+            .WillByDefault([](const definition_t& called, std::vector<term> arguments) {
+                return term{.content = term::call{.definition = called, .children = std::move(arguments)}};
+            });
         ON_CALL(write_term, write_term(_, _)).WillByDefault([this](std::vector<const type*>, const term& built) {
             const term::call& call = std::get<term::call>(built.content);
             if (!std::holds_alternative<term::reference>(call.children[0].content)) return written;
@@ -130,10 +144,10 @@ struct RecursionSynthesizerTest : public ::testing::Test {
 
 }
 
-TEST_F(RecursionSynthesizerTest, AFunctionOfAnythingButOneRecursiveValueGivesNothing) {
-    const function_signature of_two{.parameter_types = {&value_type, &value_type}, .return_type = &value_type};
+TEST_F(RecursionSynthesizerTest, AFunctionOfNoRecursiveValueGivesNothing) {
+    const function_signature of_other{.parameter_types = {&other_type}, .return_type = &value_type};
     EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(0);
-    EXPECT_EQ(sut.synthesize(of_two, rows), nullptr);
+    EXPECT_EQ(sut.synthesize(of_other, rows), nullptr);
 }
 
 TEST_F(RecursionSynthesizerTest, AnOutputTypeWithNoFoldGivesNothing) {
@@ -263,4 +277,85 @@ TEST_F(RecursionSynthesizerTest, TheFoldReferencesTheStepUnwrapped) {
     EXPECT_CALL(unwrap_definition, unwrap_definition(sum)).WillOnce(Return(make_step("add", 0)));
     sut.synthesize(signature, rows);
     EXPECT_EQ(handed_names[1], "add");
+}
+
+TEST_F(RecursionSynthesizerTest, AStepTakingTheContextIsHandedItByPartialApplication) {
+    type context_type{.content = std::type_index(typeid(long))};
+    const function_signature in_context{.parameter_types = {&context_type, &value_type}, .return_type = &value_type};
+    std::vector<example> context_rows;
+    for (const long scale : {10L, 20L})
+        for (const int number : {0, 1, 2, 12, 31})
+            context_rows.push_back(example{.inputs = {std::any(scale), std::any(number)},
+                                           .output = std::any(int(scale) * (number % 10 + number / 10))});
+    ON_CALL(print_value, print_value(&context_type, _)).WillByDefault([](const type*, const std::any& value) {
+        return std::to_string(std::any_cast<long>(value));
+    });
+    const definition_t step = std::make_shared<const function_definition>(function_definition{
+        .name = "step",
+        .function_type = &other_type,
+        .callable = [](record&, size_t&, const std::any* arguments) -> std::any {
+            return std::any(int(std::any_cast<long>(arguments[0])) * std::any_cast<int>(arguments[1]) +
+                            std::any_cast<int>(arguments[2]));
+        },
+        .expression = nullptr});
+    const definition_t partial = make_step("partial", 0);
+    ON_CALL(collect_candidates, collect_candidates(_, _))
+        .WillByDefault([&](const function_signature& fitted, const std::vector<example>&) {
+            EXPECT_EQ(fitted.parameter_types, (std::vector<const type*>{&context_type, &value_type, &value_type}));
+            return std::vector<definition_t>{step};
+        });
+    EXPECT_CALL(make_literal, make_literal(&value_type, _)).WillOnce([this](const type*, const std::any& base) {
+        EXPECT_EQ(std::any_cast<int>(base), 0);
+        return literal;
+    });
+    EXPECT_CALL(make_partial, make_partial(&other_type, 1)).WillOnce(Return(partial));
+    EXPECT_CALL(write_term, write_term(in_context.parameter_types, _))
+        .WillOnce([&](std::vector<const type*>, const term& built) {
+            const term::call& folded = std::get<term::call>(built.content);
+            EXPECT_EQ(folded.definition, fold);
+            const term::call& stepped = std::get<term::call>(folded.children[0].content);
+            EXPECT_EQ(stepped.definition, partial);
+            EXPECT_EQ(std::get<term::reference>(stepped.children[0].content).definition, step);
+            EXPECT_EQ(std::get<term::param>(stepped.children[1].content).index, 0u);
+            EXPECT_EQ(std::get<term::call>(folded.children[1].content).definition, literal);
+            EXPECT_EQ(std::get<term::param>(folded.children[2].content).index, 1u);
+            return written;
+        });
+    EXPECT_EQ(sut.synthesize(in_context, context_rows), made);
+}
+
+TEST_F(RecursionSynthesizerTest, BaseRowsGivingTwoOutputsMakeTheBaseAContextArgumentTheyPassThrough) {
+    const function_signature in_context{.parameter_types = {&value_type, &value_type}, .return_type = &value_type};
+    std::vector<example> context_rows;
+    for (const int added : {10, 20})
+        for (const int number : {0, 1, 2, 12, 31})
+            context_rows.push_back(example{.inputs = {std::any(number), std::any(added)},
+                                           .output = std::any(added + number % 10 + number / 10)});
+    const definition_t step = std::make_shared<const function_definition>(function_definition{
+        .name = "step",
+        .function_type = &other_type,
+        .callable = [](record&, size_t&, const std::any* arguments) -> std::any {
+            return std::any(std::any_cast<int>(arguments[1]) + std::any_cast<int>(arguments[2]));
+        },
+        .expression = nullptr});
+    ON_CALL(collect_candidates, collect_candidates(_, _)).WillByDefault(Return(std::vector<definition_t>{step}));
+    EXPECT_CALL(make_literal, make_literal(_, _)).Times(0);
+    EXPECT_CALL(write_term, write_term(in_context.parameter_types, _))
+        .WillOnce([&](std::vector<const type*>, const term& built) {
+            const term::call& folded = std::get<term::call>(built.content);
+            EXPECT_EQ(std::get<term::param>(folded.children[1].content).index, 1u);
+            EXPECT_EQ(std::get<term::param>(folded.children[2].content).index, 0u);
+            return written;
+        });
+    EXPECT_EQ(sut.synthesize(in_context, context_rows), made);
+}
+
+TEST_F(RecursionSynthesizerTest, WithContextFewerStepRowsThanContextsGiveNoStep) {
+    const function_signature in_context{.parameter_types = {&value_type, &value_type}, .return_type = &value_type};
+    std::vector<example> context_rows;
+    for (const int added : {10, 20, 30, 40})
+        context_rows.push_back(example{.inputs = {std::any(0), std::any(added)}, .output = std::any(added)});
+    context_rows.push_back(example{.inputs = {std::any(1), std::any(10)}, .output = std::any(11)});
+    EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(0);
+    EXPECT_EQ(sut.synthesize(in_context, context_rows), nullptr);
 }

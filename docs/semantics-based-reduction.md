@@ -226,7 +226,22 @@ rule, proposed for a cut that is a whole table:
   is a candidate on its rows or else their table, which the case laws then reduce. A step that only calls a primitive
   is that primitive. Factorial is `recur(multiply, 1, n)`, a countdown `recur(cons, [], n)`, an alternating sum
   `foldr(subtract, 0, xs)`, a tree's depth `fold(add(1, max(l, r)), 0, t)`, its mirror `fold(node(v, r, l), ., t)`
-  and its in-order walk `fold(append(l, cons(v, r)), [], t)`.
+  and its in-order walk `fold(append(l, cons(v, r)), [], t)`. The function's other arguments are the fold's context:
+  the step may take them first, handed over by partial application, and the base is the one output of the rows whose
+  value does not split or a context argument they all pass through. With context the step is fitted only when the data
+  shows it at least once per context. Power is `recur(partial(multiply(x0, x2), x0), 1, x1)`.
+- **Remember** (lists and counts). A recurrence on the two outputs before, f(n) = g(n, f(n − 1), f(n − 2)), is no
+  fold of f, but it is one of F(n) = pair(f(n), f(n − 1)): F's rows are read off f's (the value that does not split is
+  paired with an unknown, tried as each of the first outputs seen) and the recursion cut fits F, with `first(F)`
+  proposed. A step over pairs is fitted part by part (**Pair**): each pair input is read as its two parts, and each
+  part of a pair output is a cut of its own. Fibonacci is `first(recur(pair(add(first(p), second(p)), first(p)),
+  (0, 1), n))`.
+- **Loop.** A function of two arguments of one type becomes a while loop over their pair, `out(until(done, step,
+  pair(x0, x1)))`. The step's two parts are small enumerated terms over the pair's parts, smallest first; each step is
+  followed from every row's pair, and the loop must stop at the last state whose part is the row's output (or else
+  the first): the states before it are the rows of `done` giving false, and it the row giving true, so the test is a
+  cut of its own. Euclid's gcd is `first(until(less(second(p), 1), pair(second(p), mod(first(p), second(p))),
+  pair(x0, x1)))`.
 - **Filter** (list domain). A table whose every output keeps some of a list's elements in order becomes
   `filter(p, xs)`, with the test `p` a cut whose rows are the elements and whether each is kept.
 - **Decompose.** A cut is redrawn at an intermediate value: a small bank term `g` over the cut's inputs whose value
@@ -239,11 +254,11 @@ rule, proposed for a cut that is a whole table:
   filter cut above it finds the test.
 
 The core runtime (`richter_core_runtime`) searches with only these and the core candidates: constants (a constant, and
-affine interpolation), projections, the enumerated terms and decomposition. Conditionals come from the laws alone; no
-composer (piecewise, combination, inverse over composers) is used, and there is no complete layer, so whatever it
-finds is found by cut replacement. The eager and greedy runtimes add every composer and the complete layer. The
-candidate collector and the searched collector are picked by the manifest's chooser, so the same manifest makes
-both.
+affine interpolation), projections, the enumerated terms, decomposition, recursion, memory and loops. Conditionals come
+from the laws alone; no composer (piecewise, combination, inverse over composers) is used, and there is no complete
+layer, so whatever it finds is found by cut replacement. The eager and greedy runtimes add every composer and the
+complete layer. The candidate collector and the searched collector are picked by the manifest's chooser, so the same
+manifest makes both.
 
 **Reduction and synthesis are decoupled.** Finding a cut to replace needs no synthesis. Finding what to replace it with
 needs no cuts. The seam between them is a small data set: rows of input values with the output each must give. Each row
