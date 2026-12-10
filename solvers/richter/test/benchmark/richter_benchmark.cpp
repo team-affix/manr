@@ -573,6 +573,12 @@ std::vector<problem> problems() {
                 return I(value);
             },
             value_and_list(53, 24), value_and_list(54, 6), 11);
+    add_one("count_occurrences", {integer_index, list_index}, integer_index,
+            [](const inputs_t& x) {
+                const integer_list& list = l(x[1]);
+                return I(static_cast<long long>(std::count(list.begin(), list.end(), integer(i(x[0])))));
+            },
+            value_and_list(55, 24), value_and_list(56, 6), 13);
     // A value and a tree that holds it about half the time, at any depth.
     const auto value_and_tree = [](unsigned seed, size_t count, int from, int to) {
         std::mt19937 generator(seed);

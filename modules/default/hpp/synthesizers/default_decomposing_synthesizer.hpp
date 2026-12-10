@@ -119,8 +119,9 @@ std::shared_ptr<const function_definition> DEFAULT_DECOMPOSING_SYNTHESIZER::synt
     if (outputs_seen.size() < 2) return nullptr;
     std::optional<fit> smallest;
     size_t tried = 0;
-    for (const default_banked_term& intermediate : enumerate_terms_.enumerate_terms(signature.parameter_types,
-                                                                                    inputs)) {
+    const std::shared_ptr<const std::vector<default_banked_term>> intermediate_bank =
+        enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
+    for (const default_banked_term& intermediate : *intermediate_bank) {
         if (tried >= max_intermediates_ || intermediate.size > max_intermediate_size_) break;
         if (intermediate.size < 2 || std::holds_alternative<function_signature>(intermediate.value_type->content))
             continue;

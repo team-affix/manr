@@ -138,55 +138,55 @@ struct DefaultTermEnumeratorTest : public ::testing::Test {
 
 TEST_F(DefaultTermEnumeratorTest, EachInputIsATermOfSizeOneGivingItsColumn) {
     const auto sut = make_sut({}, 3, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0"}));
-    EXPECT_EQ(bank[0].value_type, &int_type);
-    EXPECT_EQ(bank[0].size, 1u);
-    EXPECT_EQ(std::any_cast<int>(bank[0].values[0]), 1);
-    EXPECT_EQ(std::any_cast<int>(bank[0].values[1]), 2);
+    const auto bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0"}));
+    EXPECT_EQ((*bank)[0].value_type, &int_type);
+    EXPECT_EQ((*bank)[0].size, 1u);
+    EXPECT_EQ(std::any_cast<int>((*bank)[0].values[0]), 1);
+    EXPECT_EQ(std::any_cast<int>((*bank)[0].values[1]), 2);
 }
 
 TEST_F(DefaultTermEnumeratorTest, TermsAreBuiltFromSmallerOnesSmallestFirst) {
     const auto sut = make_sut({inc}, 3, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "inc(x0)", "inc(inc(x0))"}));
-    EXPECT_EQ(bank[2].size, 3u);
-    EXPECT_EQ(std::any_cast<int>(bank[2].values[1]), 4);
+    const auto bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0", "inc(x0)", "inc(inc(x0))"}));
+    EXPECT_EQ((*bank)[2].size, 3u);
+    EXPECT_EQ(std::any_cast<int>((*bank)[2].values[1]), 4);
 }
 
 TEST_F(DefaultTermEnumeratorTest, AnArgumentsSizesAddUpToTheTermsSize) {
     const auto sut = make_sut({add}, 3, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "add(x0,x0)"}));
-    EXPECT_EQ(bank[1].size, 3u);
-    EXPECT_EQ(bank[1].value_type, &int_type);
+    const auto bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0", "add(x0,x0)"}));
+    EXPECT_EQ((*bank)[1].size, 3u);
+    EXPECT_EQ((*bank)[1].value_type, &int_type);
 }
 
 TEST_F(DefaultTermEnumeratorTest, OfTermsThatGiveTheSameValuesOnlyTheFirstIsKept) {
     const auto sut = make_sut({zero, another_zero}, 3, 4000, 1000);
-    EXPECT_EQ(print_bank(sut.enumerate_terms({}, {{}})), (std::vector<std::string>{"zero"}));
+    EXPECT_EQ(print_bank(*sut.enumerate_terms({}, {{}})), (std::vector<std::string>{"zero"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, ATermThatRepeatsASmallerOnesValuesIsDropped) {
     const auto sut = make_sut({inc, succ}, 2, 4000, 1000);
-    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
+    EXPECT_EQ(print_bank(*sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, ATermWhoseCallFailsOnARowIsDropped) {
     const auto sut = make_sut({fragile, inc}, 2, 4000, 1000);
-    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
+    EXPECT_EQ(print_bank(*sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, NoTermLargerThanTheMaxSizeIsBuilt) {
     const auto sut = make_sut({inc}, 2, 4000, 1000);
-    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
+    EXPECT_EQ(print_bank(*sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, NoTermIsBuiltOnceTheMaxTermsAreKept) {
     const auto one = make_sut({inc}, 7, 1, 1000);
-    EXPECT_EQ(print_bank(one.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0"}));
+    EXPECT_EQ(print_bank(*one.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0"}));
     const auto two = make_sut({inc}, 7, 2, 1000);
-    EXPECT_EQ(print_bank(two.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
+    EXPECT_EQ(print_bank(*two.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0", "inc(x0)"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, EveryCallIsHandedTheStepsPerCall) {
@@ -197,28 +197,28 @@ TEST_F(DefaultTermEnumeratorTest, EveryCallIsHandedTheStepsPerCall) {
 
 TEST_F(DefaultTermEnumeratorTest, ADefinitionIsAppliedOnlyToTermsOfTheTypesItTakes) {
     const auto sut = make_sut({from_bool}, 3, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(
+    const auto bank = sut.enumerate_terms(
         {&bool_type, &int_type}, {{std::any(true), std::any(5)}, {std::any(false), std::any(7)}});
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "x1", "from_bool(x0)"}));
-    EXPECT_EQ(bank[2].value_type, &int_type);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0", "x1", "from_bool(x0)"}));
+    EXPECT_EQ((*bank)[2].value_type, &int_type);
 }
 
 TEST_F(DefaultTermEnumeratorTest, AFunctionTypedInputTakesNoPart) {
     const auto sut = make_sut({inc}, 2, 4000, 1000);
     EXPECT_CALL(print_value, print_value(_, _)).Times(AnyNumber());
     EXPECT_CALL(print_value, print_value(&unary_type, _)).Times(0);
-    EXPECT_EQ(print_bank(sut.enumerate_terms({&unary_type, &int_type}, {{std::any(), std::any(5)}})),
+    EXPECT_EQ(print_bank(*sut.enumerate_terms({&unary_type, &int_type}, {{std::any(), std::any(5)}})),
               (std::vector<std::string>{"x1", "inc(x1)"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, AReferencedDefinitionIsATermOfSizeOneGivingItAsAFunctionValue) {
     const auto sut = make_referencing_sut({}, {inc}, 3, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "&inc"}));
-    EXPECT_EQ(bank[1].value_type, &unary_type);
-    EXPECT_EQ(bank[1].size, 1u);
-    ASSERT_EQ(bank[1].values.size(), 2u);
-    const function_value& value = std::any_cast<const function_value&>(bank[1].values[1]);
+    const auto bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0", "&inc"}));
+    EXPECT_EQ((*bank)[1].value_type, &unary_type);
+    EXPECT_EQ((*bank)[1].size, 1u);
+    ASSERT_EQ((*bank)[1].values.size(), 2u);
+    const function_value& value = std::any_cast<const function_value&>((*bank)[1].values[1]);
     EXPECT_EQ(value.definition, inc);
     EXPECT_TRUE(value.captured.empty());
 }
@@ -227,21 +227,21 @@ TEST_F(DefaultTermEnumeratorTest, ReferencesAreNeitherPrintedNorDeduplicated) {
     const auto sut = make_referencing_sut({}, {inc, succ, inc}, 3, 4000, 1000);
     EXPECT_CALL(print_value, print_value(_, _)).Times(AnyNumber());
     EXPECT_CALL(print_value, print_value(&unary_type, _)).Times(0);
-    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)),
+    EXPECT_EQ(print_bank(*sut.enumerate_terms(one_int, one_and_two)),
               (std::vector<std::string>{"x0", "&inc", "&succ", "&inc"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, AReferenceIsAnArgumentToADefinitionTakingAFunction) {
     const auto sut = make_referencing_sut({apply}, {inc}, 3, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "&inc", "apply(&inc,x0)"}));
-    EXPECT_EQ(bank[2].size, 3u);
-    EXPECT_EQ(std::any_cast<int>(bank[2].values[1]), 3);
+    const auto bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0", "&inc", "apply(&inc,x0)"}));
+    EXPECT_EQ((*bank)[2].size, 3u);
+    EXPECT_EQ(std::any_cast<int>((*bank)[2].values[1]), 3);
 }
 
 TEST_F(DefaultTermEnumeratorTest, ReferencesDoNotCountTowardTheMaxTerms) {
     const auto sut = make_referencing_sut({inc}, {succ}, 7, 2, 1000);
-    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)),
+    EXPECT_EQ(print_bank(*sut.enumerate_terms(one_int, one_and_two)),
               (std::vector<std::string>{"x0", "&succ", "inc(x0)"}));
 }
 
@@ -253,10 +253,10 @@ TEST_F(DefaultTermEnumeratorTest, AReferenceToADefinitionWithABodyIsSizedOneMore
                             .expression = std::make_shared<expression>(
                                 ::expression{.parameter_types = {&int_type}, .root = 0, .nodes = std::move(nodes)})});
     const auto sut = make_referencing_sut({apply}, {bodied}, 5, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "&bodied", "apply(&bodied,x0)"}));
-    EXPECT_EQ(bank[1].size, 3u);
-    EXPECT_EQ(bank[2].size, 5u);
+    const auto bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0", "&bodied", "apply(&bodied,x0)"}));
+    EXPECT_EQ((*bank)[1].size, 3u);
+    EXPECT_EQ((*bank)[2].size, 5u);
 }
 
 TEST_F(DefaultTermEnumeratorTest, AReferenceLargerThanTheMaxTermSizeIsLeftOut) {
@@ -267,13 +267,13 @@ TEST_F(DefaultTermEnumeratorTest, AReferenceLargerThanTheMaxTermSizeIsLeftOut) {
                             .expression = std::make_shared<expression>(
                                 ::expression{.parameter_types = {&int_type}, .root = 0, .nodes = std::move(nodes)})});
     const auto sut = make_referencing_sut({}, {bodied}, 2, 4000, 1000);
-    EXPECT_EQ(print_bank(sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0"}));
+    EXPECT_EQ(print_bank(*sut.enumerate_terms(one_int, one_and_two)), (std::vector<std::string>{"x0"}));
 }
 
 TEST_F(DefaultTermEnumeratorTest, AReferenceIsBankedAtTheSizeItsMeasurerGives) {
     ON_CALL(measure_reference, measure_reference(_)).WillByDefault(::testing::Return(2));
     const auto sut = make_referencing_sut({apply}, {inc}, 3, 4000, 1000);
-    const std::vector<default_banked_term> bank = sut.enumerate_terms(one_int, one_and_two);
-    ASSERT_EQ(print_bank(bank), (std::vector<std::string>{"x0", "&inc"}));
-    EXPECT_EQ(bank[1].size, 2u);
+    const auto bank = sut.enumerate_terms(one_int, one_and_two);
+    ASSERT_EQ(print_bank(*bank), (std::vector<std::string>{"x0", "&inc"}));
+    EXPECT_EQ((*bank)[1].size, 2u);
 }

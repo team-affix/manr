@@ -16,12 +16,12 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockMakeLiteral {
     MOCK_METHOD(std::shared_ptr<const function_definition>, make_literal, (const type*, std::any), (const));
@@ -72,7 +72,8 @@ struct ListFoldSynthesizerTest : public ::testing::Test {
     bank_t bank;
 
     void SetUp() override {
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(make_literal, make_literal(_, _)).WillByDefault([](const type*, std::any value) {
             return make_step(std::any_cast<const integer&>(value).str(), {});
         });
@@ -256,11 +257,11 @@ TEST_F(ListFoldSynthesizerTest, AnEnumeratedStepIsWrittenAsAHelperAndFoldedWhenN
 TEST_F(ListFoldSynthesizerTest, StepsAreEnumeratedOverTwoIntegersOnAGridOfAccumulatorsAndElements) {
     EXPECT_CALL(enumerate_terms,
                 enumerate_terms(std::vector<const type*>{&integer_type, &integer_type}, _))
-        .WillOnce([this](const std::vector<const type*>&, const inputs_t& grid) -> const bank_t& {
+        .WillOnce([this](const std::vector<const type*>&, const inputs_t& grid) -> shared_bank_t {
             EXPECT_EQ(grid.size(), 49u);
             EXPECT_EQ(std::any_cast<const integer&>(grid.front()[0]), integer(-3));
             EXPECT_EQ(std::any_cast<const integer&>(grid.back()[1]), integer(3));
-            return bank;
+            return std::make_shared<const bank_t>(bank);
         });
     const sut_t sut = make_sut({}, {integer(0)});
     sut.synthesize(signature, {make_row({integer(1)}, 100)});

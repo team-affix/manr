@@ -129,7 +129,9 @@ std::shared_ptr<const function_definition> RECURSION_LOOP_SYNTHESIZER::synthesiz
     }
     std::vector<definition_t> steps;
     std::vector<std::optional<size_t>> projected;
-    for (const default_banked_term& part : enumerate_terms_.enumerate_terms(parts, inputs)) {
+    const std::shared_ptr<const std::vector<default_banked_term>> part_bank =
+        enumerate_terms_.enumerate_terms(parts, inputs);
+    for (const default_banked_term& part : *part_bank) {
         if (part.value_type != part_type_) continue;
         steps.push_back(make_definition_.make_definition("part", write_term_.write_term(parts, part.built)));
         const term::param* param = std::get_if<term::param>(&part.built.content);

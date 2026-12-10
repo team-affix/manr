@@ -169,8 +169,9 @@ std::vector<std::shared_ptr<const function_definition>> DEFAULT_CASE_REWRITER::r
     std::vector<std::vector<std::any>> inputs;
     for (const cut_row& row : traced.rows)
         inputs.push_back(row.example.inputs);
-    const std::vector<default_banked_term>& bank = enumerate_terms_.enumerate_terms(traced.signature.parameter_types,
-                                                                                    inputs);
+    const std::shared_ptr<const std::vector<default_banked_term>> banked =
+        enumerate_terms_.enumerate_terms(traced.signature.parameter_types, inputs);
+    const std::vector<default_banked_term>& bank = *banked;
     share_leaves(state, bank, rewrites);
     rekey_leaves(state, bank, rewrites);
     return rewrites;

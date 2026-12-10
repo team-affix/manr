@@ -76,7 +76,9 @@ std::shared_ptr<const function_definition> LIST_ZIP_SYNTHESIZER::synthesize(cons
     for (const example& row : rows)
         inputs.push_back(row.inputs);
     std::vector<const default_banked_term*> sources;
-    for (const default_banked_term& source : enumerate_sources_.enumerate_terms(signature.parameter_types, inputs))
+    const std::shared_ptr<const std::vector<default_banked_term>> source_bank =
+        enumerate_sources_.enumerate_terms(signature.parameter_types, inputs);
+    for (const default_banked_term& source : *source_bank)
         if (source.value_type == list_type_ && source.size <= max_zipped_size_) sources.push_back(&source);
     for (size_t total = 2; total <= 2 * max_zipped_size_; ++total) {
         for (const default_banked_term* const left : sources) {
@@ -122,7 +124,9 @@ std::optional<term> LIST_ZIP_SYNTHESIZER::find_function(const std::vector<exampl
         }
     }
     if (!informative) return std::nullopt;
-    for (const default_banked_term& kept : enumerate_pairs_.enumerate_terms({integer_type_, integer_type_}, pairs)) {
+    const std::shared_ptr<const std::vector<default_banked_term>> kept_bank =
+        enumerate_pairs_.enumerate_terms({integer_type_, integer_type_}, pairs);
+    for (const default_banked_term& kept : *kept_bank) {
         if (kept.value_type != integer_type_) continue;
         bool fits = true;
         for (size_t pair = 0; pair < pairs.size() && fits; ++pair)

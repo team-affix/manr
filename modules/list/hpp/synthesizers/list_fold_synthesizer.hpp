@@ -96,7 +96,9 @@ std::shared_ptr<const function_definition> LIST_FOLD_SYNTHESIZER::synthesize(con
     for (int accumulator = -3; accumulator <= 3; ++accumulator)
         for (int element = -3; element <= 3; ++element)
             grid.push_back({std::any(integer(accumulator)), std::any(integer(element))});
-    for (const default_banked_term& kept : enumerate_terms_.enumerate_terms(step_types, grid)) {
+    const std::shared_ptr<const std::vector<default_banked_term>> kept_bank =
+        enumerate_terms_.enumerate_terms(step_types, grid);
+    for (const default_banked_term& kept : *kept_bank) {
         if (kept.value_type != integer_type_ || kept.size < 3 || kept.size > max_step_size_) continue;
         const std::shared_ptr<const function_definition> step =
             make_definition_.make_definition("step", write_term_.write_term(step_types, kept.built));

@@ -139,7 +139,9 @@ std::shared_ptr<const function_definition> DEFAULT_PIECEWISE_SYNTHESIZER::synthe
     std::vector<std::vector<std::any>> inputs;
     for (const example& row : rows)
         inputs.push_back(row.inputs);
-    const std::vector<default_banked_term>& bank = enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
+    const std::shared_ptr<const std::vector<default_banked_term>> banked =
+        enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
+    const std::vector<default_banked_term>& bank = *banked;
     search state{.signature = signature,
                  .rows = rows,
                  .bank = bank,

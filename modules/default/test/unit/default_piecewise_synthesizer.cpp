@@ -18,13 +18,13 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 using candidates_t = std::vector<std::shared_ptr<const function_definition>>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockCollectCandidates {
     MOCK_METHOD(candidates_t, collect_candidates, (const function_signature&, const std::vector<example>&), (const));
@@ -77,7 +77,8 @@ struct DefaultPiecewiseSynthesizerTest : public ::testing::Test {
                                         NiceMock<MockWriteTerm>, NiceMock<MockMakeDefinition>>;
 
     void SetUp() override {
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(find_splits, find_splits(_)).WillByDefault(Return(bank_t{}));
         ON_CALL(collect_candidates, collect_candidates(_, _)).WillByDefault(Return(candidates_t{}));
         ON_CALL(compare_values, compare_values(_, _, _))
@@ -182,9 +183,11 @@ TEST_F(DefaultPiecewiseSynthesizerTest, TheFirstBranchTakesTheRowsWhereTheCondit
 
 TEST_F(DefaultPiecewiseSynthesizerTest, TheSplitFindersConditionsOverTheBankAreUsed) {
     bank = {make_constant("ten", 10, 4), make_constant("twenty", 20, 4)};
+    const shared_bank_t enumerated = std::make_shared<const bank_t>(bank);
+    ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(Return(enumerated));
     const sut_t sut = make_sut({choice}, 3);
-    EXPECT_CALL(find_splits, find_splits(_)).WillOnce([this](const bank_t& searched) {
-        EXPECT_EQ(&searched, &bank);
+    EXPECT_CALL(find_splits, find_splits(_)).WillOnce([this, enumerated](const bank_t& searched) {
+        EXPECT_EQ(&searched, enumerated.get());
         return bank_t{make_condition("found", {true, true, false, false}, 3)};
     });
     EXPECT_EQ(sut.synthesize(signature, make_rows({10, 10, 20, 20})), made);

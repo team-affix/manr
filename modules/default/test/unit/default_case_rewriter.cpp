@@ -16,14 +16,14 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 using definition_t = std::shared_ptr<const function_definition>;
 using candidates_t = std::vector<definition_t>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockCollectCandidates {
     MOCK_METHOD(candidates_t, collect_candidates, (const function_signature&, const std::vector<example>&), (const));
@@ -96,7 +96,8 @@ struct DefaultCaseRewriterTest : public ::testing::Test {
                                 NiceMock<MockMakeLiteral>, NiceMock<MockMakeCase>, NiceMock<MockMakeName>>;
 
     void SetUp() override {
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(collect_candidates, collect_candidates(_, _)).WillByDefault(Return(candidates_t{}));
         ON_CALL(find_splits, find_splits(_)).WillByDefault(Return(bank_t{}));
         ON_CALL(compare_values, compare_values(_, _, _))
@@ -331,8 +332,10 @@ TEST_F(DefaultCaseRewriterTest, ArmsSharingHelpersAreRekeyedByASplitThatTellsThe
         return std::any(std::any_cast<int>(arguments[0]) + 1);
     });
     make_case_model({{2, square}, {3, square}, {4, line}, {5, line}}, make_arm("fallback", 3));
-    EXPECT_CALL(find_splits, find_splits(_)).WillOnce([this](const bank_t& searched) {
-        EXPECT_EQ(&searched, &bank);
+    const shared_bank_t enumerated = std::make_shared<const bank_t>(bank);
+    ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(Return(enumerated));
+    EXPECT_CALL(find_splits, find_splits(_)).WillOnce([this, enumerated](const bank_t& searched) {
+        EXPECT_EQ(&searched, enumerated.get());
         return bank_t{make_banked("small", &bool_type, make_bools({true, true, false, false}), 3)};
     });
     EXPECT_CALL(make_case, make_case(&bool_type, 1, arm_signature)).WillOnce(Return(made_case));

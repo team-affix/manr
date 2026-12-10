@@ -18,13 +18,13 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 using definition_t = std::shared_ptr<const function_definition>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockCollectCandidates {
     MOCK_METHOD(std::vector<definition_t>, collect_candidates, (const function_signature&, const std::vector<example>&),
@@ -74,7 +74,8 @@ struct DefaultDecomposingSynthesizerTest : public ::testing::Test {
     std::vector<std::string> handed;
 
     void SetUp() override {
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(compare_values, compare_values(_, _, _))
             .WillByDefault([](const type*, const std::any& left, const std::any& right) {
                 return std::any_cast<int>(left) == std::any_cast<int>(right);

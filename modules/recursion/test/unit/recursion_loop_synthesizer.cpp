@@ -17,9 +17,10 @@ using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
 using definition_t = std::shared_ptr<const function_definition>;
+using bank_t = std::vector<default_banked_term>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(std::vector<default_banked_term>, enumerate_terms,
+    MOCK_METHOD(std::shared_ptr<const bank_t>, enumerate_terms,
                 (const std::vector<const type*>&, const std::vector<std::vector<std::any>>&), (const));
 };
 struct MockCollectCandidates {
@@ -80,9 +81,9 @@ struct RecursionLoopSynthesizerTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(enumerate_terms, enumerate_terms(_, _))
-            .WillByDefault(Return(std::vector<default_banked_term>{
+            .WillByDefault(Return(std::make_shared<const bank_t>(bank_t{
                 banked(param(0)), banked(param(1)),
-                banked(term{.content = term::call{.definition = modulo, .children = {param(0), param(1)}}})}));
+                banked(term{.content = term::call{.definition = modulo, .children = {param(0), param(1)}}})})));
         ON_CALL(compare_values, compare_values(_, _, _))
             .WillByDefault([](const type*, const std::any& left, const std::any& right) {
                 return std::any_cast<int>(left) == std::any_cast<int>(right);
@@ -154,9 +155,9 @@ TEST_F(RecursionLoopSynthesizerTest, AFunctionOfAnythingButTwoPartsGivesNothing)
 
 TEST_F(RecursionLoopSynthesizerTest, TheTestIsHandedTheStatesBeforeTheLastWhosePartIsTheOutputAsFalseAndItAsTrue) {
     ON_CALL(enumerate_terms, enumerate_terms(_, _))
-        .WillByDefault(Return(std::vector<default_banked_term>{
+        .WillByDefault(Return(std::make_shared<const bank_t>(bank_t{
             banked(param(1)),
-            banked(term{.content = term::call{.definition = modulo, .children = {param(0), param(1)}}})}));
+            banked(term{.content = term::call{.definition = modulo, .children = {param(0), param(1)}}})})));
     EXPECT_CALL(collect_candidates, collect_candidates(_, _))
         .WillOnce([this](const function_signature& test_signature, const std::vector<example>& tests) {
             EXPECT_EQ(test_signature.parameter_types, (std::vector<const type*>{&part_type, &part_type}));
@@ -206,7 +207,7 @@ TEST_F(RecursionLoopSynthesizerTest, ATestThatMissesARowWhenRunIsSkipped) {
 
 TEST_F(RecursionLoopSynthesizerTest, AStepWhoseOrbitNeverReachesTheOutputGivesTheTestNoRows) {
     ON_CALL(enumerate_terms, enumerate_terms(_, _))
-        .WillByDefault(Return(std::vector<default_banked_term>{banked(param(0)), banked(param(1))}));
+        .WillByDefault(Return(std::make_shared<const bank_t>(bank_t{banked(param(0)), banked(param(1))})));
     rows.push_back(row(7, 2, 1));
     EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(0);
     EXPECT_EQ(sut.synthesize(signature, rows), nullptr);

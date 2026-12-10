@@ -226,18 +226,25 @@ rule, proposed for a cut that is a whole table:
   is added. The step is keyed on all its arguments, then on the fewest that still give one output per key; on each it
   is a candidate on its rows or else their table, which the case laws then reduce. A step that only calls a primitive
   is that primitive. Factorial is `recur(multiply, 1, n)`, a countdown `recur(cons, [], n)`, an alternating sum
-  `foldr(subtract, 0, xs)`, a tree's depth `fold(add(1, max(l, r)), 0, t)`, its mirror `fold(node(v, r, l), ., t)`
-  and its in-order walk `fold(append(l, cons(v, r)), [], t)`. The function's other arguments are the fold's context:
-  the step may take them first, handed over by partial application, and the base is the one output of the rows whose
-  value does not split or a context argument they all pass through. With context the step is fitted only when the data
-  shows it at least once per context. Power is `recur(partial(multiply(x0, x2), x0), 1, x1)`. A number also splits
-  into its last digit and its other digits, in base 2 (`fold_bits`) and 10 (`fold_digits`): a digit sum is
-  `fold_digits(add, 0, n)`, a popcount `fold_bits(add, 0, n)`. When the data shows no step (random lists are seldom
-  each other's tails), the steps are searched: each enumerated term on the step's arguments, by size, is kept when
-  folding every row gives its output; failing that, with the whole folded value as context too, and with no base row,
-  from a seed such as 0 or `false`. The search is costly, so the solver hands it only the root's data, as one of the
-  synthesizers of the start state. Membership is `foldr(partial(or(x2, equal(x0, x1)), x0), false, xs)`, Horner's
-  rule `foldr(partial(add(x1, multiply(x0, x2)), x0), 0, cs)`.
+  `foldr(subtract, 0, xs)`, a tree's depth `fold(add(1, max(l, r)), 0, t)`, its mirror `fold(node(v, r, l), ., t)` and
+  its in-order walk `fold(append(l, cons(v, r)), [], t)`. The function's other arguments are the fold's context: the
+  step may take them first, handed over by partial application, and the base is the one output of the rows whose value
+  does not split or a context argument they all pass through. With context the step is fitted only when the data shows
+  it at least once per context. Power is `recur(partial(multiply(x0, x2), x0), 1, x1)`. A number also splits into its
+  last digit and its other digits, in base 2 (`fold_bits`) and 10 (`fold_digits`): a digit sum is `fold_digits(add, 0,
+  n)`, a popcount `fold_bits(add, 0, n)`. When the data shows no step (random lists are seldom each other's tails), the
+  step is not searched: it is solved by a nested solver, a lookup table on its rows reduced by cut replacement. A value
+  one split deep folds its children to the base, so its row shows the step's inputs and output at once; deeper, each
+  child is folded by the step of the depth before, and the step is solved again where it no longer gives the outputs.
+  The in-between values a fold hides can also be read through a combiner of the result type (add, max, min, multiply;
+  or, and): the step is taken to be `combiner(e(c..., f..., base...), combiner(children...))`, and each row's unknown
+  elements `e` are tried on every value of the result type (of a type with many, the values the outputs take), an
+  element being forced when every assignment folding to the row's output agrees on it; the element is solved on the
+  forced rows, and the step so built is solved again on every row. The smallest step folding every row is kept; failing
+  that, the whole folded value is context too, with no combiner. A step is solved only on arguments of types the solver
+  names (numbers and truth values): a nested solve on rows of lists costs minutes. Membership is
+  `foldr(partial(or(x2, equal(x0, x1)), x0), false, xs)`, Horner's rule
+  `foldr(partial(add(x1, multiply(x0, x2)), x0), 0, cs)`.
 - **Remember** (lists and counts). A recurrence on the two outputs before, f(n) = g(n, f(n − 1), f(n − 2)), is no
   fold of f, but it is one of F(n) = pair(f(n), f(n − 1)): F's rows are read off f's (the value that does not split is
   paired with an unknown, tried as each of the first outputs seen) and the recursion cut fits F, with `first(F)`

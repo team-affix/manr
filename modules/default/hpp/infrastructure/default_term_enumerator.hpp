@@ -40,8 +40,9 @@ struct default_term_enumerator {
                     size_t max_term_size = k_default_default_max_term_size,
                     size_t max_terms = k_default_default_max_terms,
                     size_t steps_per_call = k_default_default_steps_per_call);
-    std::vector<default_banked_term> enumerate_terms(const std::vector<const type*>& parameter_types,
-                                             const std::vector<std::vector<std::any>>& inputs) const;
+    std::shared_ptr<const std::vector<default_banked_term>> enumerate_terms(const std::vector<const type*>& parameter_types,
+                                                                     const std::vector<std::vector<std::any>>& inputs)
+        const;
 private:
     struct search {
         const std::vector<std::vector<std::any>>& inputs;
@@ -81,9 +82,8 @@ DEFAULT_TERM_ENUMERATOR::default_term_enumerator(IPrintValue& print_value, IMeas
     , steps_per_call_(steps_per_call) {}
 
 DEFAULT_TERM_ENUMERATOR_TEMPLATE
-std::vector<default_banked_term> DEFAULT_TERM_ENUMERATOR::enumerate_terms(
-    const std::vector<const type*>& parameter_types,
-                                                          const std::vector<std::vector<std::any>>& inputs) const {
+std::shared_ptr<const std::vector<default_banked_term>> DEFAULT_TERM_ENUMERATOR::enumerate_terms(
+    const std::vector<const type*>& parameter_types, const std::vector<std::vector<std::any>>& inputs) const {
     search state{.inputs = inputs,
                  .bank = std::vector<std::vector<default_banked_term>>(max_term_size_ + 1),
                  .seen = {},
@@ -120,7 +120,7 @@ std::vector<default_banked_term> DEFAULT_TERM_ENUMERATOR::enumerate_terms(
     for (std::vector<default_banked_term>& sized : state.bank)
         for (default_banked_term& kept : sized)
             terms.push_back(std::move(kept));
-    return terms;
+    return std::make_shared<const std::vector<default_banked_term>>(std::move(terms));
 }
 
 // Keeps a term unless a smaller one of its type already gives the same values.

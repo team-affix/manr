@@ -92,7 +92,9 @@ void DEFAULT_FUNCTION_ENUMERATOR::enumerate_typed(const type* function_type,
         rows = std::move(extended);
     }
     size_t made = 0;
-    for (const default_banked_term& kept : enumerate_terms_.enumerate_terms(signature.parameter_types, rows)) {
+    const std::shared_ptr<const std::vector<default_banked_term>> kept_bank =
+        enumerate_terms_.enumerate_terms(signature.parameter_types, rows);
+    for (const default_banked_term& kept : *kept_bank) {
         if (made >= max_functions_) break;
         if (kept.value_type != signature.return_type || calls_referenced(kept.built)) continue;
         functions.push_back(

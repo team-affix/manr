@@ -86,7 +86,9 @@ std::shared_ptr<const function_definition> LIST_ENUMERATED_SUM_SYNTHESIZER::synt
     std::vector<std::vector<std::any>> inputs;
     for (const example& row : rows)
         inputs.push_back(row.inputs);
-    for (const default_banked_term& source : enumerate_sources_.enumerate_terms(signature.parameter_types, inputs)) {
+    const std::shared_ptr<const std::vector<default_banked_term>> source_bank =
+        enumerate_sources_.enumerate_terms(signature.parameter_types, inputs);
+    for (const default_banked_term& source : *source_bank) {
         if (source.value_type != list_type_ || source.size > max_source_size_) continue;
         std::map<integer, size_t> positions;
         std::vector<std::vector<std::any>> elements;
@@ -100,7 +102,9 @@ std::shared_ptr<const function_definition> LIST_ENUMERATED_SUM_SYNTHESIZER::synt
         std::optional<term> mapped;
         std::optional<integer> start = find_start(rows, source, positions, nullptr);
         if (start.has_value()) mapped = source.built;
-        for (const default_banked_term& kept : enumerate_elements_.enumerate_terms({integer_type_}, elements)) {
+        const std::shared_ptr<const std::vector<default_banked_term>> kept_bank =
+            enumerate_elements_.enumerate_terms({integer_type_}, elements);
+        for (const default_banked_term& kept : *kept_bank) {
             if (mapped.has_value()) break;
             if (kept.value_type != integer_type_) continue;
             start = find_start(rows, source, positions, &kept.values);

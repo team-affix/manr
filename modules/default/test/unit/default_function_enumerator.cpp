@@ -17,13 +17,13 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockWriteTerm {
     MOCK_METHOD(std::shared_ptr<expression>, write_term, (std::vector<const type*>, const term&), (const));
@@ -53,7 +53,8 @@ struct DefaultFunctionEnumeratorTest : public ::testing::Test {
     std::vector<std::string> written;
 
     void SetUp() override {
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(write_term, write_term(_, _)).WillByDefault([this](std::vector<const type*>, const term& built) {
             written.push_back(print_term(built));
             return std::make_shared<expression>(::expression{.parameter_types = {}, .root = 0, .nodes = {}});
@@ -99,12 +100,12 @@ struct DefaultFunctionEnumeratorTest : public ::testing::Test {
 
 TEST_F(DefaultFunctionEnumeratorTest, TermsAreEnumeratedOnEveryCombinationOfTheProbeValues) {
     EXPECT_CALL(enumerate_terms, enumerate_terms(std::vector<const type*>{&int_type, &int_type}, _))
-        .WillOnce([this](const std::vector<const type*>&, const inputs_t& rows) -> const bank_t& {
+        .WillOnce([this](const std::vector<const type*>&, const inputs_t& rows) -> shared_bank_t {
             EXPECT_EQ(rows.size(), 4u);
             EXPECT_EQ(std::any_cast<int>(rows[1][0]), 1);
             EXPECT_EQ(std::any_cast<int>(rows[1][1]), 2);
             EXPECT_EQ(std::any_cast<int>(rows[2][0]), 2);
-            return bank;
+            return std::make_shared<const bank_t>(bank);
         });
     make_sut(10).enumerate_functions({&binary_type});
 }

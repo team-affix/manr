@@ -17,12 +17,12 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockCompareValues {
     MOCK_METHOD(bool, compare_values, (const type*, const std::any&, const std::any&), (const));
@@ -60,7 +60,8 @@ struct DefaultEnumeratingSynthesizerTest : public ::testing::Test {
     std::string handed;
 
     void SetUp() override {
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(compare_values, compare_values(_, _, _))
             .WillByDefault([](const type*, const std::any& left, const std::any& right) {
                 return std::any_cast<int>(left) == std::any_cast<int>(right);
@@ -102,10 +103,10 @@ TEST_F(DefaultEnumeratingSynthesizerTest, AFunctionTypedOutputGivesNothing) {
 
 TEST_F(DefaultEnumeratingSynthesizerTest, EnumeratesOverTheParameterTypesAndTheRowsInputs) {
     EXPECT_CALL(enumerate_terms, enumerate_terms(signature.parameter_types, _))
-        .WillOnce([this](const std::vector<const type*>&, const inputs_t& inputs) -> const bank_t& {
+        .WillOnce([this](const std::vector<const type*>&, const inputs_t& inputs) -> shared_bank_t {
             EXPECT_EQ(inputs.size(), 3u);
             EXPECT_EQ(std::any_cast<int>(inputs[2][0]), 5);
-            return bank;
+            return std::make_shared<const bank_t>(bank);
         });
     sut.synthesize(signature, rows);
 }

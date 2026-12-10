@@ -17,13 +17,13 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockMakeLiteral {
     MOCK_METHOD(std::shared_ptr<const function_definition>, make_literal, (const type*, std::any), (const));
@@ -65,8 +65,10 @@ struct ListEnumeratedSumSynthesizerTest : public ::testing::Test {
     std::vector<std::string> handed;
 
     void SetUp() override {
-        ON_CALL(enumerate_sources, enumerate_terms(_, _)).WillByDefault(ReturnRef(sources));
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_sources, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(sources); });
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(make_literal, make_literal(_, _)).WillByDefault([](const type*, std::any value) {
             return make_named(std::any_cast<const integer&>(value).str());
         });
@@ -129,9 +131,9 @@ TEST_F(ListEnumeratedSumSynthesizerTest, ANonIntegerReturnTypeGivesNothing) {
 
 TEST_F(ListEnumeratedSumSynthesizerTest, SourcesAreEnumeratedOnTheInputsUnderTheSignature) {
     EXPECT_CALL(enumerate_sources, enumerate_terms(signature.parameter_types, _))
-        .WillOnce([this](const std::vector<const type*>&, const inputs_t& inputs) -> const bank_t& {
+        .WillOnce([this](const std::vector<const type*>&, const inputs_t& inputs) -> shared_bank_t {
             EXPECT_EQ(inputs.size(), 3u);
-            return sources;
+            return std::make_shared<const bank_t>(sources);
         });
     sut.synthesize(signature, rows);
 }
@@ -171,12 +173,12 @@ TEST_F(ListEnumeratedSumSynthesizerTest, TheFirstSourceSomeElementFunctionFitsIs
 
 TEST_F(ListEnumeratedSumSynthesizerTest, TermsAreEnumeratedOnTheDistinctElementsInTheOrderFirstSeen) {
     EXPECT_CALL(enumerate_terms, enumerate_terms(std::vector<const type*>{&integer_type}, _))
-        .WillOnce([this](const std::vector<const type*>&, const inputs_t& inputs) -> const bank_t& {
+        .WillOnce([this](const std::vector<const type*>&, const inputs_t& inputs) -> shared_bank_t {
             EXPECT_EQ(inputs.size(), 3u);
             EXPECT_EQ(std::any_cast<const integer&>(inputs[0][0]), integer(2));
             EXPECT_EQ(std::any_cast<const integer&>(inputs[1][0]), integer(1));
             EXPECT_EQ(std::any_cast<const integer&>(inputs[2][0]), integer(3));
-            return bank;
+            return std::make_shared<const bank_t>(bank);
         });
     sut.synthesize(signature, rows);
 }

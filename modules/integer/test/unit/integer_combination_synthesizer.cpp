@@ -17,17 +17,17 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::ReturnRef;
 
 using rational = boost::multiprecision::cpp_rational;
 using summands_t = std::vector<std::pair<integer, term>>;
 using equations_t = std::vector<std::vector<rational>>;
 using solution_t = std::optional<std::vector<rational>>;
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockSolveLinear {
     using rational = boost::multiprecision::cpp_rational;
@@ -70,7 +70,8 @@ struct IntegerCombinationSynthesizerTest : public ::testing::Test {
                                                   NiceMock<MockMakeDefinition>>;
 
     void SetUp() override {
-        ON_CALL(enumerate_terms, enumerate_terms(_, _)).WillByDefault(ReturnRef(bank));
+        ON_CALL(enumerate_terms, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(bank); });
         ON_CALL(solve_linear, solve_linear(_)).WillByDefault(Return(solution_t{}));
         ON_CALL(write_sum, write_sum(_, _)).WillByDefault([this](summands_t summands, integer constant) {
             handed_summands = std::move(summands);

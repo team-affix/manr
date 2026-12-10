@@ -49,7 +49,9 @@ std::shared_ptr<const function_definition> DEFAULT_ENUMERATING_SYNTHESIZER::synt
     std::vector<std::vector<std::any>> inputs;
     for (const example& row : rows)
         inputs.push_back(row.inputs);
-    for (const default_banked_term& kept : enumerate_terms_.enumerate_terms(signature.parameter_types, inputs)) {
+    const std::shared_ptr<const std::vector<default_banked_term>> kept_bank =
+        enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
+    for (const default_banked_term& kept : *kept_bank) {
         if (kept.value_type != signature.return_type) continue;
         bool gives_outputs = true;
         for (size_t row = 0; row < rows.size() && gives_outputs; ++row)

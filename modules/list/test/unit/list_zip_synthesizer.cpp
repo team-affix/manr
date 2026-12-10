@@ -17,13 +17,13 @@ namespace {
 
 using ::testing::_;
 using ::testing::NiceMock;
-using ::testing::ReturnRef;
 
 using bank_t = std::vector<default_banked_term>;
+using shared_bank_t = std::shared_ptr<const bank_t>;
 using inputs_t = std::vector<std::vector<std::any>>;
 
 struct MockEnumerateTerms {
-    MOCK_METHOD(const bank_t&, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
+    MOCK_METHOD(shared_bank_t, enumerate_terms, (const std::vector<const type*>&, const inputs_t&), (const));
 };
 struct MockWriteTerm {
     MOCK_METHOD(std::shared_ptr<expression>, write_term, (std::vector<const type*>, const term&), (const));
@@ -58,9 +58,10 @@ struct ListZipSynthesizerTest : public ::testing::Test {
     std::vector<std::string> handed;
 
     void SetUp() override {
-        ON_CALL(enumerate_sources, enumerate_terms(_, _)).WillByDefault(ReturnRef(sources));
+        ON_CALL(enumerate_sources, enumerate_terms(_, _))
+            .WillByDefault([this] { return std::make_shared<const bank_t>(sources); });
         ON_CALL(enumerate_pairs, enumerate_terms(_, _))
-            .WillByDefault([this](const std::vector<const type*>&, const inputs_t& pairs) -> const bank_t& {
+            .WillByDefault([this](const std::vector<const type*>&, const inputs_t& pairs) -> shared_bank_t {
                 return compute_bank(pairs);
             });
         ON_CALL(write_term, write_term(_, _)).WillByDefault([this](std::vector<const type*>, const term& built) {
@@ -74,7 +75,7 @@ struct ListZipSynthesizerTest : public ::testing::Test {
         return std::make_shared<const function_definition>(function_definition{
             .name = std::move(name), .function_type = nullptr, .callable = {}, .expression = nullptr});
     }
-    const bank_t& compute_bank(const inputs_t& pairs) {
+    shared_bank_t compute_bank(const inputs_t& pairs) {
         bank.clear();
         for (const auto& [name, value_type] : pair_terms) {
             std::vector<int> values;
@@ -85,7 +86,7 @@ struct ListZipSynthesizerTest : public ::testing::Test {
             }
             bank.push_back(make_banked(name, value_type, values));
         }
-        return bank;
+        return std::make_shared<const bank_t>(bank);
     }
     static integer_list make_list(std::vector<int> elements) {
         integer_list list;
@@ -150,7 +151,7 @@ TEST_F(ListZipSynthesizerTest, TheSmallestEnumeratedFunctionOfThePairsIsZippedOv
 TEST_F(ListZipSynthesizerTest, TheFunctionIsEnumeratedOnTheDistinctPairsInTheOrderFirstSeen) {
     inputs_t last;
     EXPECT_CALL(enumerate_pairs, enumerate_terms(std::vector<const type*>{&integer_type, &integer_type}, _))
-        .WillRepeatedly([this, &last](const std::vector<const type*>&, const inputs_t& inputs) -> const bank_t& {
+        .WillRepeatedly([this, &last](const std::vector<const type*>&, const inputs_t& inputs) -> shared_bank_t {
             last = inputs;
             return compute_bank(inputs);
         });

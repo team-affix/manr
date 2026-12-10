@@ -96,7 +96,9 @@ std::shared_ptr<const function_definition> INTEGER_COMBINATION_SYNTHESIZER::synt
         outputs.push_back(std::any_cast<const integer&>(row.output));
     }
     std::vector<feature> features;
-    const std::vector<default_banked_term>& bank = enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
+    const std::shared_ptr<const std::vector<default_banked_term>> banked =
+        enumerate_terms_.enumerate_terms(signature.parameter_types, inputs);
+    const std::vector<default_banked_term>& bank = *banked;
     for (const default_banked_term& kept : bank) {
         if (kept.value_type != integer_type_) continue;
         std::vector<integer> values;
