@@ -1,5 +1,4 @@
 #include <cstddef>
-#include <limits>
 #include <memory>
 #include <set>
 #include <utility>
@@ -22,7 +21,6 @@
 #include "infrastructure/law_matcher.hpp"
 #include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
-#include "infrastructure/move_acceptor.hpp"
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
@@ -63,38 +61,38 @@ using row_reader_t = row_reader<step_counter>;
 using cut_reader_t = cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>;
 using candidate_fitter_t =
     candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t>;
-using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store>;
-using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store>;
+using node_replacer_t = node_replacer<reach_store, reach_store, reach_store>;
+using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
+using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t>;
+using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
-using syntax_inliner_t = syntax_inliner<id_maker, node_replacer, node_indexer_t, node_unindexer_t>;
+using syntax_inliner_t = syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>;
 using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter,
                                     trace, trace>;
 using gain_finder_t = gain_finder<reach_store>;
 using term_writer_t = term_writer<id_maker>;
-using move_acceptor_t = move_acceptor<NiceMock<MockDraw>>;
-using candidate_writer_t =
-    candidate_writer<gain_finder_t, move_acceptor_t, candidate_fitter_t, cut_replacer_t, call_inliner_t>;
+using candidate_writer_t = candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t>;
 using law_matcher_t = law_matcher<subtree_reader>;
 using law_applier_t = law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t,
-                                  definition_maker_t, name_maker, candidate_writer_t, NiceMock<MockDraw>>;
+                                  definition_maker_t, name_maker, gain_finder_t, candidate_writer_t,
+                                  NiceMock<MockDraw>>;
 
 // Applying a law of Boolean algebra to a traced model with every real component, the draws aside: `draw` picks the
 // node the law is tried at, out of every node the store lists (the first listed, unless a test says otherwise; the
-// store lists the traced model's nodes in the order of their IDs, and a write moves them), and the acceptor, at infinite temperature, takes any change in
-// size whatever `accept_draw` gives. The model takes two bits and is traced on all four rows. Declared in dependency order.
+// store lists the traced model's nodes in the order of their IDs, and a write moves them). Whatever a rewrite does to
+// the size, it is written if it agrees with the cut. The model takes two bits and is traced on all four rows. Declared
+// in dependency order.
 struct LawApplierIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
     NiceMock<MockDraw> draw;
-    NiceMock<MockDraw> accept_draw;
     id_maker ids;
     name_maker names;
-    node_replacer nodes;
     reach_store reach;
-    node_indexer_t node_indexing{reach, reach, reach, reach};
-    node_unindexer_t node_unindexing{reach, reach, reach, reach};
+    node_replacer_t nodes{reach, reach, reach};
+    node_indexer_t node_indexing{reach, reach, reach, reach, reach};
+    node_unindexer_t node_unindexing{reach, reach, reach, reach, reach};
     model_indexer_t model_indexing{reach, node_indexing};
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
@@ -120,11 +118,10 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     call_inliner_t inliner{syntax_inlining, kept, evaluations, record_inlining, steps, kept, kept};
     gain_finder_t gains{reach};
     term_writer_t term_writing{ids};
-    move_acceptor_t acceptor{accept_draw, std::numeric_limits<double>::infinity()};
-    candidate_writer_t writer{gains, acceptor, candidate_fitting, replacer, inliner};
+    candidate_writer_t writer{candidate_fitting, replacer, inliner};
     subtree_reader subtrees;
     law_matcher_t matcher{subtrees};
-    law_applier_t sut{reach, reach, matcher, reader, term_writing, definitions, names, writer, draw};
+    law_applier_t sut{reach, reach, matcher, reader, term_writing, definitions, names, gains, writer, draw};
 
     definition_t and_definition = primitives.make_primitive(
         "and", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] && arguments[1]; });
@@ -139,6 +136,9 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     law idempotence{.pattern = apply(and_definition, {variable(0), variable(0)}), .rewrite = variable(0)};
     law double_negation_introduction{.pattern = variable(0),
                                      .rewrite = apply(not_definition, {apply(not_definition, {variable(0)})})};
+    // not(x) → not(and(x, x)): it reads x twice, so it can be inlined only where x is a param.
+    law idempotence_introduction{.pattern = apply(not_definition, {variable(0)}),
+                                 .rewrite = apply(not_definition, {apply(and_definition, {variable(0), variable(0)})})};
 
     definition_t model;
     std::vector<sample> samples{sample{.inputs = {false, false}, .outputs = {}},
@@ -148,7 +148,6 @@ struct LawApplierIntegrationTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(draw, draw(_)).WillByDefault(Return(0));
-        ON_CALL(accept_draw, draw(_)).WillByDefault(Return(999999));
     }
     static term variable(size_t index) {
         return term{.content = term::param{.index = index}};
@@ -196,11 +195,12 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     const node& root_node(const expression_t& e) {
         return e->nodes.at(e->roots.at(0));
     }
-    // What the store lists must be what listing the model afresh gives: the same nodes and calls, each expression
-    // reached with as many callers, and the same helpers, in any order and each once.
+    // What the store lists must be what listing the model afresh gives: the same nodes, each with the same parent (none
+    // for a root), and calls, each expression reached with as many callers, and the same helpers, in any order and
+    // each once.
     void expect_reach_is_fresh() {
         reach_store fresh;
-        node_indexer_t fresh_node_indexing{fresh, fresh, fresh, fresh};
+        node_indexer_t fresh_node_indexing{fresh, fresh, fresh, fresh, fresh};
         model_indexer_t fresh_model_indexing{fresh, fresh_node_indexing};
         fresh_model_indexing.index_model(*model->expression);
         std::set<std::pair<expression*, node_id>> kept_nodes;
@@ -211,6 +211,8 @@ struct LawApplierIntegrationTest : public ::testing::Test {
             fresh_nodes.insert(fresh.get_node(index));
         EXPECT_EQ(kept_nodes.size(), reach.get_node_count());
         EXPECT_EQ(kept_nodes, fresh_nodes);
+        for (const auto& [e, id] : kept_nodes)
+            EXPECT_EQ(reach.get_parent(id), fresh.get_parent(id)) << "node " << id;
         std::set<std::pair<expression*, node_id>> kept_calls;
         std::set<std::pair<expression*, node_id>> fresh_calls;
         for (size_t index = 0; index < reach.get_call_count(); ++index)
@@ -416,6 +418,49 @@ TEST_F(LawApplierIntegrationTest, GrowingThenRemovingDoubleNegationRestoresTheMo
     EXPECT_EQ(e->nodes.size(), 3u);
     EXPECT_EQ(std::get<node::call>(root_node(e).content).definition, and_definition);
     EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, false, false, true}));
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(LawApplierIntegrationTest, APlaceWhoseRewriteWouldComputeAnInputTwiceIsSkippedForOneThatReadsAParam) {
+    // model(x0, x1) = or(not(not(x0)), x1). At the outer not, x is the inner not, a call read twice: no match. At the
+    // inner not, x is x0.
+    const expression_t e = make_expression(2);
+    const node_id x0 = param(*e, 0);
+    const node_id inner = call(*e, not_definition, {x0});
+    const node_id outer = call(*e, not_definition, {inner});
+    e->roots = {call(*e, or_definition, {outer, param(*e, 1)})};
+    trace_model(e, {false, true, true, true});
+
+    EXPECT_CALL(draw, draw(5)).WillOnce(Return(find_index(e, outer))).WillOnce(Return(find_index(e, inner)));
+    EXPECT_TRUE(sut.try_apply_law(*e, idempotence_introduction));
+
+    const node::call& root = std::get<node::call>(root_node(e).content);
+    EXPECT_EQ(root.children.at(0), outer);
+    const node::call& kept_outer = std::get<node::call>(e->nodes.at(outer).content);
+    const node::call& written = std::get<node::call>(e->nodes.at(kept_outer.children.at(0)).content);
+    EXPECT_EQ(written.definition, not_definition);
+    const node::call& conjunction = std::get<node::call>(e->nodes.at(written.children.at(0)).content);
+    EXPECT_EQ(conjunction.definition, and_definition);
+    ASSERT_EQ(conjunction.children.size(), 2u);
+    for (const node_id child : conjunction.children)
+        EXPECT_EQ(std::get<node::param>(e->nodes.at(child).content).index, 0u);
+    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, true, true, true}));
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(LawApplierIntegrationTest, WhenEveryPlaceDrawnWouldComputeAnInputTwiceNothingChanges) {
+    const expression_t e = make_expression(2);
+    const node_id outer = call(*e, not_definition, {call(*e, not_definition, {param(*e, 0)})});
+    e->roots = {call(*e, or_definition, {outer, param(*e, 1)})};
+    trace_model(e, {false, true, true, true});
+    const expression before = *e;
+
+    EXPECT_CALL(draw, draw(5)).Times(k_core_default_max_law_tries).WillRepeatedly(Return(find_index(e, outer)));
+    EXPECT_FALSE(sut.try_apply_law(*e, idempotence_introduction));
+
+    EXPECT_EQ(*e, before);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }

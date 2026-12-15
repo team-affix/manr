@@ -96,71 +96,71 @@ struct GainFinderTest : public ::testing::Test {
 
 TEST_F(GainFinderTest, APrimitiveCandidateGivesNothing) {
     EXPECT_CALL(get_callers, get_callers(_)).Times(0);
-    EXPECT_FALSE(sut.find_gain(traced, *zero, model).has_value());
+    EXPECT_FALSE(sut.find_gain(traced, *zero).has_value());
 }
 
 TEST_F(GainFinderTest, TheInteriorGoesAndTheCandidatesNodesComeWithEachEdgeReadOnceInPlace) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1}), model), std::optional<long long>(2 - 1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1})), std::optional<long long>(2 - 1));
 }
 
 TEST_F(GainFinderTest, AnUnreadEdgesWholeSubtreeGoes) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1}), model), std::optional<long long>(4 - 1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1})), std::optional<long long>(4 - 1));
 }
 
 TEST_F(GainFinderTest, AnUnreadParamEdgeGoesAlone) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0}), model), std::optional<long long>(3 - 1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0})), std::optional<long long>(3 - 1));
 }
 
 TEST_F(GainFinderTest, EachExtraReadOfAParamEdgeCostsOneCopyOfIt) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1, 1, 1}), model), std::optional<long long>(2 - 1 - 2));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1, 1, 1})), std::optional<long long>(2 - 1 - 2));
 }
 
 TEST_F(GainFinderTest, AnExtraReadOfAnEdgeThatIsNotAParamGivesNothing) {
     EXPECT_CALL(get_callers, get_callers(_)).Times(0);
-    EXPECT_FALSE(sut.find_gain(traced, *make_candidate(h, {0, 0, 1}), model).has_value());
+    EXPECT_FALSE(sut.find_gain(traced, *make_candidate(h, {0, 0, 1})).has_value());
 }
 
 TEST_F(GainFinderTest, EachReadOfAnArgumentCostsAParamNode) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1, 2}), model), std::optional<long long>(2 - 1 - 1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1, 2, 2}), model), std::optional<long long>(2 - 1 - 2));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1, 2})), std::optional<long long>(2 - 1 - 1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1, 2, 2})), std::optional<long long>(2 - 1 - 2));
 }
 
 TEST_F(GainFinderTest, AnUnreadArgumentCostsNothing) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1}), model), std::optional<long long>(1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1})), std::optional<long long>(1));
 }
 
 TEST_F(GainFinderTest, CallsOfPrimitivesAloneAskForNoCallers) {
     EXPECT_CALL(get_callers, get_callers(_)).Times(0);
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1}), model), std::optional<long long>(4 - 1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1})), std::optional<long long>(4 - 1));
 }
 
 TEST_F(GainFinderTest, AHelperWhoseLastCallIsRemovedGoesWithItsNodes) {
     model.nodes.at(13) = make_call(three, {});
     EXPECT_CALL(get_callers, get_callers(three->expression.get())).WillRepeatedly(Return(1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1}), model), std::optional<long long>(1 + 3));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1})), std::optional<long long>(1 + 3));
 }
 
 TEST_F(GainFinderTest, AHelperCalledUnderAnUnreadEdgeGoesWithTheEdgesSubtree) {
     model.nodes.at(14) = make_call(three, {});
     ON_CALL(get_callers, get_callers(three->expression.get())).WillByDefault(Return(1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1}), model), std::optional<long long>(4 - 1 + 3));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1})), std::optional<long long>(4 - 1 + 3));
 }
 
 TEST_F(GainFinderTest, AHelperStillCalledElsewhereCountsNothing) {
     model.nodes.at(13) = make_call(three, {});
     ON_CALL(get_callers, get_callers(three->expression.get())).WillByDefault(Return(2));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1}), model), std::optional<long long>(1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1})), std::optional<long long>(1));
 }
 
 TEST_F(GainFinderTest, AHelperCalledTwiceInTheRemovedPartAloneGoesOnce) {
     model.nodes.at(13) = make_call(three, {});
     model.nodes.at(14) = make_call(three, {});
     ON_CALL(get_callers, get_callers(three->expression.get())).WillByDefault(Return(2));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1}), model), std::optional<long long>(4 - 1 + 3));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {1})), std::optional<long long>(4 - 1 + 3));
 }
 
 TEST_F(GainFinderTest, AHelperTheCandidateBringsCountsAsLoss) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(four, {0, 1}), model), std::optional<long long>(1 - 4));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(four, {0, 1})), std::optional<long long>(1 - 4));
 }
 
 TEST_F(GainFinderTest, AHelperTheCandidateCallsTwiceIsBroughtOnce) {
@@ -172,52 +172,52 @@ TEST_F(GainFinderTest, AHelperTheCandidateCallsTwiceIsBroughtOnce) {
                                                                        {102, make_param(1)},
                                                                        {103, make_call(four, {})},
                                                                        {104, make_call(four, {})}}}));
-    EXPECT_EQ(sut.find_gain(traced, *candidate, model), std::optional<long long>(2 - 3 - 4));
+    EXPECT_EQ(sut.find_gain(traced, *candidate), std::optional<long long>(2 - 3 - 4));
 }
 
 TEST_F(GainFinderTest, AHelperTheModelAlreadyCallsCountsNothingWhenTheCandidateBringsIt) {
     ON_CALL(get_callers, get_callers(four->expression.get())).WillByDefault(Return(1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(four, {0, 1}), model), std::optional<long long>(1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(four, {0, 1})), std::optional<long long>(1));
 }
 
 TEST_F(GainFinderTest, AHelperTheRemovedPartAloneCalledButTheCandidateBringsAgainNetsOut) {
     model.nodes.at(13) = make_call(four, {});
     ON_CALL(get_callers, get_callers(four->expression.get())).WillByDefault(Return(1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(four, {0, 1}), model), std::optional<long long>(1));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(four, {0, 1})), std::optional<long long>(1));
 }
 
 TEST_F(GainFinderTest, AHelperGoneTakesTheHelpersOnlyItCalledWithIt) {
     model.nodes.at(13) = make_call(outer, {});
     ON_CALL(get_callers, get_callers(outer->expression.get())).WillByDefault(Return(1));
     ON_CALL(get_callers, get_callers(four->expression.get())).WillByDefault(Return(1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1}), model), std::optional<long long>(1 + 3 + 4));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1})), std::optional<long long>(1 + 3 + 4));
 }
 
 TEST_F(GainFinderTest, AHelperGoneLeavesAHelperItCalledThatIsCalledElsewhere) {
     model.nodes.at(13) = make_call(outer, {});
     ON_CALL(get_callers, get_callers(outer->expression.get())).WillByDefault(Return(1));
     ON_CALL(get_callers, get_callers(four->expression.get())).WillByDefault(Return(2));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1}), model), std::optional<long long>(1 + 3));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(h, {0, 1})), std::optional<long long>(1 + 3));
 }
 
 TEST_F(GainFinderTest, AHelperBroughtBringsTheHelpersItCallsThatNothingReached) {
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(outer, {0, 1}), model), std::optional<long long>(1 - 3 - 4));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(outer, {0, 1})), std::optional<long long>(1 - 3 - 4));
 }
 
 TEST_F(GainFinderTest, AHelperBroughtThatCallsAHelperTheModelReachesBringsItAlone) {
     ON_CALL(get_callers, get_callers(four->expression.get())).WillByDefault(Return(1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(outer, {0, 1}), model), std::optional<long long>(1 - 3));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(outer, {0, 1})), std::optional<long long>(1 - 3));
 }
 
 TEST_F(GainFinderTest, AHelperBroughtKeepsAHelperItCallsThatTheRemovedPartCalledLast) {
     // The removed part's call of four was its last, but the brought outer calls four too.
     model.nodes.at(13) = make_call(four, {});
     ON_CALL(get_callers, get_callers(four->expression.get())).WillByDefault(Return(1));
-    EXPECT_EQ(sut.find_gain(traced, *make_candidate(outer, {0, 1}), model), std::optional<long long>(1 - 3));
+    EXPECT_EQ(sut.find_gain(traced, *make_candidate(outer, {0, 1})), std::optional<long long>(1 - 3));
 }
 
 TEST_F(GainFinderTest, TheCandidatesOwnExpressionIsNeitherBroughtNorAskedFor) {
     const std::shared_ptr<const function_definition> candidate = make_candidate(h, {0, 1});
     EXPECT_CALL(get_callers, get_callers(candidate->expression.get())).Times(0);
-    EXPECT_EQ(sut.find_gain(traced, *candidate, model), std::optional<long long>(1));
+    EXPECT_EQ(sut.find_gain(traced, *candidate), std::optional<long long>(1));
 }

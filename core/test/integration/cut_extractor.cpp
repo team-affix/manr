@@ -49,16 +49,17 @@ using row_reader_t = row_reader<step_counter>;
 using cut_reader_t = cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>;
 using candidate_fitter_t =
     candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t>;
-using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store>;
-using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store>;
+using node_replacer_t = node_replacer<reach_store, reach_store, reach_store>;
+using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
+using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t>;
+using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
 using syntax_extractor_t = syntax_extractor<id_maker, definition_maker_t, syntax_replacer_t>;
 using record_extractor_t = record_extractor<record_replacer>;
 using cut_extractor_t = cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t,
                                       slack_finder_t, syntax_extractor_t, record_extractor_t, trace, trace>;
-using syntax_inliner_t = syntax_inliner<id_maker, node_replacer, node_indexer_t, node_unindexer_t>;
+using syntax_inliner_t = syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>;
 using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter,
                                     trace, trace>;
 
@@ -68,10 +69,10 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
     id_maker ids;
-    node_replacer nodes;
     reach_store reach;
-    node_indexer_t node_indexing{reach, reach, reach, reach};
-    node_unindexer_t node_unindexing{reach, reach, reach, reach};
+    node_replacer_t nodes{reach, reach, reach};
+    node_indexer_t node_indexing{reach, reach, reach, reach, reach};
+    node_unindexer_t node_unindexing{reach, reach, reach, reach, reach};
     model_indexer_t model_indexing{reach, node_indexing};
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
@@ -169,11 +170,12 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
             count += evaluations.find_evaluations(root, e.get(), {}).size();
         return count;
     }
-    // What the store lists must be what listing the model afresh gives: the same nodes and calls, each expression
-    // reached with as many callers, and the same helpers, in any order and each once.
+    // What the store lists must be what listing the model afresh gives: the same nodes, each with the same parent (none
+    // for a root), and calls, each expression reached with as many callers, and the same helpers, in any order and
+    // each once.
     void expect_reach_is_fresh() {
         reach_store fresh;
-        node_indexer_t fresh_node_indexing{fresh, fresh, fresh, fresh};
+        node_indexer_t fresh_node_indexing{fresh, fresh, fresh, fresh, fresh};
         model_indexer_t fresh_model_indexing{fresh, fresh_node_indexing};
         fresh_model_indexing.index_model(*model->expression);
         std::set<std::pair<expression*, node_id>> kept_nodes;
@@ -184,6 +186,8 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
             fresh_nodes.insert(fresh.get_node(index));
         EXPECT_EQ(kept_nodes.size(), reach.get_node_count());
         EXPECT_EQ(kept_nodes, fresh_nodes);
+        for (const auto& [e, id] : kept_nodes)
+            EXPECT_EQ(reach.get_parent(id), fresh.get_parent(id)) << "node " << id;
         std::set<std::pair<expression*, node_id>> kept_calls;
         std::set<std::pair<expression*, node_id>> fresh_calls;
         for (size_t index = 0; index < reach.get_call_count(); ++index)

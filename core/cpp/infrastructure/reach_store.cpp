@@ -5,6 +5,7 @@
 reach_store::reach_store()
     : nodes_()
     , node_positions_()
+    , parents_()
     , calls_()
     , call_positions_()
     , callers_()
@@ -31,6 +32,20 @@ void reach_store::erase_node(node_id id) {
     node_positions_[nodes_[position].second] = position;
     nodes_.pop_back();
     node_positions_.erase(id);
+}
+
+std::optional<node_id> reach_store::get_parent(node_id id) const {
+    const auto found = parents_.find(id);
+    if (found == parents_.end()) return std::nullopt;
+    return found->second;
+}
+
+void reach_store::set_parent(node_id id, node_id parent) {
+    parents_[id] = parent;
+}
+
+void reach_store::erase_parent(node_id id) {
+    parents_.erase(id);
 }
 
 size_t reach_store::get_call_count() const {

@@ -36,7 +36,6 @@
 #include "infrastructure/model_searcher.hpp"
 #include "infrastructure/model_synthesizer.hpp"
 #include "infrastructure/model_tracer.hpp"
-#include "infrastructure/move_acceptor.hpp"
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
@@ -104,23 +103,26 @@ struct richter_manifest {
         using candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder,
                                row_reader_t>::candidate_fitter;
     };
-    struct node_indexer_t : node_indexer<reach_store, reach_store, reach_store, reach_store> {
-        using node_indexer<reach_store, reach_store, reach_store, reach_store>::node_indexer;
+    struct node_replacer_t : node_replacer<reach_store, reach_store, reach_store> {
+        using node_replacer<reach_store, reach_store, reach_store>::node_replacer;
     };
-    struct node_unindexer_t : node_unindexer<reach_store, reach_store, reach_store, reach_store> {
-        using node_unindexer<reach_store, reach_store, reach_store, reach_store>::node_unindexer;
+    struct node_indexer_t : node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store> {
+        using node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>::node_indexer;
+    };
+    struct node_unindexer_t : node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store> {
+        using node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>::node_unindexer;
     };
     struct model_indexer_t : model_indexer<reach_store, node_indexer_t> {
         using model_indexer<reach_store, node_indexer_t>::model_indexer;
     };
-    struct syntax_replacer_t : syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t> {
-        using syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t>::syntax_replacer;
+    struct syntax_replacer_t : syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t> {
+        using syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>::syntax_replacer;
     };
     struct cut_replacer_t : cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace> {
         using cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>::cut_replacer;
     };
-    struct syntax_inliner_t : syntax_inliner<id_maker, node_replacer, node_indexer_t, node_unindexer_t> {
-        using syntax_inliner<id_maker, node_replacer, node_indexer_t, node_unindexer_t>::syntax_inliner;
+    struct syntax_inliner_t : syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t> {
+        using syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>::syntax_inliner;
     };
     struct call_inliner_t
         : call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter, trace, trace> {
@@ -129,9 +131,6 @@ struct richter_manifest {
     };
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
-    };
-    struct gain_finder_t : gain_finder<reach_store> {
-        using gain_finder<reach_store>::gain_finder;
     };
     struct term_writer_t : term_writer<id_maker> {
         using term_writer<id_maker>::term_writer;
@@ -171,16 +170,15 @@ struct richter_manifest {
         using model_synthesizer<example_deduplicator, candidate_collector_t, example_fitter, size_counter_t,
                                 term_reader_t, term_writer_t, definition_maker_t>::model_synthesizer;
     };
-    struct move_acceptor_t : move_acceptor<random_source> {
-        using move_acceptor<random_source>::move_acceptor;
-    };
     struct candidate_writer_t
-        : candidate_writer<gain_finder_t, move_acceptor_t, candidate_fitter_t, cut_replacer_t, call_inliner_t> {
-        using candidate_writer<gain_finder_t, move_acceptor_t, candidate_fitter_t, cut_replacer_t,
-                               call_inliner_t>::candidate_writer;
+        : candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t> {
+        using candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t>::candidate_writer;
     };
-    struct candidate_chooser_t : candidate_chooser<random_source> {
-        using candidate_chooser<random_source>::candidate_chooser;
+    struct gain_finder_t : gain_finder<reach_store> {
+        using gain_finder<reach_store>::gain_finder;
+    };
+    struct candidate_chooser_t : candidate_chooser<gain_finder_t, random_source> {
+        using candidate_chooser<gain_finder_t, random_source>::candidate_chooser;
     };
     struct random_cut_maker_t : random_cut_maker<reach_store, reach_store, random_source> {
         using random_cut_maker<reach_store, reach_store, random_source>::random_cut_maker;
@@ -202,11 +200,8 @@ struct richter_manifest {
         using cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t, slack_finder_t,
                             syntax_extractor_t, record_extractor_t, trace, trace>::cut_extractor;
     };
-    struct extraction_perturber_t
-        : extraction_perturber<random_cut_maker_t, region_finder, signature_finder, move_acceptor_t,
-                               cut_extractor_t, name_maker> {
-        using extraction_perturber<random_cut_maker_t, region_finder, signature_finder, move_acceptor_t,
-                                   cut_extractor_t, name_maker>::extraction_perturber;
+    struct extraction_perturber_t : extraction_perturber<random_cut_maker_t, cut_extractor_t, name_maker> {
+        using extraction_perturber<random_cut_maker_t, cut_extractor_t, name_maker>::extraction_perturber;
     };
     struct inlining_perturber_t : inlining_perturber<reach_store, reach_store, call_inliner_t, random_source> {
         using inlining_perturber<reach_store, reach_store, call_inliner_t, random_source>::inlining_perturber;
@@ -214,10 +209,11 @@ struct richter_manifest {
     struct law_matcher_t : law_matcher<subtree_reader> {
         using law_matcher<subtree_reader>::law_matcher;
     };
-    struct law_applier_t : law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t,
-                                       definition_maker_t, name_maker, candidate_writer_t, random_source> {
+    struct law_applier_t
+        : law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t, definition_maker_t,
+                      name_maker, gain_finder_t, candidate_writer_t, random_source> {
         using law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t, definition_maker_t,
-                          name_maker, candidate_writer_t, random_source>::law_applier;
+                          name_maker, gain_finder_t, candidate_writer_t, random_source>::law_applier;
     };
     struct law_perturber_t
         : law_perturber<law_applier_t, inlining_perturber_t, extraction_perturber_t, random_source> {
@@ -259,8 +255,8 @@ struct richter_manifest {
     cut_reader_t cut_reader_;
     cycle_detector cycle_detector_;
     candidate_fitter_t candidate_fitter_;
-    node_replacer node_replacer_;
     reach_store reach_store_;
+    node_replacer_t node_replacer_;
     node_indexer_t node_indexer_;
     node_unindexer_t node_unindexer_;
     model_indexer_t model_indexer_;
@@ -272,7 +268,6 @@ struct richter_manifest {
     call_inliner_t call_inliner_;
     expression_finder expression_finder_;
     size_counter_t size_counter_;
-    gain_finder_t gain_finder_;
     term_writer_t term_writer_;
     subtree_reader subtree_reader_;
     term_reader_t term_reader_;
@@ -292,10 +287,8 @@ struct richter_manifest {
     candidate_collector_t candidate_collector_;
     example_deduplicator example_deduplicator_;
     model_synthesizer_t model_synthesizer_;
-    move_acceptor_t move_acceptor_;
-    move_acceptor_t law_acceptor_;
     candidate_writer_t candidate_writer_;
-    candidate_writer_t law_writer_;
+    gain_finder_t gain_finder_;
     candidate_chooser_t candidate_chooser_;
     random_cut_maker_t random_cut_maker_;
     synthesis_perturber_t synthesis_perturber_;

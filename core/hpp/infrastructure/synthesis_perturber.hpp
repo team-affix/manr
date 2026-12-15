@@ -3,6 +3,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 #include "value_objects/cut.hpp"
 #include "value_objects/cut_row.hpp"
@@ -11,9 +12,9 @@
 #include "value_objects/function_definition.hpp"
 #include "value_objects/traced_cut.hpp"
 
-// Synthesizes a random cut of the model anew from the rows it sees alone, and tries one of the candidates in its
-// place, chosen at random with smaller ones likelier: inputs the cut never sees are free, so what comes back may be
-// wider, and larger, than the cut. Returns whether the model changed.
+// Synthesizes a random cut of the model anew from the rows it sees alone, and writes one of the candidates in its
+// place, or keeps the cut as it is, chosen at random with a smaller model likelier: inputs the cut never sees are free,
+// so what comes back may be wider, and larger, than the cut. Returns whether the model changed.
 template<typename IMakeCut, typename IReadCut, typename IDeduplicate, typename ICollectCandidates,
          typename IChooseCandidate, typename ITryWriteCandidate>
 struct synthesis_perturber {
@@ -60,7 +61,9 @@ bool SYNTHESIS_PERTURBER::perturb_synthesis(expression& model) {
     std::vector<std::shared_ptr<const function_definition>> candidates =
         collect_candidates_.collect_candidates(traced.signature, deduplicate_.deduplicate(rows));
     if (candidates.empty()) return false;
-    return try_write_candidate_.try_write_candidate(traced, choose_candidate_.choose_candidate(candidates), model);
+    std::shared_ptr<const function_definition> chosen = choose_candidate_.choose_candidate(traced, candidates);
+    if (chosen == nullptr) return false;
+    return try_write_candidate_.try_write_candidate(traced, std::move(chosen));
 }
 
 #undef SYNTHESIS_PERTURBER_TEMPLATE

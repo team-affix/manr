@@ -46,8 +46,8 @@ short:
   expression's evaluations are found by walking only those; every writer keeps both, and the integration tests check
   them against a fresh evaluation. Prospective work never writes: what it makes is owned by whoever holds it, and is
   dropped or moved into the trace.
-- **Reach.** The `reach_store` lists every node the model reaches (its own and its helpers'), every call of a helper,
-  and how many calls reach each expression. The syntax writers keep it, indexing what they put in before unindexing
+- **Reach.** The `reach_store` lists every node the model reaches (its own and its helpers') with its parent, every
+  call of a helper, and how many calls reach each expression. The syntax writers keep it, indexing what they put in before unindexing
   what they take out, so no move walks the model: size, helpers, gain, cut roots, law places and inlined calls are all
   read or drawn from it.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).

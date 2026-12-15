@@ -22,8 +22,7 @@
 template<typename IGetCallers>
 struct gain_finder {
     gain_finder(IGetCallers& get_callers);
-    std::optional<long long> find_gain(const traced_cut& traced, const function_definition& candidate,
-                                       expression& model) const;
+    std::optional<long long> find_gain(const traced_cut& traced, const function_definition& candidate) const;
 private:
     using calls_t = std::unordered_map<const expression*, long long>;
 
@@ -42,8 +41,8 @@ GAIN_FINDER::gain_finder(IGetCallers& get_callers)
     : get_callers_(get_callers) {}
 
 GAIN_FINDER_TEMPLATE
-std::optional<long long> GAIN_FINDER::find_gain(const traced_cut& traced, const function_definition& candidate,
-                                                expression&) const {
+std::optional<long long> GAIN_FINDER::find_gain(const traced_cut& traced,
+                                                const function_definition& candidate) const {
     if (candidate.expression == nullptr) return std::nullopt;
     const expression& cut_expression = *traced.cut.expression;
     const std::vector<node_id>& edges = traced.region.edges;

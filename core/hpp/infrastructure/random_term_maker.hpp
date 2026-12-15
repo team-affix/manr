@@ -12,10 +12,10 @@
 inline constexpr size_t k_core_default_max_term_depth = 16;
 
 // Makes a random term over some input bits and the vocabulary: at each node, a definition that takes bits is drawn
-// (each as likely) and called with a chance, in thousandths, of the children chance over the number of bits it
-// takes, its children grown the same way; else the node is a leaf (an input or a constant, each as likely). So a node
-// brings in as many children on average as the children chance says, whatever the definitions take: below a
-// thousand, terms stay small and larger ones grow ever rarer. At the deepest level only leaves. Any term no deeper than that has a
+// (each as likely) and called with a chance, in thousandths, of the children chance over the number of bits it takes,
+// its children grown the same way; else the node is a leaf (an input or a constant, each as likely). So a node brings
+// in as many children on average as the children chance says, whatever the definitions take: below a thousand, terms
+// stay small and larger ones grow ever rarer. At the deepest level only leaves. Any term no deeper than that has a
 // chance, smaller the larger it is: what lets the search reach every model.
 template<typename IGetDefinitions, typename IDraw>
 struct random_term_maker {

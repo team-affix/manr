@@ -8,9 +8,9 @@
 #include "value_objects/expression.hpp"
 #include "value_objects/node_id.hpp"
 
-// Runs an expression on arguments and returns the evaluation it made: a record for every node, under every root. A call runs its
-// definition's callable, whatever the definition is, handing it the record being computed, which is charged the
-// call's step and owns the evaluations made there.
+// Runs an expression on arguments and returns the evaluation it made: a record for every node, under every root. A call
+// runs its definition's callable, whatever the definition is, handing it the record being computed, which is charged
+// the call's step and owns the evaluations made there.
 struct tracing_evaluator {
     std::unique_ptr<evaluation> evaluate(std::shared_ptr<const expression> e, std::vector<bool> arguments,
                                          size_t& remaining_steps) const;

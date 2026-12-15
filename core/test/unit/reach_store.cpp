@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
@@ -49,6 +50,7 @@ TEST_F(ReachStoreTest, ANewStoreListsNothing) {
     EXPECT_EQ(sut.get_call_count(), 0u);
     EXPECT_TRUE(sut.get_helpers().empty());
     EXPECT_EQ(sut.get_callers(&model), 0u);
+    EXPECT_FALSE(sut.get_parent(1).has_value());
 }
 
 TEST_F(ReachStoreTest, NodesAreListedInTheOrderTheyCome) {
@@ -184,4 +186,45 @@ TEST_F(ReachStoreTest, AnUnlistedHelperIsNoLongerHeldByTheStore) {
     sut.set_callers(held_expression, 0, held);
     held.reset();
     EXPECT_TRUE(watched.expired());
+}
+
+TEST_F(ReachStoreTest, AParentSetIsGivenBack) {
+    sut.set_parent(1, 2);
+    sut.set_parent(3, 2);
+    EXPECT_EQ(sut.get_parent(1), std::optional<node_id>(2));
+    EXPECT_EQ(sut.get_parent(3), std::optional<node_id>(2));
+}
+
+TEST_F(ReachStoreTest, ANodeWithNoParentSetHasNone) {
+    sut.set_parent(1, 2);
+    EXPECT_FALSE(sut.get_parent(2).has_value());
+}
+
+TEST_F(ReachStoreTest, SettingAParentAgainReplacesIt) {
+    sut.set_parent(1, 2);
+    sut.set_parent(1, 7);
+    EXPECT_EQ(sut.get_parent(1), std::optional<node_id>(7));
+}
+
+TEST_F(ReachStoreTest, AnErasedParentIsGoneAndTheOthersStay) {
+    sut.set_parent(1, 2);
+    sut.set_parent(3, 2);
+    sut.erase_parent(1);
+    EXPECT_FALSE(sut.get_parent(1).has_value());
+    EXPECT_EQ(sut.get_parent(3), std::optional<node_id>(2));
+}
+
+TEST_F(ReachStoreTest, ErasingAParentNeverSetDoesNothing) {
+    sut.erase_parent(4);
+    EXPECT_FALSE(sut.get_parent(4).has_value());
+}
+
+TEST_F(ReachStoreTest, ParentsAreKeptApartFromTheNodeList) {
+    sut.insert_node(&model, 1);
+    sut.set_parent(1, 2);
+    sut.erase_node(1);
+    EXPECT_EQ(sut.get_parent(1), std::optional<node_id>(2));
+    sut.erase_parent(1);
+    sut.insert_node(&model, 1);
+    EXPECT_FALSE(sut.get_parent(1).has_value());
 }

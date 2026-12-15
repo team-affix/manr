@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <gmock/gmock.h>
@@ -11,103 +12,144 @@ namespace {
 
 using ::testing::_;
 using ::testing::NiceMock;
+using ::testing::Ref;
 using ::testing::Return;
 
 using definitions_t = std::vector<std::shared_ptr<const function_definition>>;
 
+struct MockFindGain {
+    MOCK_METHOD(std::optional<long long>, find_gain, (const traced_cut&, const function_definition&));
+};
 struct MockDraw {
     MOCK_METHOD(size_t, draw, (size_t));
 };
 
-// Candidates of 1, 2 and 3 nodes weigh 720721, 360361 and 240241: 1321323 together.
+// The temperature is 2. A draw is out of a billion and scaled to the total weight; the cut as it is comes first. By
+// default every candidate gains nothing, so it weighs as much as the cut as it is.
+//
+// With one candidate gaining 2, the cut weighs e^-1 and the candidate 1: the cut is kept on draws under
+// 1 / (1 + e) of a billion, 268941421.4. At temperature 1 the line is at 1 / (1 + e^2), 119202922.0.
 struct CandidateChooserTest : public ::testing::Test {
+    NiceMock<MockFindGain> find_gain;
     NiceMock<MockDraw> draw;
-    candidate_chooser<NiceMock<MockDraw>> sut{draw};
+    candidate_chooser<NiceMock<MockFindGain>, NiceMock<MockDraw>> sut{find_gain, draw, 2.0};
 
-    std::shared_ptr<const function_definition> one = make_sized("one", 1);
-    std::shared_ptr<const function_definition> two = make_sized("two", 2);
-    std::shared_ptr<const function_definition> three = make_sized("three", 3);
-    definitions_t candidates{one, two, three};
+    expression model{.parameter_count = 1, .roots = {0}, .nodes = {}};
+    traced_cut traced{.cut = cut{.expression = &model, .root = 0, .frontier = {}},
+                      .region = cut_region{.interior = {0}, .edges = {}, .reads_arguments = true},
+                      .signature = function_signature{.parameter_count = 1},
+                      .rows = {}};
+    std::shared_ptr<const function_definition> first = make_candidate("first");
+    std::shared_ptr<const function_definition> second = make_candidate("second");
+    std::shared_ptr<const function_definition> third = make_candidate("third");
 
-    static std::shared_ptr<const function_definition> make_sized(std::string name, size_t size) {
-        std::shared_ptr<expression> syntax =
-            std::make_shared<expression>(expression{.parameter_count = 1, .roots = {0}, .nodes = {}});
-        for (size_t id = 0; id < size; ++id)
-            syntax->nodes.emplace(id, node{.content = node::param{.index = 0}});
-        return std::make_shared<const function_definition>(function_definition{
-            .name = std::move(name), .parameter_count = 1, .callable = {}, .expression = syntax});
+    void SetUp() override {
+        ON_CALL(find_gain, find_gain(_, _)).WillByDefault(Return(std::optional<long long>(0)));
+    }
+    static std::shared_ptr<const function_definition> make_candidate(std::string name) {
+        return std::make_shared<const function_definition>(
+            function_definition{.name = std::move(name), .parameter_count = 1, .callable = {}, .expression = nullptr});
+    }
+    void set_gain(const std::shared_ptr<const function_definition>& candidate, std::optional<long long> gain) {
+        ON_CALL(find_gain, find_gain(_, Ref(*candidate))).WillByDefault(Return(gain));
     }
 };
 
 }
 
-TEST_F(CandidateChooserTest, TheDrawIsOutOfTheTotalWeight) {
-    EXPECT_CALL(draw, draw(720721 + 360361 + 240241)).WillOnce(Return(0));
-    sut.choose_candidate(candidates);
+TEST_F(CandidateChooserTest, TheGainOfEveryCandidateIsFoundForTheTracedCut) {
+    EXPECT_CALL(find_gain, find_gain(Ref(traced), Ref(*first))).WillOnce(Return(std::optional<long long>(0)));
+    EXPECT_CALL(find_gain, find_gain(Ref(traced), Ref(*second))).WillOnce(Return(std::optional<long long>(0)));
+    sut.choose_candidate(traced, definitions_t{first, second});
 }
 
-TEST_F(CandidateChooserTest, ASingleCandidateIsDrawnOutOfItsOwnWeightAndChosen) {
-    EXPECT_CALL(draw, draw(720720 / 7 + 1)).WillOnce(Return(5));
-    EXPECT_EQ(sut.choose_candidate(definitions_t{make_sized("seven", 7)})->name, "seven");
+TEST_F(CandidateChooserTest, OneNumberIsDrawnOutOfABillion) {
+    EXPECT_CALL(draw, draw(1000000000u)).WillOnce(Return(0));
+    sut.choose_candidate(traced, definitions_t{first, second, third});
 }
 
-TEST_F(CandidateChooserTest, ADrawOfZeroChoosesTheFirst) {
+TEST_F(CandidateChooserTest, ADrawOfZeroKeepsTheCutAsItIs) {
     ON_CALL(draw, draw(_)).WillByDefault(Return(0));
-    EXPECT_EQ(sut.choose_candidate(candidates), one);
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second, third}), nullptr);
 }
 
-TEST_F(CandidateChooserTest, TheLastDrawInTheFirstWeightChoosesTheFirst) {
-    ON_CALL(draw, draw(_)).WillByDefault(Return(720720));
-    EXPECT_EQ(sut.choose_candidate(candidates), one);
+TEST_F(CandidateChooserTest, EqualGainsSplitTheDrawsEvenlyWithTheCutFirstThenTheCandidatesInOrder) {
+    // Four options weighing 1 each: a quarter of the draws apiece.
+    const definitions_t candidates{first, second, third};
+    ON_CALL(draw, draw(_)).WillByDefault(Return(249999999));
+    EXPECT_EQ(sut.choose_candidate(traced, candidates), nullptr);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(250000001));
+    EXPECT_EQ(sut.choose_candidate(traced, candidates), first);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(749999999));
+    EXPECT_EQ(sut.choose_candidate(traced, candidates), second);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(750000001));
+    EXPECT_EQ(sut.choose_candidate(traced, candidates), third);
 }
 
-TEST_F(CandidateChooserTest, TheFirstDrawPastTheFirstWeightChoosesTheSecond) {
-    ON_CALL(draw, draw(_)).WillByDefault(Return(720721));
-    EXPECT_EQ(sut.choose_candidate(candidates), two);
+TEST_F(CandidateChooserTest, TheLastDrawChoosesTheLastCandidate) {
+    ON_CALL(draw, draw(_)).WillByDefault(Return(999999999));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second, third}), third);
 }
 
-TEST_F(CandidateChooserTest, TheLastDrawInTheSecondWeightChoosesTheSecond) {
-    ON_CALL(draw, draw(_)).WillByDefault(Return(720721 + 360360));
-    EXPECT_EQ(sut.choose_candidate(candidates), two);
+TEST_F(CandidateChooserTest, ACandidateThatShrinksTheModelIsLikelierThanKeepingTheCut) {
+    set_gain(first, 2);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(268941421));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), nullptr);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(268941422));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), first);
 }
 
-TEST_F(CandidateChooserTest, TheFirstDrawPastTheSecondWeightChoosesTheThird) {
-    ON_CALL(draw, draw(_)).WillByDefault(Return(720721 + 360361));
-    EXPECT_EQ(sut.choose_candidate(candidates), three);
+TEST_F(CandidateChooserTest, ACandidateThatGrowsTheModelIsLessLikelyThanKeepingTheCut) {
+    // The cut weighs 1 and the candidate e^-1: the candidate is chosen on draws from e / (1 + e), 731058578.6, up.
+    set_gain(first, -2);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(731058578));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), nullptr);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(731058579));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), first);
 }
 
-TEST_F(CandidateChooserTest, TheLastDrawChoosesTheLast) {
-    ON_CALL(draw, draw(_)).WillByDefault(Return(720721 + 360361 + 240240));
-    EXPECT_EQ(sut.choose_candidate(candidates), three);
+TEST_F(CandidateChooserTest, ALowerTemperatureFavoursTheSmallerModelMoreSteeply) {
+    candidate_chooser<NiceMock<MockFindGain>, NiceMock<MockDraw>> steep{find_gain, draw, 1.0};
+    set_gain(first, 2);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(200000000));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), nullptr);
+    EXPECT_EQ(steep.choose_candidate(traced, definitions_t{first}), first);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(119202921));
+    EXPECT_EQ(steep.choose_candidate(traced, definitions_t{first}), nullptr);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(119202923));
+    EXPECT_EQ(steep.choose_candidate(traced, definitions_t{first}), first);
 }
 
-TEST_F(CandidateChooserTest, ASizeOneCandidateIsAboutNTimesLikelierThanASizeNOne) {
-    // Size 1 weighs 720721 and size 12 weighs 60061: the draws choosing each, out of 780782, are about 12 to 1.
-    std::shared_ptr<const function_definition> small = make_sized("small", 1);
-    std::shared_ptr<const function_definition> large = make_sized("large", 12);
-    const definitions_t pair{small, large};
-    const size_t small_draws = 720721;
-    const size_t large_draws = 60061;
-    EXPECT_CALL(draw, draw(small_draws + large_draws))
-        .WillOnce(Return(small_draws - 1))
-        .WillOnce(Return(small_draws))
-        .WillOnce(Return(small_draws + large_draws - 1));
-    EXPECT_EQ(sut.choose_candidate(pair), small);
-    EXPECT_EQ(sut.choose_candidate(pair), large);
-    EXPECT_EQ(sut.choose_candidate(pair), large);
-    EXPECT_NEAR(static_cast<double>(small_draws) / static_cast<double>(large_draws), 12.0, 0.01);
+TEST_F(CandidateChooserTest, ACandidateWithNoGainIsNoOption) {
+    // The first candidate could not be inlined: the cut and the second split the draws in halves.
+    set_gain(first, std::nullopt);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(499999999));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), nullptr);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(500000001));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), second);
 }
 
-TEST_F(CandidateChooserTest, EqualSizesAreEquallyLikely) {
-    std::shared_ptr<const function_definition> left = make_sized("left", 4);
-    std::shared_ptr<const function_definition> right = make_sized("right", 4);
-    EXPECT_CALL(draw, draw(2 * (180180 + 1))).WillOnce(Return(180180)).WillOnce(Return(180181));
-    EXPECT_EQ(sut.choose_candidate(definitions_t{left, right}), left);
-    EXPECT_EQ(sut.choose_candidate(definitions_t{left, right}), right);
+TEST_F(CandidateChooserTest, WhenNoCandidateHasAGainTheCutIsAlwaysKept) {
+    set_gain(first, std::nullopt);
+    set_gain(second, std::nullopt);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(999999999));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), nullptr);
 }
 
-TEST_F(CandidateChooserTest, AVeryLargeCandidateStillHasAChance) {
-    std::shared_ptr<const function_definition> huge = make_sized("huge", 1000000);
-    EXPECT_CALL(draw, draw(720721 + 1)).WillOnce(Return(720721));
-    EXPECT_EQ(sut.choose_candidate(definitions_t{one, huge}), huge);
+TEST_F(CandidateChooserTest, AHugeGainIsWeighedAgainstTheBestWithoutOverflowing) {
+    // e^(1000000 / 2) overflows a double; weighed against the best, the candidate weighs 1 and the cut nothing.
+    set_gain(first, 1000000);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(0));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), first);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(999999999));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), first);
+}
+
+TEST_F(CandidateChooserTest, TwoEqualHugeGainsStillSplitTheDrawsEvenly) {
+    set_gain(first, 1000000);
+    set_gain(second, 1000000);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(499999999));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), first);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(500000001));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), second);
 }

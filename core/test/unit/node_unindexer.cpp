@@ -26,6 +26,9 @@ struct MockEraseNode {
 struct MockEraseCall {
     MOCK_METHOD(void, erase_call, (node_id));
 };
+struct MockEraseParent {
+    MOCK_METHOD(void, erase_parent, (node_id));
+};
 
 // The model is h(not(x0)) at nodes 1 = x0, 2 = not(1), 3 = h(2); the helper h is g(not(y)) at 10 = y, 11 = not(10),
 // 12 = g(11); the helper g is the identity at 20. `not` is a primitive. How many callers each expression has is
@@ -35,9 +38,10 @@ struct NodeUnindexerTest : public ::testing::Test {
     NiceMock<MockSetCallers> set_callers;
     NiceMock<MockEraseNode> erase_node;
     NiceMock<MockEraseCall> erase_call;
+    NiceMock<MockEraseParent> erase_parent;
     node_unindexer<NiceMock<MockGetCallers>, NiceMock<MockSetCallers>, NiceMock<MockEraseNode>,
-                   NiceMock<MockEraseCall>>
-        sut{get_callers, set_callers, erase_node, erase_call};
+                   NiceMock<MockEraseCall>, NiceMock<MockEraseParent>>
+        sut{get_callers, set_callers, erase_node, erase_call, erase_parent};
 
     definition_t not_definition = std::make_shared<const function_definition>(
         function_definition{.name = "not", .parameter_count = 1, .callable = {}, .expression = nullptr});
@@ -77,6 +81,7 @@ TEST_F(NodeUnindexerTest, ANodeOfAnExpressionWithNoCallersWasNeverListed) {
     EXPECT_CALL(erase_node, erase_node(_)).Times(0);
     EXPECT_CALL(erase_call, erase_call(_)).Times(0);
     EXPECT_CALL(set_callers, set_callers(_, _, _)).Times(0);
+    EXPECT_CALL(erase_parent, erase_parent(_)).Times(0);
     sut.unindex_node(model, 3);
 }
 
@@ -99,6 +104,7 @@ TEST_F(NodeUnindexerTest, ACallOfAHelperCalledElsewhereGivesItOneCallerFewerThen
     InSequence order;
     EXPECT_CALL(set_callers, set_callers(h_expression.get(), 1, h));
     EXPECT_CALL(erase_call, erase_call(3));
+    EXPECT_CALL(erase_parent, erase_parent(3));
     EXPECT_CALL(erase_node, erase_node(3));
     sut.unindex_node(model, 3);
     EXPECT_EQ(callers.at(h_expression.get()), 1u);
@@ -115,14 +121,19 @@ TEST_F(NodeUnindexerTest, AHelperCalledElsewhereKeepsItsNodesListed) {
 
 TEST_F(NodeUnindexerTest, AHelpersLastCallerUnlistsEveryNodeOfItAndOfTheHelpersOnlyItReachedFirst) {
     InSequence order;
+    EXPECT_CALL(erase_parent, erase_parent(10));
     EXPECT_CALL(erase_node, erase_node(10));
+    EXPECT_CALL(erase_parent, erase_parent(11));
     EXPECT_CALL(erase_node, erase_node(11));
+    EXPECT_CALL(erase_parent, erase_parent(20));
     EXPECT_CALL(erase_node, erase_node(20));
     EXPECT_CALL(set_callers, set_callers(g_expression.get(), 0, g));
     EXPECT_CALL(erase_call, erase_call(12));
+    EXPECT_CALL(erase_parent, erase_parent(12));
     EXPECT_CALL(erase_node, erase_node(12));
     EXPECT_CALL(set_callers, set_callers(h_expression.get(), 0, h));
     EXPECT_CALL(erase_call, erase_call(3));
+    EXPECT_CALL(erase_parent, erase_parent(3));
     EXPECT_CALL(erase_node, erase_node(3));
     sut.unindex_node(model, 3);
     EXPECT_EQ(callers.at(h_expression.get()), 0u);
@@ -145,4 +156,24 @@ TEST_F(NodeUnindexerTest, ANodeOfAHelperWithCallersIsUnlistedFromTheHelper) {
     EXPECT_CALL(erase_call, erase_call(12));
     EXPECT_CALL(erase_node, erase_node(12));
     sut.unindex_node(*h_expression, 12);
+}
+
+TEST_F(NodeUnindexerTest, AParamsParentIsErasedBeforeTheNode) {
+    InSequence order;
+    EXPECT_CALL(erase_parent, erase_parent(1));
+    EXPECT_CALL(erase_node, erase_node(1));
+    sut.unindex_node(model, 1);
+}
+
+TEST_F(NodeUnindexerTest, ACallOfAPrimitiveErasesItsOwnParentButNotItsChildrens) {
+    EXPECT_CALL(erase_parent, erase_parent(_)).Times(0);
+    EXPECT_CALL(erase_parent, erase_parent(2)).Times(1);
+    sut.unindex_node(model, 2);
+}
+
+TEST_F(NodeUnindexerTest, AHelperCalledElsewhereKeepsTheParentsOfItsNodes) {
+    callers[h_expression.get()] = 2;
+    EXPECT_CALL(erase_parent, erase_parent(_)).Times(0);
+    EXPECT_CALL(erase_parent, erase_parent(3)).Times(1);
+    sut.unindex_node(model, 3);
 }

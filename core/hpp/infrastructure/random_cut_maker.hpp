@@ -16,12 +16,12 @@
 // every cut: its root is a node drawn with chance in proportion to the size of its subtree, up to a cap, since a node
 // high in a tree roots many more cuts than one near the bottom, and a leaf roots only itself (it may still be swapped
 // for another that agrees where it is seen, or grown). A node is drawn from the list of what the model reaches, every
-// one as likely, and kept with chance its capped size over the cap, else another is drawn: no move walks the model. The cut grows down from the root. At each node it takes in, it
-// takes the node's whole subtree with one chance (in thousandths); otherwise it takes each child with another chance
-// and goes on from there, and severs the child, an input of the cut, if not. A child as deep below the root as the
-// depth limit is always severed; a whole subtree knows no limit. Any connected region below any node can be made: a
-// few nodes, a whole subtree, or a few nodes with whole subtrees hanging from them. Nothing when the model has no
-// nodes.
+// one as likely, and kept with chance its capped size over the cap, else another is drawn: no move walks the model. The
+// cut grows down from the root. At each node it takes in, it takes the node's whole subtree with one chance (in
+// thousandths); otherwise it takes each child with another chance and goes on from there, and severs the child, an
+// input of the cut, if not. A child as deep below the root as the depth limit is always severed; a whole subtree knows
+// no limit. Any connected region below any node can be made: a few nodes, a whole subtree, or a few nodes with whole
+// subtrees hanging from them. Nothing when the model has no nodes.
 template<typename IGetNodeCount, typename IGetNode, typename IDraw>
 struct random_cut_maker {
     random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IDraw& draw, size_t max_root_weight,

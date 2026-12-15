@@ -81,7 +81,8 @@ bool CANDIDATE_FITTER::fit_row(replacement& fitted, const cut_row& row, size_t& 
         fitted.cut, fitted.region, *row.trace_record,
         find_evaluations_.find_evaluations(call.value(), fitted.cut.expression, fitted.region.interior));
     fitted.rows.push_back(
-        replacement_row{.evaluation = row.evaluation, .trace_record = row.trace_record, .call = std::move(call.value())});
+        replacement_row{
+            .evaluation = row.evaluation, .trace_record = row.trace_record, .call = std::move(call.value())});
     for (const cut_row& inner : nested) {
         counter += inner.interior_steps;
         if (!fit_row(fitted, inner, counter)) return false;
