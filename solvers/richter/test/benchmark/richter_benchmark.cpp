@@ -64,7 +64,7 @@ std::vector<problem> make_problems() {
                                 return write_number(read_number(in, 0, width) + read_number(in, width, width),
                                                     width + 1);
                             }});
-    for (const size_t width : {2, 3})
+    for (const size_t width : {2, 3, 4, 5})
         problems.push_back({"multiplier" + std::to_string(width), 2 * width, [width](const std::vector<bool>& in) {
                                 return write_number(read_number(in, 0, width) * read_number(in, width, width),
                                                     2 * width);
@@ -122,7 +122,10 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
     const size_t rounds = 10;
     std::printf("%-15s %3s %3s %5s %5s | %6s %6s | %6s %6s | %6s %6s | %s\n", "problem", "in", "out", "shown",
                 "held", "start", "best", "bits0", "bits", "rows0", "rows", "held-out bits right per round");
+    // MANR_ONLY, when set, keeps the problems whose name starts with it.
+    const char* const only = std::getenv("MANR_ONLY");
     for (const problem& solved : make_problems()) {
+        if (only != nullptr && solved.name.rfind(only, 0) != 0) continue;
         std::mt19937_64 shuffle(7);
         std::vector<sample> table;
         for (uint64_t number = 0; number < (uint64_t{1} << solved.input_count); ++number) {
@@ -143,7 +146,9 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
             .max_enumerated_size = k_boolean_default_max_size,
             .max_fits = static_cast<size_t>(read_setting("MANR_FITS", k_boolean_default_max_fits)),
             .max_wirings = k_boolean_default_max_wirings,
-            .random_terms = static_cast<size_t>(read_setting("MANR_RANDOM_TERMS", k_boolean_default_random_terms))};
+            .random_terms = static_cast<size_t>(read_setting("MANR_RANDOM_TERMS", k_boolean_default_random_terms)),
+            .cut_whole_subtree_permille = static_cast<size_t>(read_setting("MANR_CUT_WHOLE_PERMILLE", 250)),
+            .cut_child_permille = static_cast<size_t>(read_setting("MANR_CUT_CHILD_PERMILLE", 500))};
         richter_runtime runtime(shown, settings);
         if (!runtime.start()) {
             std::printf("%-15s no start\n", solved.name.c_str());

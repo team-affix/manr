@@ -37,7 +37,6 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , call_inliner_(syntax_inliner_, trace_, evaluation_finder_, record_inliner_)
     , expression_finder_()
     , size_counter_(expression_finder_)
-    , cut_finder_(expression_finder_)
     , gain_finder_(expression_finder_)
     , term_writer_(id_maker_)
     , subtree_reader_()
@@ -72,14 +71,16 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , candidate_writer_(gain_finder_, move_acceptor_, candidate_fitter_, cut_replacer_, call_inliner_)
     , law_writer_(gain_finder_, law_acceptor_, candidate_fitter_, cut_replacer_, call_inliner_)
     , candidate_chooser_(random_source_)
-    , synthesis_perturber_(cut_finder_, cut_reader_, example_deduplicator_, candidate_collector_, candidate_chooser_,
-                           candidate_writer_, random_source_)
+    , random_cut_maker_(expression_finder_, random_source_, settings.cut_whole_subtree_permille,
+                        settings.cut_child_permille)
+    , synthesis_perturber_(random_cut_maker_, cut_reader_, example_deduplicator_, candidate_collector_,
+                           candidate_chooser_, candidate_writer_)
     , record_extractor_(record_replacer_)
     , syntax_extractor_(id_maker_, definition_maker_, syntax_replacer_)
     , cut_extractor_(region_finder_, signature_finder_, trace_, evaluation_finder_, row_reader_, slack_finder_,
                      syntax_extractor_, record_extractor_)
-    , extraction_perturber_(cut_finder_, region_finder_, signature_finder_, law_acceptor_, cut_extractor_,
-                            name_maker_, random_source_)
+    , extraction_perturber_(random_cut_maker_, region_finder_, signature_finder_, law_acceptor_, cut_extractor_,
+                            name_maker_)
     , inlining_perturber_(expression_finder_, call_inliner_, random_source_)
     , law_matcher_(subtree_reader_)
     , law_applier_(expression_finder_, law_matcher_, cut_reader_, term_writer_, definition_maker_, name_maker_,

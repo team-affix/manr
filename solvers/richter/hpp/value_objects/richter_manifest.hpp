@@ -16,7 +16,6 @@
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/candidate_writer.hpp"
 #include "infrastructure/cut_extractor.hpp"
-#include "infrastructure/cut_finder.hpp"
 #include "infrastructure/cut_reader.hpp"
 #include "infrastructure/cut_replacer.hpp"
 #include "infrastructure/cycle_detector.hpp"
@@ -41,6 +40,7 @@
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/primitive_maker.hpp"
+#include "infrastructure/random_cut_maker.hpp"
 #include "infrastructure/random_source.hpp"
 #include "infrastructure/random_term_maker.hpp"
 #include "infrastructure/record_extractor.hpp"
@@ -116,9 +116,6 @@ struct richter_manifest {
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
     };
-    struct cut_finder_t : cut_finder<expression_finder> {
-        using cut_finder<expression_finder>::cut_finder;
-    };
     struct gain_finder_t : gain_finder<expression_finder> {
         using gain_finder<expression_finder>::gain_finder;
     };
@@ -171,11 +168,14 @@ struct richter_manifest {
     struct candidate_chooser_t : candidate_chooser<random_source> {
         using candidate_chooser<random_source>::candidate_chooser;
     };
+    struct random_cut_maker_t : random_cut_maker<expression_finder, random_source> {
+        using random_cut_maker<expression_finder, random_source>::random_cut_maker;
+    };
     struct synthesis_perturber_t
-        : synthesis_perturber<cut_finder_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                              candidate_chooser_t, candidate_writer_t, random_source> {
-        using synthesis_perturber<cut_finder_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                                  candidate_chooser_t, candidate_writer_t, random_source>::synthesis_perturber;
+        : synthesis_perturber<random_cut_maker_t, cut_reader_t, example_deduplicator, candidate_collector_t,
+                              candidate_chooser_t, candidate_writer_t> {
+        using synthesis_perturber<random_cut_maker_t, cut_reader_t, example_deduplicator, candidate_collector_t,
+                                  candidate_chooser_t, candidate_writer_t>::synthesis_perturber;
     };
     struct record_extractor_t : record_extractor<record_replacer> {
         using record_extractor<record_replacer>::record_extractor;
@@ -189,10 +189,10 @@ struct richter_manifest {
                             syntax_extractor_t, record_extractor_t>::cut_extractor;
     };
     struct extraction_perturber_t
-        : extraction_perturber<cut_finder_t, region_finder, signature_finder, move_acceptor_t, cut_extractor_t,
-                               name_maker, random_source> {
-        using extraction_perturber<cut_finder_t, region_finder, signature_finder, move_acceptor_t, cut_extractor_t,
-                                   name_maker, random_source>::extraction_perturber;
+        : extraction_perturber<random_cut_maker_t, region_finder, signature_finder, move_acceptor_t,
+                               cut_extractor_t, name_maker> {
+        using extraction_perturber<random_cut_maker_t, region_finder, signature_finder, move_acceptor_t,
+                                   cut_extractor_t, name_maker>::extraction_perturber;
     };
     struct inlining_perturber_t : inlining_perturber<expression_finder, call_inliner_t, random_source> {
         using inlining_perturber<expression_finder, call_inliner_t, random_source>::inlining_perturber;
@@ -253,7 +253,6 @@ struct richter_manifest {
     call_inliner_t call_inliner_;
     expression_finder expression_finder_;
     size_counter_t size_counter_;
-    cut_finder_t cut_finder_;
     gain_finder_t gain_finder_;
     term_writer_t term_writer_;
     subtree_reader subtree_reader_;
@@ -279,6 +278,7 @@ struct richter_manifest {
     candidate_writer_t candidate_writer_;
     candidate_writer_t law_writer_;
     candidate_chooser_t candidate_chooser_;
+    random_cut_maker_t random_cut_maker_;
     synthesis_perturber_t synthesis_perturber_;
     record_extractor_t record_extractor_;
     syntax_extractor_t syntax_extractor_;
