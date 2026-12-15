@@ -20,8 +20,9 @@ struct RichterRuntimeIntegrationTest : public ::testing::Test {
                                 .max_fits = k_boolean_default_max_fits,
                                 .max_wirings = k_boolean_default_max_wirings,
                                 .random_terms = k_boolean_default_random_terms,
+                                .cut_max_root_weight = 16,
                                 .cut_whole_subtree_permille = 50,
-                                .cut_child_permille = 350,
+                                .cut_child_permille = 500,
                                 .cut_max_depth = 6};
     static constexpr size_t iterations = 50;
 

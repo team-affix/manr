@@ -9,8 +9,9 @@
 // replacing a cut, and how often such a law grows; how readily a replacement that grows is taken (the temperature: a
 // replacement `n` nodes larger is taken with chance e^(-n / temperature)); how many trees the enumerator may try, how
 // large, and how many fits it may propose; how many wirings the helper synthesizer may try; and how many random trees
-// the random synthesizer may try; and how a random cut grows from its root: the chance, in thousandths, that a node
-// it takes in brings its whole subtree, and else that each child is taken in, and how many levels deep it may grow.
+// the random synthesizer may try; and how a random cut is made: the largest subtree size a root's chance grows with,
+// the chance, in thousandths, that a node it takes in brings its whole subtree, and else that each child is taken in,
+// and how many levels deep it may grow child by child.
 struct richter_settings {
     uint64_t seed;
     size_t law_permille;
@@ -21,6 +22,7 @@ struct richter_settings {
     size_t max_fits;
     size_t max_wirings;
     size_t random_terms;
+    size_t cut_max_root_weight;
     size_t cut_whole_subtree_permille;
     size_t cut_child_permille;
     size_t cut_max_depth;

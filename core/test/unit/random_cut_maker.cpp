@@ -23,12 +23,15 @@ struct MockDraw {
 };
 
 // The model is f(g(x0, x1), x0): node 1 calls f on 2 and 3, node 2 calls g on 4 and 5, and 3, 4 and 5 are params.
-// Its helper is g(x0, x0): node 10 calls g on the params 11 and 12. Every node, in order: 1, 2, 3, 4, 5, 10, 11, 12. A whole subtree is taken below 100 thousandths and a child below 500, at most 6 levels deep: a
-// draw of 0 takes the whole subtree, 200 takes a child, 999 takes neither.
+// Its helper is g(x0, x0): node 10 calls g on the params 11 and 12. Every node, in order, with its subtree's size as its
+// weight capped at 4: 1 (4), 2 (3), 3, 4, 5 (1 each), 10 (3), 11, 12 (1 each), 15 in all, so a root draw below 4 is node
+// 1, 4 to 6 node 2, 7 node 3, 8 node 4, 9 node 5, 10 to 12 node 10, 13 node 11 and 14 node 12. A whole subtree is taken
+// below 100 thousandths and a child below 500, at most 6 levels deep: a draw of 0 takes the whole subtree, 200 takes a
+// child, 999 takes neither.
 struct RandomCutMakerTest : public ::testing::Test {
     NiceMock<MockFindExpressions> find_expressions;
     NiceMock<MockDraw> draw;
-    random_cut_maker<NiceMock<MockFindExpressions>, NiceMock<MockDraw>> sut{find_expressions, draw, 100, 500, 6};
+    random_cut_maker<NiceMock<MockFindExpressions>, NiceMock<MockDraw>> sut{find_expressions, draw, 4, 100, 500, 6};
 
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
@@ -67,23 +70,23 @@ TEST_F(RandomCutMakerTest, AModelWithNoNodesGivesNoCut) {
 TEST_F(RandomCutMakerTest, ALeafDrawnRootsACutOfItselfAfterOneWholeSubtreeChance) {
     StrictMock<MockDraw> strict_draw;
     random_cut_maker<NiceMock<MockFindExpressions>, StrictMock<MockDraw>> strict_sut{find_expressions, strict_draw,
-                                                                                     100, 500, 6};
+                                                                                     4, 100, 500, 6};
     InSequence order;
-    EXPECT_CALL(strict_draw, draw(8)).WillOnce(Return(2));
+    EXPECT_CALL(strict_draw, draw(15)).WillOnce(Return(7));
     EXPECT_CALL(strict_draw, draw(1000)).WillOnce(Return(999));
     EXPECT_EQ(strict_sut.make_cut(model), (cut{.expression = &model, .root = 3, .frontier = {}}));
 }
 
-TEST_F(RandomCutMakerTest, TheRootIsTheNodeDrawnAmongEveryExpressionsNodes) {
+TEST_F(RandomCutMakerTest, TheRootIsDrawnAmongEveryExpressionsNodes) {
     EXPECT_CALL(find_expressions, find_expressions(Ref(model), std::vector<node_id>{}))
         .WillOnce(Return(std::vector<expression*>{&model, &helper}));
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(5));
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(10));
     EXPECT_CALL(draw, draw(1000)).WillOnce(Return(0));
     EXPECT_EQ(sut.make_cut(model), (cut{.expression = &helper, .root = 10, .frontier = {}}));
 }
 
 TEST_F(RandomCutMakerTest, ANodeDrawnInTheModelRootsTheCutInTheModel) {
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(4));
     EXPECT_CALL(draw, draw(1000)).Times(3).WillRepeatedly(Return(999));
     const std::optional<cut> made = sut.make_cut(model);
     ASSERT_TRUE(made.has_value());
@@ -92,19 +95,19 @@ TEST_F(RandomCutMakerTest, ANodeDrawnInTheModelRootsTheCutInTheModel) {
 }
 
 TEST_F(RandomCutMakerTest, AWholeSubtreeDrawnAtTheRootSeversNothing) {
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(1000)).WillOnce(Return(0));
     EXPECT_EQ(sut.make_cut(model), (cut{.expression = &model, .root = 1, .frontier = {}}));
 }
 
 TEST_F(RandomCutMakerTest, EveryChildNotTakenIsSeveredInOrder) {
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(1000)).Times(3).WillRepeatedly(Return(999));
     EXPECT_EQ(sut.make_cut(model), (cut{.expression = &model, .root = 1, .frontier = {2, 3}}));
 }
 
 TEST_F(RandomCutMakerTest, ATakenChildGrowsAndItsSeveredChildrenComeFirstDepthFirst) {
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(1000))
         .WillOnce(Return(999))
         .WillOnce(Return(200))
@@ -116,7 +119,7 @@ TEST_F(RandomCutMakerTest, ATakenChildGrowsAndItsSeveredChildrenComeFirstDepthFi
 }
 
 TEST_F(RandomCutMakerTest, AWholeSubtreeTakenBelowTheRootSeversNothingUnderIt) {
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(1000)).WillOnce(Return(999)).WillOnce(Return(200)).WillOnce(Return(0)).WillOnce(Return(999));
     EXPECT_EQ(sut.make_cut(model), (cut{.expression = &model, .root = 1, .frontier = {3}}));
 }
@@ -125,9 +128,9 @@ TEST_F(RandomCutMakerTest, AChildAsDeepAsTheLimitIsSeveredWithoutADraw) {
     // At most 2 levels: node 2, one level down, takes no child; its children 4 and 5 are severed undrawn.
     StrictMock<MockDraw> strict_draw;
     random_cut_maker<NiceMock<MockFindExpressions>, StrictMock<MockDraw>> strict_sut{find_expressions, strict_draw,
-                                                                                     100, 500, 2};
+                                                                                     4, 100, 500, 2};
     InSequence order;
-    EXPECT_CALL(strict_draw, draw(8)).WillOnce(Return(0));
+    EXPECT_CALL(strict_draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(strict_draw, draw(1000)).WillOnce(Return(999));  // node 1: not whole
     EXPECT_CALL(strict_draw, draw(1000)).WillOnce(Return(200));  // child 2: taken
     EXPECT_CALL(strict_draw, draw(1000)).WillOnce(Return(999));  // node 2: not whole; 4 and 5 too deep
@@ -136,9 +139,9 @@ TEST_F(RandomCutMakerTest, AChildAsDeepAsTheLimitIsSeveredWithoutADraw) {
 }
 
 TEST_F(RandomCutMakerTest, AWholeSubtreeIsTakenWhateverTheDepthLimit) {
-    random_cut_maker<NiceMock<MockFindExpressions>, NiceMock<MockDraw>> shallow_sut{find_expressions, draw, 100,
-                                                                                    500, 1};
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(0));
+    random_cut_maker<NiceMock<MockFindExpressions>, NiceMock<MockDraw>> shallow_sut{find_expressions, draw, 4,
+                                                                                    100, 500, 1};
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(1000)).WillOnce(Return(0));
     EXPECT_EQ(shallow_sut.make_cut(model), (cut{.expression = &model, .root = 1, .frontier = {}}));
 }
@@ -146,9 +149,9 @@ TEST_F(RandomCutMakerTest, AWholeSubtreeIsTakenWhateverTheDepthLimit) {
 TEST_F(RandomCutMakerTest, TheDrawsAreTheRootThenTheWholeSubtreeChanceBeforeEachNodesChildrenInOrder) {
     StrictMock<MockDraw> strict_draw;
     random_cut_maker<NiceMock<MockFindExpressions>, StrictMock<MockDraw>> strict_sut{find_expressions, strict_draw,
-                                                                                     100, 500, 6};
+                                                                                     4, 100, 500, 6};
     InSequence order;
-    EXPECT_CALL(strict_draw, draw(8)).WillOnce(Return(0));
+    EXPECT_CALL(strict_draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(strict_draw, draw(1000)).WillOnce(Return(999));  // node 1: not whole
     EXPECT_CALL(strict_draw, draw(1000)).WillOnce(Return(200));  // child 2: taken
     EXPECT_CALL(strict_draw, draw(1000)).WillOnce(Return(999));  // node 2: not whole
@@ -160,7 +163,22 @@ TEST_F(RandomCutMakerTest, TheDrawsAreTheRootThenTheWholeSubtreeChanceBeforeEach
 }
 
 TEST_F(RandomCutMakerTest, AChanceAtTheThresholdIsNotTaken) {
-    EXPECT_CALL(draw, draw(8)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(1000)).WillOnce(Return(100)).WillOnce(Return(500)).WillOnce(Return(500));
     EXPECT_EQ(sut.make_cut(model), (cut{.expression = &model, .root = 1, .frontier = {2, 3}}));
+}
+
+TEST_F(RandomCutMakerTest, ARootsChanceGrowsWithItsSubtree) {
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(6)).WillOnce(Return(7));
+    EXPECT_CALL(draw, draw(1000)).WillRepeatedly(Return(999));
+    EXPECT_EQ(sut.make_cut(model).value().root, 2u);
+    EXPECT_EQ(sut.make_cut(model).value().root, 3u);
+}
+
+TEST_F(RandomCutMakerTest, ARootsChanceStopsGrowingAtTheCap) {
+    // Node 1's subtree has 5 nodes but weighs 4: a draw of 4 is already node 2.
+    EXPECT_CALL(draw, draw(15)).WillOnce(Return(3)).WillOnce(Return(4));
+    EXPECT_CALL(draw, draw(1000)).WillRepeatedly(Return(999));
+    EXPECT_EQ(sut.make_cut(model).value().root, 1u);
+    EXPECT_EQ(sut.make_cut(model).value().root, 2u);
 }
