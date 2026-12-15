@@ -7,15 +7,20 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "infrastructure/candidate_writer.hpp"
 #include "infrastructure/cut_copier.hpp"
 #include "infrastructure/cut_extractor.hpp"
+#include "infrastructure/cut_index.hpp"
+#include "infrastructure/cut_indexer.hpp"
 #include "infrastructure/cut_reader.hpp"
 #include "infrastructure/cut_replacer.hpp"
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/example_fitter.hpp"
+#include "infrastructure/fingerprint_finder.hpp"
 #include "infrastructure/helper_creator.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_indexer.hpp"
@@ -25,9 +30,11 @@
 #include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/node_unindexer.hpp"
+#include "infrastructure/partner_finder.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/reach_store.hpp"
 #include "infrastructure/record_extractor.hpp"
+#include "infrastructure/record_inliner.hpp"
 #include "infrastructure/record_replacer.hpp"
 #include "infrastructure/region_finder.hpp"
 #include "infrastructure/row_reader.hpp"
@@ -36,9 +43,12 @@
 #include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_counter.hpp"
 #include "infrastructure/syntax_extractor.hpp"
+#include "infrastructure/syntax_inliner.hpp"
 #include "infrastructure/syntax_replacer.hpp"
+#include "infrastructure/term_writer.hpp"
 #include "infrastructure/trace.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
+#include "infrastructure/wired_call_maker.hpp"
 
 namespace {
 
@@ -73,11 +83,23 @@ using syntax_extractor_t = syntax_extractor<cut_copier_t, syntax_replacer_t>;
 using record_extractor_t = record_extractor<record_replacer>;
 using cut_extractor_t = cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t,
                                       slack_finder_t, syntax_extractor_t, record_extractor_t, trace, trace>;
-using helper_creator_t = helper_creator<NiceMock<MockMakeCut>, cut_reader_t, region_finder, signature_finder,
-                                        cut_copier_t, candidate_fitter_t, cut_extractor_t, cut_replacer_t, name_maker>;
+using syntax_inliner_t = syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+                                        neighbourhood_warmer_t>;
+using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter, trace,
+                                    trace>;
+using candidate_writer_t = candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t>;
+using term_writer_t = term_writer<id_maker>;
+using cut_indexer_t = cut_indexer<cut_index, cut_index, cut_index, cut_index>;
+using partner_finder_t = partner_finder<cut_index, cut_index, reach_store, region_finder, signature_finder,
+                                        cut_copier_t, fingerprint_finder, name_maker>;
+using wired_call_maker_t = wired_call_maker<term_writer_t, definition_maker_t, name_maker>;
+using helper_creator_t =
+    helper_creator<NiceMock<MockMakeCut>, cut_reader_t, cut_copier_t, fingerprint_finder, partner_finder_t,
+                   cut_indexer_t, cut_extractor_t, wired_call_maker_t, candidate_writer_t, name_maker>;
 
-// Creating a helper two places share with every real component but the cut maker: copying and fitting a partner,
-// extracting it and replacing the first cut by a call to it. Declared in dependency order.
+// Creating a helper two places share with every real component but the cut maker: fingerprinting a cut, keeping it
+// in the cut index, finding it there as a later cut's partner, extracting it and writing a wired call of it over the
+// later cut. Declared in dependency order.
 struct HelperCreatorIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
@@ -112,10 +134,20 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
     record_extractor_t record_extracting{record_replacing};
     cut_extractor_t extractor{regions, signatures, kept, evaluations, rows, slacks, syntax_extracting,
                               record_extracting, kept, kept};
-    NiceMock<MockMakeCut> make_cut;
+    syntax_inliner_t syntax_inlining{ids, nodes, node_indexing, node_unindexing, warming};
+    record_inliner record_inlining;
+    call_inliner_t inliner{syntax_inlining, kept, evaluations, record_inlining, steps, kept, kept};
+    candidate_writer_t writer{candidate_fitting, replacer, inliner};
+    term_writer_t terms{ids};
     name_maker names;
-    helper_creator_t sut{make_cut,          reader,    regions,  signatures, cut_copying,
-                         candidate_fitting, extractor, replacer, names,      4};
+    fingerprint_finder fingerprints;
+    cut_index index;
+    cut_indexer_t indexer{index, index, index, index};
+    partner_finder_t partners{index, index, reach, regions, signatures, cut_copying, fingerprints, names};
+    wired_call_maker_t wired_calls{terms, definitions, names};
+    NiceMock<MockMakeCut> make_cut;
+    helper_creator_t sut{make_cut, reader,    cut_copying, fingerprints, partners,
+                         indexer,  extractor, wired_calls, writer,       names};
 
     definition_t one = primitives.make_primitive(
         "one", 0, [](record&, size_t&, const std::vector<bool>&) { return true; });
@@ -123,6 +155,10 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
         "zero", 0, [](record&, size_t&, const std::vector<bool>&) { return false; });
     definition_t exclusive_or = primitives.make_primitive(
         "xor", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] != arguments[1]; });
+    definition_t both = primitives.make_primitive(
+        "and", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] && arguments[1]; });
+    definition_t negate = primitives.make_primitive(
+        "not", 1, [](record&, size_t&, const std::vector<bool>& arguments) { return !arguments[0]; });
     definition_t first = primitives.make_primitive(
         "first", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0]; });
     // No function is a value, so a function is chosen by a bit: apply(s, x) calls `on_true` on x if s holds and
@@ -171,6 +207,12 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
             for (const bool flipped : flips)
                 seen.outputs.push_back(seen.inputs[0] != flipped);
         }
+        ASSERT_TRUE(tracer.trace_model(*model, samples, step_budget));
+        if (reach.get_callers(e.get()) == 0) model_indexing.index_model(*e);
+    }
+    // Makes the model and traces it on the samples as they are, outputs included.
+    void trace_model_on_samples(const expression_t& e) {
+        model = definitions.make_definition("model", e);
         ASSERT_TRUE(tracer.trace_model(*model, samples, step_budget));
         if (reach.get_callers(e.get()) == 0) model_indexing.index_model(*e);
     }
@@ -276,8 +318,8 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
 }
 
 TEST_F(HelperCreatorIntegrationTest, TwoEqualSubtreesBecomeTwoCallsOfOneHelper) {
-    // model(x) gives two bits, (x ^ 1) ^ 1 twice. The first tree, down to its x, is the first cut; the second, down to
-    // its x, the partner: helper(a, b) = (a ^ 1) ^ 1 takes both places.
+    // model(x) gives two bits, (x ^ 1) ^ 1 twice. The first tree, down to its x, is drawn first and kept in the index;
+    // the second, down to its x, is drawn next and finds it there: helper(a, b) = (a ^ 1) ^ 1 takes both places.
     const expression_t e = make_expression(1);
     const node_id first_x = param(*e, 0);
     const node_id first_root =
@@ -287,12 +329,16 @@ TEST_F(HelperCreatorIntegrationTest, TwoEqualSubtreesBecomeTwoCallsOfOneHelper) 
         call(*e, exclusive_or, {call(*e, exclusive_or, {second_x, call(*e, one, {})}), call(*e, one, {})});
     e->roots = {first_root, second_root};
     trace_model(e, {false, false});
+    const expression before = *e;
     EXPECT_CALL(make_cut, make_cut(_))
         .WillOnce(Return(cut{.expression = e.get(), .root = first_root, .frontier = {first_x}}))
         .WillOnce(Return(cut{.expression = e.get(), .root = second_root, .frontier = {second_x}}));
 
+    EXPECT_FALSE(sut.try_create_helper(*e));
+    EXPECT_EQ(*e, before);
+    EXPECT_EQ(index.get_cut_count(), 1u);
     EXPECT_TRUE(sut.try_create_helper(*e));
-    // helper(x, x') at each root, over its own x.
+    // helper(x, ·) at each root, over its own x.
     ASSERT_EQ(e->roots.size(), 2u);
     const node::call& first_call = std::get<node::call>(e->nodes.at(e->roots.front()).content);
     const node::call& second_call = std::get<node::call>(e->nodes.at(e->roots.back()).content);
@@ -300,54 +346,168 @@ TEST_F(HelperCreatorIntegrationTest, TwoEqualSubtreesBecomeTwoCallsOfOneHelper) 
     const definition_t helper = first_call.definition;
     ASSERT_NE(helper->expression, nullptr);
     EXPECT_EQ(first_call.children.front(), first_x);
-    EXPECT_EQ(second_call.children.front(), second_x);
+    // The helper ignores its second input, so the wiring hands the second call its own x twice: a copy of the read,
+    // then the read itself.
+    ASSERT_EQ(second_call.children.size(), 2u);
+    EXPECT_EQ(std::get<node::param>(e->nodes.at(second_call.children.front()).content).index, 0u);
+    EXPECT_EQ(second_call.children.back(), second_x);
     EXPECT_EQ(e->nodes.size(), 6u);
     EXPECT_EQ(helper->expression->nodes.size(), 5u);
     EXPECT_EQ(reach.get_callers(helper->expression.get()), 2u);
     EXPECT_EQ(reach.get_helpers(), (std::vector<definition_t>{helper}));
     EXPECT_EQ(count_evaluations(helper->expression), 6u);
+    EXPECT_EQ(index.get_cut_count(), 0u);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
 
-TEST_F(HelperCreatorIntegrationTest, APartnerThatDisagreesWithTheFirstCutChangesNothing) {
-    // model(x) gives two bits, (x ^ 1) ^ 1 and x ^ 1: the second tree, down to its x, flips x once where the first
-    // flips it twice, so its copy is refused and nothing is extracted.
+TEST_F(HelperCreatorIntegrationTest, TwoCutsComputingOneFunctionWithTheirInputsInOtherOrdersShareOneHelper) {
+    // model(x, y) gives two bits, !x && y twice: the first as and(not(x), not(not(y))), its inputs (x, y); the second
+    // as and(not(not(y)), not(x)), its inputs (y, x). The first is kept in the index; the second finds it there, it is
+    // extracted into helper(a, b) = !a && b, and a call of it wired crossed takes the second's place.
+    samples = {sample{.inputs = {false, false}, .outputs = {false, false}},
+               sample{.inputs = {true, false}, .outputs = {false, false}},
+               sample{.inputs = {false, true}, .outputs = {true, true}},
+               sample{.inputs = {true, true}, .outputs = {false, false}}};
+    const expression_t e = make_expression(2);
+    const node_id first_x = param(*e, 0);
+    const node_id first_y = param(*e, 1);
+    const node_id first_root =
+        call(*e, both, {call(*e, negate, {first_x}), call(*e, negate, {call(*e, negate, {first_y})})});
+    const node_id second_x = param(*e, 0);
+    const node_id second_y = param(*e, 1);
+    const node_id second_root =
+        call(*e, both, {call(*e, negate, {call(*e, negate, {second_y})}), call(*e, negate, {second_x})});
+    e->roots = {first_root, second_root};
+    trace_model_on_samples(e);
+    EXPECT_CALL(make_cut, make_cut(_))
+        .WillOnce(Return(cut{.expression = e.get(), .root = first_root, .frontier = {first_x, first_y}}))
+        .WillOnce(Return(cut{.expression = e.get(), .root = second_root, .frontier = {second_y, second_x}}));
+
+    EXPECT_FALSE(sut.try_create_helper(*e));
+    EXPECT_EQ(index.get_cut_count(), 1u);
+    EXPECT_TRUE(sut.try_create_helper(*e));
+    ASSERT_EQ(e->roots.size(), 2u);
+    const node::call& first_call = std::get<node::call>(e->nodes.at(e->roots.front()).content);
+    const node::call& second_call = std::get<node::call>(e->nodes.at(e->roots.back()).content);
+    const definition_t helper = first_call.definition;
+    EXPECT_EQ(second_call.definition, helper);
+    ASSERT_NE(helper->expression, nullptr);
+    EXPECT_EQ(helper->expression->nodes.size(), 6u);
+    // Each call hands the helper x, then y: the second's own x and y, its order crossed back.
+    EXPECT_EQ(first_call.children, (std::vector<node_id>{first_x, first_y}));
+    EXPECT_EQ(second_call.children, (std::vector<node_id>{second_x, second_y}));
+    EXPECT_EQ(e->nodes.size(), 6u);
+    EXPECT_EQ(reach.get_callers(helper->expression.get()), 2u);
+    EXPECT_EQ(reach.get_helpers(), (std::vector<definition_t>{helper}));
+    EXPECT_EQ(count_evaluations(helper->expression), 8u);
+    EXPECT_EQ(index.get_cut_count(), 0u);
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(HelperCreatorIntegrationTest, ACutWithNoPartnerIsKeptInTheIndexAndChangesNothing) {
+    const expression_t e = make_expression(1);
+    const node_id x = param(*e, 0);
+    const node_id root = call(*e, exclusive_or, {call(*e, exclusive_or, {x, call(*e, one, {})}), call(*e, one, {})});
+    e->roots = {root};
+    trace_model(e, {false});
+    const expression before = *e;
+    const cut drawn{.expression = e.get(), .root = root, .frontier = {x}};
+    EXPECT_CALL(make_cut, make_cut(_)).WillOnce(Return(drawn));
+
+    EXPECT_FALSE(sut.try_create_helper(*e));
+    EXPECT_EQ(*e, before);
+    EXPECT_TRUE(reach.get_helpers().empty());
+    EXPECT_EQ(index.get_cut_count(), 1u);
+    EXPECT_EQ(index.get_cuts({false, true}), (std::vector<cut>{drawn}));
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(HelperCreatorIntegrationTest, TwoCutsThatDisagreeAreNeverPaired) {
+    // model(x) gives two bits, (x ^ 1) ^ 1 and ((x ^ 1) ^ 1) ^ 1: the second tree, down to its x, flips x once more
+    // than the first, so it is kept under another table and finds no partner.
     const expression_t e = make_expression(1);
     const node_id first_x = param(*e, 0);
     const node_id first_root =
         call(*e, exclusive_or, {call(*e, exclusive_or, {first_x, call(*e, one, {})}), call(*e, one, {})});
     const node_id second_x = param(*e, 0);
-    const node_id second_root = call(*e, exclusive_or, {second_x, call(*e, one, {})});
+    const node_id second_root = call(
+        *e, exclusive_or,
+        {call(*e, exclusive_or, {call(*e, exclusive_or, {second_x, call(*e, one, {})}), call(*e, one, {})}),
+         call(*e, one, {})});
     e->roots = {first_root, second_root};
     trace_model(e, {false, true});
     const expression before = *e;
     EXPECT_CALL(make_cut, make_cut(_))
         .WillOnce(Return(cut{.expression = e.get(), .root = first_root, .frontier = {first_x}}))
-        .WillRepeatedly(Return(cut{.expression = e.get(), .root = second_root, .frontier = {second_x}}));
+        .WillOnce(Return(cut{.expression = e.get(), .root = second_root, .frontier = {second_x}}));
 
+    EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
     EXPECT_TRUE(reach.get_helpers().empty());
+    EXPECT_EQ(index.get_cut_count(), 2u);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
 
-TEST_F(HelperCreatorIntegrationTest, AnOverlappingPartnerIsNeverExtracted) {
-    // model(x) = (x ^ 1) ^ 1: the partner is the inner xor, inside the first cut.
+TEST_F(HelperCreatorIntegrationTest, AnOverlappingCutIsNeverPaired) {
+    // model(x) = (((x ^ 1) ^ 1) ^ 1) ^ 1: the inner (x ^ 1) ^ 1, down to x, is kept first; the whole tree, down to x,
+    // does the same but holds it, so both stay in the index and nothing is extracted.
     const expression_t e = make_expression(1);
     const node_id x = param(*e, 0);
-    const node_id inner = call(*e, exclusive_or, {x, call(*e, one, {})});
-    const node_id root = call(*e, exclusive_or, {inner, call(*e, one, {})});
+    const node_id inner = call(*e, exclusive_or, {call(*e, exclusive_or, {x, call(*e, one, {})}), call(*e, one, {})});
+    const node_id root =
+        call(*e, exclusive_or, {call(*e, exclusive_or, {inner, call(*e, one, {})}), call(*e, one, {})});
     e->roots = {root};
     trace_model(e, {false});
     const expression before = *e;
     EXPECT_CALL(make_cut, make_cut(_))
-        .WillOnce(Return(cut{.expression = e.get(), .root = root, .frontier = {x}}))
-        .WillRepeatedly(Return(cut{.expression = e.get(), .root = inner, .frontier = {x}}));
+        .WillOnce(Return(cut{.expression = e.get(), .root = inner, .frontier = {x}}))
+        .WillOnce(Return(cut{.expression = e.get(), .root = root, .frontier = {x}}));
+
+    EXPECT_FALSE(sut.try_create_helper(*e));
+    EXPECT_FALSE(sut.try_create_helper(*e));
+    EXPECT_EQ(*e, before);
+    EXPECT_TRUE(reach.get_helpers().empty());
+    EXPECT_EQ(index.get_cut_count(), 2u);
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(HelperCreatorIntegrationTest, ACutKeptInTheIndexThatLeftTheModelIsDroppedAndNotPaired) {
+    // Three equal trees, (x ^ 1) ^ 1, one at each root. The first is kept in the index, then shared with the second,
+    // which erases the first's root. A cut at that old root, put back in the index, is dropped when the third equal
+    // tree looks it up, so the third finds no partner and is kept in its place.
+    const expression_t e = make_expression(1);
+    const node_id first_x = param(*e, 0);
+    const node_id first_root =
+        call(*e, exclusive_or, {call(*e, exclusive_or, {first_x, call(*e, one, {})}), call(*e, one, {})});
+    const node_id second_x = param(*e, 0);
+    const node_id second_root =
+        call(*e, exclusive_or, {call(*e, exclusive_or, {second_x, call(*e, one, {})}), call(*e, one, {})});
+    const node_id third_x = param(*e, 0);
+    const node_id third_root =
+        call(*e, exclusive_or, {call(*e, exclusive_or, {third_x, call(*e, one, {})}), call(*e, one, {})});
+    e->roots = {first_root, second_root, third_root};
+    trace_model(e, {false, false, false});
+    EXPECT_CALL(make_cut, make_cut(_))
+        .WillOnce(Return(cut{.expression = e.get(), .root = first_root, .frontier = {first_x}}))
+        .WillOnce(Return(cut{.expression = e.get(), .root = second_root, .frontier = {second_x}}));
+    ASSERT_FALSE(sut.try_create_helper(*e));
+    ASSERT_TRUE(sut.try_create_helper(*e));
+    // Keep a cut whose root the sharing erased, as if drawn before it, under the trees' table.
+    index.set_cuts({false, true}, {cut{.expression = e.get(), .root = first_root, .frontier = {first_x}}});
+    const expression before = *e;
+    EXPECT_CALL(make_cut, make_cut(_))
+        .WillOnce(Return(cut{.expression = e.get(), .root = third_root, .frontier = {third_x}}));
 
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
+    EXPECT_EQ(index.get_cuts({false, true}),
+              (std::vector<cut>{cut{.expression = e.get(), .root = third_root, .frontier = {third_x}}}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }

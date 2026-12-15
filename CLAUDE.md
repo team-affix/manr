@@ -15,9 +15,10 @@ short:
   them it can be the lookup piecewise, each arm a helper that sees only its own rows. A cut of the whole piecewise is
   root synthesis, a cut of one arm is synthesis on a subset of the data, and a cut inside a helper is a cut of that
   helper's syntax. The search makes three kinds of move: cut replacement (a candidate, then inlining its call), laws
-  (inlining a call of a helper called once never grows; of a shared helper, grows), and helper moves: creating a
-  helper from a cut whose syntax fits another cut's seen rows, so both call it, or reusing the model's helpers on
-  cuts drawn from anywhere. A cut is never extracted alone into a one-caller helper.
+  (inlining a helper's call is a rare growing one, so helpers stay for reuse), and helper moves: creating a helper
+  that two cuts share, the second found in the cut index by the first's fingerprint (its truth table over the inputs
+  it depends on, in an order found from the function, so any wiring matches), or reusing the model's helpers on cuts
+  drawn from anywhere. A cut is never extracted alone into a one-caller helper.
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no
   residual goals. The start state is the smallest model the injected synthesizers fit on the data alone, reduced;
   there is no separate start path (a lookup is one synthesizer, in the default module).

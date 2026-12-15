@@ -26,6 +26,7 @@ struct reach_store {
     reach_store();
     size_t get_node_count() const;
     std::pair<expression*, node_id> get_node(size_t index) const;
+    bool has_node(node_id id) const;
     void insert_node(expression* e, node_id id);
     void erase_node(node_id id);
     std::optional<node_id> get_parent(node_id id) const;

@@ -299,3 +299,32 @@ TEST_F(ReachStoreTest, AHeatBelowTheLeastOrAboveTheMostIsRefused) {
     EXPECT_THROW(sut.set_heat(1, k_core_max_heat + 1), std::logic_error);
     EXPECT_EQ(sut.get_heat(1), 5u);
 }
+
+TEST_F(ReachStoreTest, ANodeNeverListedIsNotHad) {
+    sut.insert_node(&model, 1);
+    EXPECT_FALSE(sut.has_node(2));
+}
+
+TEST_F(ReachStoreTest, AListedNodeIsHadWhicheverExpressionItIsIn) {
+    sut.insert_node(&model, 1);
+    sut.insert_node(&other, 5);
+    EXPECT_TRUE(sut.has_node(1));
+    EXPECT_TRUE(sut.has_node(5));
+}
+
+TEST_F(ReachStoreTest, AnErasedNodeIsNoLongerHadButTheNodeMovedInItsPlaceIs) {
+    sut.insert_node(&model, 1);
+    sut.insert_node(&model, 2);
+    sut.insert_node(&other, 5);
+    sut.erase_node(1);
+    EXPECT_FALSE(sut.has_node(1));
+    EXPECT_TRUE(sut.has_node(2));
+    EXPECT_TRUE(sut.has_node(5));
+}
+
+TEST_F(ReachStoreTest, ANodeListedAgainAfterItsErasureIsHad) {
+    sut.insert_node(&model, 1);
+    sut.erase_node(1);
+    sut.insert_node(&other, 1);
+    EXPECT_TRUE(sut.has_node(1));
+}

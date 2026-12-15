@@ -6,12 +6,11 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/helper_creator.hpp"
-#include "value_objects/cut_call.hpp"
+#include "value_objects/expression.hpp"
 
 namespace {
 
 using ::testing::_;
-using ::testing::AnyNumber;
 using ::testing::InSequence;
 using ::testing::NiceMock;
 using ::testing::Ref;
@@ -25,56 +24,60 @@ struct MockMakeCut {
 struct MockReadCut {
     MOCK_METHOD(traced_cut, read_cut, (const cut&));
 };
-struct MockFindRegion {
-    MOCK_METHOD(cut_region, find_region, (const cut&), (const));
-};
-struct MockFindSignature {
-    MOCK_METHOD(function_signature, find_signature, (const cut&, const cut_region&), (const));
-};
 struct MockCopyCut {
     MOCK_METHOD(copied_cut, copy_cut, (const cut&, const cut_region&, const function_signature&, std::string),
                 (const));
 };
-struct MockFitCandidate {
-    MOCK_METHOD(std::optional<replacement>, fit_candidate, (const traced_cut&, definition_t), (const));
+struct MockFindFingerprint {
+    MOCK_METHOD(std::optional<fingerprint>, find_fingerprint, (const function_definition&), (const));
+};
+struct MockFindPartner {
+    MOCK_METHOD(std::optional<partner>, find_partner, (const traced_cut&, const fingerprint&));
+};
+struct MockIndexCut {
+    MOCK_METHOD(void, index_cut, (const fingerprint&, const cut&));
 };
 struct MockTryExtractCut {
     MOCK_METHOD(definition_t, try_extract_cut, (const cut&, std::string));
 };
-struct MockReplaceCut {
-    MOCK_METHOD(cut_call, replace_cut, (replacement));
+struct MockMakeWiredCall {
+    MOCK_METHOD(definition_t, make_wired_call, (definition_t, const std::vector<size_t>&, size_t));
+};
+struct MockTryWriteCandidate {
+    MOCK_METHOD(bool, try_write_candidate, (const traced_cut&, definition_t));
 };
 struct MockMakeName {
     MOCK_METHOD(std::string, make_name, ());
 };
 
-using creator_t = helper_creator<NiceMock<MockMakeCut>, NiceMock<MockReadCut>, NiceMock<MockFindRegion>,
-                                 NiceMock<MockFindSignature>, NiceMock<MockCopyCut>, NiceMock<MockFitCandidate>,
-                                 NiceMock<MockTryExtractCut>, NiceMock<MockReplaceCut>, NiceMock<MockMakeName>>;
+using creator_t = helper_creator<NiceMock<MockMakeCut>, NiceMock<MockReadCut>, NiceMock<MockCopyCut>,
+                                 NiceMock<MockFindFingerprint>, NiceMock<MockFindPartner>, NiceMock<MockIndexCut>,
+                                 NiceMock<MockTryExtractCut>, NiceMock<MockMakeWiredCall>,
+                                 NiceMock<MockTryWriteCandidate>, NiceMock<MockMakeName>>;
 
-// The first cut made is rooted at 1, with interior {1, 2, 3}, the edge 4, two inputs and one row; every later cut made
-// is the partner, rooted at 10, with interior {10, 11}, the edge 12 and two inputs. At most four partners are drawn.
-// The partner's copy is `copy_helper`, and it fits the first cut; the extraction gives `extracted_helper`, and it fits
-// the first cut read again, `reread` (its row took 2 steps, not 1). Names are "name0", "name1", ….
+// The cut made is `first`, rooted at 1, with interior {1, 2, 3}, the edge 4, two inputs and one row; read again after
+// the extraction it is `reread` (its row took 2 steps, not 1). Its copy is `copy_helper`, whose fingerprint is
+// `print`. The partner found is rooted at 10, wired crossed; its extraction gives `extracted_helper`, and the wired
+// call made of it is `wired`, which is written. Names are "name0", "name1", ….
 struct HelperCreatorTest : public ::testing::Test {
     NiceMock<MockMakeCut> make_cut;
     NiceMock<MockReadCut> read_cut;
-    NiceMock<MockFindRegion> find_region;
-    NiceMock<MockFindSignature> find_signature;
     NiceMock<MockCopyCut> copy_cut;
-    NiceMock<MockFitCandidate> fit_candidate;
+    NiceMock<MockFindFingerprint> find_fingerprint;
+    NiceMock<MockFindPartner> find_partner;
+    NiceMock<MockIndexCut> index_cut;
     NiceMock<MockTryExtractCut> try_extract_cut;
-    NiceMock<MockReplaceCut> replace_cut;
+    NiceMock<MockMakeWiredCall> make_wired_call;
+    NiceMock<MockTryWriteCandidate> try_write_candidate;
     NiceMock<MockMakeName> make_name;
-    creator_t sut{make_cut,      read_cut,        find_region, find_signature, copy_cut,
-                  fit_candidate, try_extract_cut, replace_cut, make_name,      4};
+    creator_t sut{make_cut,  read_cut,        copy_cut,        find_fingerprint,    find_partner,
+                  index_cut, try_extract_cut, make_wired_call, try_write_candidate, make_name};
 
     definition_t copy_helper = make_named("copy");
     definition_t extracted_helper = make_named("extracted");
+    definition_t wired = make_named("wired");
     expression model{.parameter_count = 1, .roots = {1}, .nodes = {}};
     cut first{.expression = &model, .root = 1, .frontier = {4}};
-    cut partner{.expression = &model, .root = 10, .frontier = {12}};
-    cut_region partner_region{.interior = {10, 11}, .edges = {12}, .reads_arguments = true};
     function_signature signature{.parameter_count = 2};
     traced_cut traced{.cut = first,
                       .region = cut_region{.interior = {1, 2, 3}, .edges = {4}, .reads_arguments = true},
@@ -84,7 +87,8 @@ struct HelperCreatorTest : public ::testing::Test {
                                        .example = example{.inputs = {true, false}, .output = true},
                                        .interior_steps = 1}}};
     traced_cut reread = make_reread();
-    size_t cuts_made;
+    fingerprint print{.table = {false, false, true, false}, .order = {0, 1}};
+    partner found{.cut = cut{.expression = &model, .root = 10, .frontier = {12}}, .wiring = {1, 0}};
     size_t cuts_read;
     size_t names_made;
 
@@ -97,217 +101,149 @@ struct HelperCreatorTest : public ::testing::Test {
         again.rows.front().interior_steps = 2;
         return again;
     }
-    static bool is_reread(const traced_cut& fitted_on) {
-        return fitted_on.rows.size() == 1 && fitted_on.rows.front().interior_steps == 2;
-    }
-    replacement make_replacement(const traced_cut& fitted_on, definition_t candidate) const {
-        return replacement{.cut = fitted_on.cut, .region = fitted_on.region, .candidate = candidate, .rows = {}};
+    static bool is_reread(const traced_cut& written_on) {
+        return written_on.rows.size() == 1 && written_on.rows.front().interior_steps == 2;
     }
 
     void SetUp() override {
-        cuts_made = 0;
         cuts_read = 0;
         names_made = 0;
-        ON_CALL(make_cut, make_cut(_)).WillByDefault([this](expression&) -> std::optional<cut> {
-            return cuts_made++ == 0 ? first : partner;
-        });
+        ON_CALL(make_cut, make_cut(_)).WillByDefault(Return(first));
         ON_CALL(read_cut, read_cut(_)).WillByDefault([this](const cut&) {
             return cuts_read++ == 0 ? traced : reread;
         });
-        ON_CALL(find_region, find_region(_)).WillByDefault(Return(partner_region));
-        ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(signature));
         ON_CALL(copy_cut, copy_cut(_, _, _, _))
             .WillByDefault(Return(copied_cut{.helper = copy_helper, .copied = {}, .edge_params = {}}));
-        ON_CALL(fit_candidate, fit_candidate(_, _))
-            .WillByDefault([this](const traced_cut& fitted_on, definition_t candidate) {
-                return std::optional<replacement>(make_replacement(fitted_on, candidate));
-            });
-        EXPECT_CALL(fit_candidate, fit_candidate(_, _)).Times(AnyNumber());
+        ON_CALL(find_fingerprint, find_fingerprint(_)).WillByDefault(Return(print));
+        ON_CALL(find_partner, find_partner(_, _)).WillByDefault(Return(found));
         ON_CALL(try_extract_cut, try_extract_cut(_, _)).WillByDefault(Return(extracted_helper));
-        ON_CALL(replace_cut, replace_cut(_)).WillByDefault(Return(cut_call{.call_node = 900, .param_nodes = {}}));
+        ON_CALL(make_wired_call, make_wired_call(_, _, _)).WillByDefault(Return(wired));
+        ON_CALL(try_write_candidate, try_write_candidate(_, _)).WillByDefault(Return(true));
         ON_CALL(make_name, make_name()).WillByDefault([this]() { return "name" + std::to_string(names_made++); });
     }
 };
 
 }
 
-TEST_F(HelperCreatorTest, TheDefaultsAreSixteenPartnerDrawsAndCutsOfThreeNodes) {
-    EXPECT_EQ(k_core_default_partner_draws, 16u);
+TEST_F(HelperCreatorTest, TheFewestNodesOfASharedCutIsThree) {
     EXPECT_EQ(k_core_min_shared_cut_size, 3u);
 }
 
 TEST_F(HelperCreatorTest, AModelWithNoCutIsLeftAlone) {
     EXPECT_CALL(make_cut, make_cut(Ref(model))).WillOnce(Return(std::nullopt));
     EXPECT_CALL(read_cut, read_cut(_)).Times(0);
+    EXPECT_CALL(index_cut, index_cut(_, _)).Times(0);
     EXPECT_FALSE(sut.try_create_helper(model));
 }
 
-TEST_F(HelperCreatorTest, TheFirstCutMadeIsReadBeforeAndAfterTheExtraction) {
+TEST_F(HelperCreatorTest, OneCutIsMadeFromTheModelAndRead) {
+    EXPECT_CALL(make_cut, make_cut(Ref(model))).WillOnce(Return(first));
     EXPECT_CALL(read_cut, read_cut(first)).WillOnce(Return(traced)).WillOnce(Return(reread));
     sut.try_create_helper(model);
 }
 
-TEST_F(HelperCreatorTest, AFirstCutSmallerThanThreeNodesIsLeftAloneAndNoPartnerIsDrawn) {
+TEST_F(HelperCreatorTest, ACutSmallerThanThreeNodesIsLeftAloneUncopiedAndUnindexed) {
     traced.region.interior = {1, 2};
-    EXPECT_CALL(make_cut, make_cut(_)).Times(1);
     EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
-    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(0);
+    EXPECT_CALL(find_partner, find_partner(_, _)).Times(0);
+    EXPECT_CALL(index_cut, index_cut(_, _)).Times(0);
     EXPECT_FALSE(sut.try_create_helper(model));
 }
 
-TEST_F(HelperCreatorTest, AFirstCutOfThreeNodesIsLargeEnough) {
-    EXPECT_CALL(try_extract_cut, try_extract_cut(partner, _)).Times(1);
+TEST_F(HelperCreatorTest, ACutOfThreeNodesIsLargeEnough) {
+    EXPECT_CALL(try_extract_cut, try_extract_cut(found.cut, _)).Times(1);
     EXPECT_TRUE(sut.try_create_helper(model));
 }
 
-TEST_F(HelperCreatorTest, AFirstCutNoEvaluationSeesIsLeftAloneAndNoPartnerIsDrawn) {
+TEST_F(HelperCreatorTest, ACutNoEvaluationSeesIsLeftAloneUncopiedAndUnindexed) {
     traced.rows.clear();
-    EXPECT_CALL(make_cut, make_cut(_)).Times(1);
-    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(0);
-    EXPECT_FALSE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, PartnersAreDrawnUpToThePartnerDrawsAndNoneFittingLeavesTheModelAlone) {
-    ON_CALL(fit_candidate, fit_candidate(_, _)).WillByDefault([](const traced_cut&, definition_t) { return std::optional<replacement>(); });
-    EXPECT_CALL(make_cut, make_cut(Ref(model))).Times(5);
-    EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(4);
-    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(0);
-    EXPECT_CALL(replace_cut, replace_cut(_)).Times(0);
-    EXPECT_FALSE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, APartnerNotMadeCountsAsADraw) {
-    EXPECT_CALL(make_cut, make_cut(_))
-        .WillOnce(Return(first))
-        .WillOnce(Return(std::nullopt))
-        .WillOnce(Return(std::nullopt))
-        .WillOnce(Return(std::nullopt))
-        .WillOnce(Return(std::nullopt));
-    EXPECT_CALL(find_region, find_region(_)).Times(0);
-    EXPECT_FALSE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, ThePartnersRegionAndSignatureAreFound) {
-    EXPECT_CALL(find_region, find_region(partner)).WillOnce(Return(partner_region));
-    EXPECT_CALL(find_signature, find_signature(partner, partner_region)).WillOnce(Return(signature));
-    sut.try_create_helper(model);
-}
-
-TEST_F(HelperCreatorTest, APartnerWithAnotherSignatureIsSkippedUncopied) {
-    EXPECT_CALL(find_signature, find_signature(_, _))
-        .WillOnce(Return(function_signature{.parameter_count = 3}))
-        .WillOnce(Return(signature));
-    EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(1);
-    EXPECT_CALL(make_cut, make_cut(_)).Times(3);
-    EXPECT_TRUE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, NoPartnerWithTheSignatureLeavesTheModelAlone) {
-    ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(function_signature{.parameter_count = 1}));
     EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
+    EXPECT_CALL(index_cut, index_cut(_, _)).Times(0);
     EXPECT_FALSE(sut.try_create_helper(model));
 }
 
-TEST_F(HelperCreatorTest, APartnerSharingAnInteriorNodeIsSkippedUncopied) {
-    ON_CALL(find_region, find_region(_))
-        .WillByDefault(Return(cut_region{.interior = {10, 3}, .edges = {12}, .reads_arguments = true}));
-    EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
-    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(0);
-    EXPECT_FALSE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, APartnerWithTheFirstRootAmongItsEdgesIsSkippedUncopied) {
-    ON_CALL(find_region, find_region(_))
-        .WillByDefault(Return(cut_region{.interior = {10, 11}, .edges = {12, 1}, .reads_arguments = true}));
-    EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
-    EXPECT_FALSE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, APartnerRootedAtAnEdgeOfTheFirstIsSkippedUncopied) {
-    partner.root = 4;
-    ON_CALL(find_region, find_region(_))
-        .WillByDefault(Return(cut_region{.interior = {4, 11}, .edges = {12}, .reads_arguments = true}));
-    EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
-    EXPECT_FALSE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, AnOverlappingPartnerIsSkippedAndTheNextDrawnIsTried) {
-    EXPECT_CALL(find_region, find_region(_))
-        .WillOnce(Return(cut_region{.interior = {10, 2}, .edges = {12}, .reads_arguments = true}))
-        .WillOnce(Return(partner_region));
-    EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(1);
-    EXPECT_TRUE(sut.try_create_helper(model));
-}
-
-TEST_F(HelperCreatorTest, ThePartnerIsCopiedWithItsRegionAndSignatureUnderANewName) {
-    EXPECT_CALL(copy_cut, copy_cut(partner, partner_region, signature, std::string("name0")))
+TEST_F(HelperCreatorTest, TheCutIsCopiedWithItsRegionAndSignatureUnderANewName) {
+    EXPECT_CALL(copy_cut, copy_cut(first, traced.region, signature, std::string("name0")))
         .WillOnce(Return(copied_cut{.helper = copy_helper, .copied = {}, .edge_params = {}}));
     sut.try_create_helper(model);
 }
 
-TEST_F(HelperCreatorTest, TheCopyIsFittedOnTheFirstTracedCut) {
-    EXPECT_CALL(fit_candidate, fit_candidate(_, copy_helper))
-        .WillOnce([this](const traced_cut& fitted_on, definition_t) {
-            EXPECT_EQ(fitted_on.cut, first);
-            EXPECT_FALSE(is_reread(fitted_on));
-            return std::optional<replacement>(make_replacement(fitted_on, copy_helper));
-        });
+TEST_F(HelperCreatorTest, TheFingerprintIsFoundFromTheCopy) {
+    EXPECT_CALL(find_fingerprint, find_fingerprint(Ref(*copy_helper))).WillOnce(Return(print));
     sut.try_create_helper(model);
 }
 
-TEST_F(HelperCreatorTest, ACopyThatDoesNotFitIsDroppedAndTheNextPartnerIsTried) {
-    EXPECT_CALL(fit_candidate, fit_candidate(_, copy_helper))
-        .WillOnce([](const traced_cut&, definition_t) { return std::optional<replacement>(); })
-        .WillOnce([this](const traced_cut& fitted_on, definition_t candidate) {
-            return std::optional<replacement>(make_replacement(fitted_on, candidate));
-        });
-    EXPECT_CALL(make_cut, make_cut(_)).Times(3);
-    EXPECT_CALL(try_extract_cut, try_extract_cut(partner, _)).Times(1);
-    EXPECT_TRUE(sut.try_create_helper(model));
+TEST_F(HelperCreatorTest, ACutWithNoFingerprintIsLeftAloneUnindexedAndNoPartnerIsSought) {
+    ON_CALL(find_fingerprint, find_fingerprint(_)).WillByDefault(Return(std::nullopt));
+    EXPECT_CALL(find_partner, find_partner(_, _)).Times(0);
+    EXPECT_CALL(index_cut, index_cut(_, _)).Times(0);
+    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(0);
+    EXPECT_FALSE(sut.try_create_helper(model));
 }
 
-TEST_F(HelperCreatorTest, AFittingCopyExtractsThePartnerThenRereadsAndFitsTheFirstCutThenReplacesIt) {
+TEST_F(HelperCreatorTest, APartnerIsSoughtForTheTracedCutUnderItsFingerprint) {
+    EXPECT_CALL(find_partner, find_partner(_, print)).WillOnce([this](const traced_cut& sought, const fingerprint&) {
+        EXPECT_EQ(sought.cut, first);
+        EXPECT_FALSE(is_reread(sought));
+        return std::optional<partner>(found);
+    });
+    sut.try_create_helper(model);
+}
+
+TEST_F(HelperCreatorTest, ACutWithNoPartnerIsIndexedUnderItsFingerprintAndTheModelIsLeftAlone) {
+    ON_CALL(find_partner, find_partner(_, _)).WillByDefault(Return(std::nullopt));
+    EXPECT_CALL(index_cut, index_cut(print, first)).Times(1);
+    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(0);
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _)).Times(0);
+    EXPECT_FALSE(sut.try_create_helper(model));
+}
+
+TEST_F(HelperCreatorTest, ACutWithAPartnerIsNotIndexed) {
+    EXPECT_CALL(index_cut, index_cut(_, _)).Times(0);
+    sut.try_create_helper(model);
+}
+
+TEST_F(HelperCreatorTest, ThePartnerIsExtractedThenAWiredCallIsWrittenOverTheRereadCut) {
     InSequence order;
     EXPECT_CALL(read_cut, read_cut(first)).WillOnce(Return(traced));
-    EXPECT_CALL(copy_cut, copy_cut(partner, _, _, _))
-        .WillOnce(Return(copied_cut{.helper = copy_helper, .copied = {}, .edge_params = {}}));
-    EXPECT_CALL(fit_candidate, fit_candidate(_, copy_helper))
-        .WillOnce([this](const traced_cut& fitted_on, definition_t candidate) {
-            return std::optional<replacement>(make_replacement(fitted_on, candidate));
-        });
-    EXPECT_CALL(try_extract_cut, try_extract_cut(partner, std::string("name1"))).WillOnce(Return(extracted_helper));
+    EXPECT_CALL(find_partner, find_partner(_, print)).WillOnce(Return(found));
+    EXPECT_CALL(try_extract_cut, try_extract_cut(found.cut, std::string("name1"))).WillOnce(Return(extracted_helper));
+    EXPECT_CALL(make_wired_call, make_wired_call(extracted_helper, found.wiring, 2u)).WillOnce(Return(wired));
     EXPECT_CALL(read_cut, read_cut(first)).WillOnce(Return(reread));
-    EXPECT_CALL(fit_candidate, fit_candidate(_, extracted_helper))
-        .WillOnce([this](const traced_cut& fitted_on, definition_t candidate) {
-            EXPECT_TRUE(is_reread(fitted_on));
-            return std::optional<replacement>(make_replacement(fitted_on, candidate));
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, wired))
+        .WillOnce([this](const traced_cut& written_on, definition_t) {
+            EXPECT_EQ(written_on.cut, first);
+            EXPECT_TRUE(is_reread(written_on));
+            return true;
         });
-    EXPECT_CALL(replace_cut, replace_cut(_)).WillOnce([this](replacement written) {
-        EXPECT_EQ(written.cut, first);
-        EXPECT_EQ(written.candidate, extracted_helper);
-        return cut_call{.call_node = 900, .param_nodes = {}};
-    });
     EXPECT_TRUE(sut.try_create_helper(model));
 }
 
-TEST_F(HelperCreatorTest, OnlyOnePartnerIsExtracted) {
-    EXPECT_CALL(make_cut, make_cut(_)).Times(2);
-    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(1);
-    EXPECT_CALL(replace_cut, replace_cut(_)).Times(1);
-    EXPECT_TRUE(sut.try_create_helper(model));
+TEST_F(HelperCreatorTest, TheWiredCallTakesAsManyInputsAsTheCut) {
+    traced.signature.parameter_count = 3;
+    EXPECT_CALL(make_wired_call, make_wired_call(_, _, 3u)).WillOnce(Return(wired));
+    sut.try_create_helper(model);
 }
 
-TEST_F(HelperCreatorTest, AFailedExtractionLeavesTheModelUnchangedAndReplacesNothing) {
+TEST_F(HelperCreatorTest, AFailedExtractionLeavesTheModelUnchangedWritesNothingAndIndexesNothing) {
     ON_CALL(try_extract_cut, try_extract_cut(_, _)).WillByDefault(Return(nullptr));
+    EXPECT_CALL(make_wired_call, make_wired_call(_, _, _)).Times(0);
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _)).Times(0);
+    EXPECT_CALL(index_cut, index_cut(_, _)).Times(0);
     EXPECT_CALL(read_cut, read_cut(_)).Times(1);
-    EXPECT_CALL(replace_cut, replace_cut(_)).Times(0);
-    EXPECT_CALL(make_cut, make_cut(_)).Times(2);
     EXPECT_FALSE(sut.try_create_helper(model));
 }
 
-TEST_F(HelperCreatorTest, AFirstCutRefusedAfterTheExtractionStillChangesTheModelButIsNotReplaced) {
-    ON_CALL(fit_candidate, fit_candidate(_, extracted_helper)).WillByDefault([](const traced_cut&, definition_t) { return std::optional<replacement>(); });
+TEST_F(HelperCreatorTest, ACutRefusedAfterTheExtractionStillChangesTheModel) {
+    ON_CALL(try_write_candidate, try_write_candidate(_, _)).WillByDefault(Return(false));
     EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(1);
-    EXPECT_CALL(replace_cut, replace_cut(_)).Times(0);
+    EXPECT_TRUE(sut.try_create_helper(model));
+}
+
+TEST_F(HelperCreatorTest, OnlyOneCutIsMadeAndOnePartnerExtracted) {
+    EXPECT_CALL(make_cut, make_cut(_)).Times(1);
+    EXPECT_CALL(find_partner, find_partner(_, _)).Times(1);
+    EXPECT_CALL(try_extract_cut, try_extract_cut(_, _)).Times(1);
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _)).Times(1);
     EXPECT_TRUE(sut.try_create_helper(model));
 }

@@ -21,6 +21,10 @@ std::pair<expression*, node_id> reach_store::get_node(size_t index) const {
     return nodes_.at(index);
 }
 
+bool reach_store::has_node(node_id id) const {
+    return node_positions_.contains(id);
+}
+
 void reach_store::insert_node(expression* e, node_id id) {
     DEBUG_ASSERT(!node_positions_.contains(id));
     node_positions_.emplace(id, nodes_.size());
