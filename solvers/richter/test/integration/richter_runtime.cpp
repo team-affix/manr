@@ -70,10 +70,10 @@ struct RichterRuntimeIntegrationTest : public ::testing::Test {
     void expect_solved(const std::vector<sample>& samples) {
         richter_runtime runtime(samples, seed);
         ASSERT_TRUE(runtime.start());
-        EXPECT_DOUBLE_EQ(runtime.measure_accuracy(samples), 1.0);
+        EXPECT_DOUBLE_EQ(runtime.measure_accuracy(samples).bits, 1.0);
         const size_t start_size = runtime.size();
         runtime.search(iterations);
-        EXPECT_DOUBLE_EQ(runtime.measure_accuracy(samples), 1.0);
+        EXPECT_DOUBLE_EQ(runtime.measure_accuracy(samples).bits, 1.0);
         EXPECT_LE(runtime.best_size(), start_size);
         EXPECT_GE(runtime.best_size(), 1u);
         EXPECT_EQ(count_output_lines(runtime.print()), samples[0].outputs.size());
@@ -115,12 +115,12 @@ TEST_F(RichterRuntimeIntegrationTest, MeasuresAccuracyOnAHeldOutSample) {
     richter_runtime runtime(seen, seed);
     ASSERT_TRUE(runtime.start());
     runtime.search(iterations);
-    EXPECT_DOUBLE_EQ(runtime.measure_accuracy(seen), 1.0);
-    const double held_out_accuracy = runtime.measure_accuracy({held_out});
+    EXPECT_DOUBLE_EQ(runtime.measure_accuracy(seen).bits, 1.0);
+    const double held_out_accuracy = runtime.measure_accuracy({held_out}).bits;
     EXPECT_TRUE(held_out_accuracy == 0.0 || held_out_accuracy == 1.0);
     std::vector<sample> all = seen;
     all.push_back(held_out);
-    EXPECT_DOUBLE_EQ(runtime.measure_accuracy(all), (7.0 + held_out_accuracy) / 8.0);
+    EXPECT_DOUBLE_EQ(runtime.measure_accuracy(all).bits, (7.0 + held_out_accuracy) / 8.0);
 }
 
 TEST_F(RichterRuntimeIntegrationTest, MeasuresTheShareOfOutputBitsGivenRight) {
@@ -129,5 +129,7 @@ TEST_F(RichterRuntimeIntegrationTest, MeasuresTheShareOfOutputBitsGivenRight) {
     ASSERT_TRUE(runtime.start());
     std::vector<sample> flipped = samples;
     flipped[0].outputs[0] = !flipped[0].outputs[0];
-    EXPECT_DOUBLE_EQ(runtime.measure_accuracy(flipped), 0.75);
+    EXPECT_DOUBLE_EQ(runtime.measure_accuracy(flipped).bits, 0.75);
+    const double rows = static_cast<double>(flipped.size());
+    EXPECT_DOUBLE_EQ(runtime.measure_accuracy(flipped).rows, (rows - 1.0) / rows);
 }

@@ -39,25 +39,25 @@ struct AccuracyMeasurerTest : public ::testing::Test {
 }
 
 TEST_F(AccuracyMeasurerTest, NoSamplesMeasureAsWhollyAccurate) {
-    EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, {}), 1.0);
+    EXPECT_EQ(sut.measure_accuracy(model, {}), (accuracy{.bits = 1.0, .rows = 1.0}));
 }
 
 TEST_F(AccuracyMeasurerTest, AModelRightOnEveryBitIsWhollyAccurate) {
     const std::vector<sample> samples{sample{.inputs = {true, true}, .outputs = {true, true}},
                                       sample{.inputs = {true, false}, .outputs = {true, false}},
                                       sample{.inputs = {false, true}, .outputs = {false, false}}};
-    EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, samples), 1.0);
+    EXPECT_EQ(sut.measure_accuracy(model, samples), (accuracy{.bits = 1.0, .rows = 1.0}));
 }
 
 TEST_F(AccuracyMeasurerTest, RightBitsAreCountedAcrossEveryRootOfEverySample) {
     const std::vector<sample> samples{sample{.inputs = {true, true}, .outputs = {true, false}},
                                       sample{.inputs = {false, false}, .outputs = {true, true}}};
-    EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, samples), 0.25);
+    EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, samples).bits, 0.25);
 }
 
 TEST_F(AccuracyMeasurerTest, EachRootIsComparedWithItsOwnOutputBit) {
     const std::vector<sample> samples{sample{.inputs = {true, false}, .outputs = {false, true}}};
-    EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, samples), 0.0);
+    EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, samples).bits, 0.0);
 }
 
 TEST_F(AccuracyMeasurerTest, TheModelIsRunOncePerSampleWithNoStepBudget) {
@@ -66,4 +66,15 @@ TEST_F(AccuracyMeasurerTest, TheModelIsRunOncePerSampleWithNoStepBudget) {
     sut.measure_accuracy(model, samples);
     EXPECT_EQ(handed_steps,
               (std::vector<size_t>{std::numeric_limits<size_t>::max(), std::numeric_limits<size_t>::max()}));
+}
+
+TEST_F(AccuracyMeasurerTest, ASampleCountsAsRightOnlyWhenEveryOutputBitIsRight) {
+    // The first sample is wholly right, the second right on its first bit alone, the third wrong on both.
+    const std::vector<sample> samples{sample{.inputs = {true, true}, .outputs = {true, true}},
+                                      sample{.inputs = {true, true}, .outputs = {true, false}},
+                                      sample{.inputs = {false, false}, .outputs = {true, true}},
+                                      sample{.inputs = {false, true}, .outputs = {false, false}}};
+    const accuracy measured = sut.measure_accuracy(model, samples);
+    EXPECT_DOUBLE_EQ(measured.rows, 0.5);
+    EXPECT_DOUBLE_EQ(measured.bits, 5.0 / 8.0);
 }

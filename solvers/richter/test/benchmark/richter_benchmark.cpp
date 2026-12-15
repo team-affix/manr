@@ -120,8 +120,8 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
     const double seconds = read_setting("MANR_SECONDS", 20.0);
     const double shown_share = read_setting("MANR_SHOWN", 0.75);
     const size_t rounds = 10;
-    std::printf("%-15s %3s %3s %5s %5s | %6s %6s | %8s %8s | %s\n", "problem", "in", "out", "shown", "held",
-                "start", "best", "acc0", "acc_end", "accuracy on held-out per round");
+    std::printf("%-15s %3s %3s %5s %5s | %6s %6s | %6s %6s | %6s %6s | %s\n", "problem", "in", "out", "shown",
+                "held", "start", "best", "bits0", "bits", "rows0", "rows", "held-out bits right per round");
     for (const problem& solved : make_problems()) {
         std::mt19937_64 shuffle(7);
         std::vector<sample> table;
@@ -150,24 +150,25 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
             continue;
         }
         const size_t start_size = runtime.size();
-        const double start_accuracy = runtime.measure_accuracy(held);
+        const accuracy start_accuracy = runtime.measure_accuracy(held);
         std::string curve;
-        double accuracy = start_accuracy;
+        accuracy reached = start_accuracy;
         const auto began = std::chrono::steady_clock::now();
         for (size_t round = 0; round < rounds; ++round) {
             const auto until = began + std::chrono::duration<double>(seconds * static_cast<double>(round + 1) /
                                                                      static_cast<double>(rounds));
             while (std::chrono::steady_clock::now() < until)
                 runtime.search(1);
-            accuracy = runtime.measure_accuracy(held);
+            reached = runtime.measure_accuracy(held);
             char point[16];
-            std::snprintf(point, sizeof(point), " %.2f", accuracy);
+            std::snprintf(point, sizeof(point), " %.2f", reached.bits);
             curve += point;
         }
-        EXPECT_DOUBLE_EQ(runtime.measure_accuracy(shown), 1.0) << solved.name;
-        std::printf("%-15s %3zu %3zu %5zu %5zu | %6zu %6zu | %8.3f %8.3f |%s\n", solved.name.c_str(),
+        EXPECT_DOUBLE_EQ(runtime.measure_accuracy(shown).rows, 1.0) << solved.name;
+        std::printf("%-15s %3zu %3zu %5zu %5zu | %6zu %6zu | %6.3f %6.3f | %6.3f %6.3f |%s\n", solved.name.c_str(),
                     solved.input_count, solved.target(table.front().inputs).size(), shown.size(), held.size(),
-                    start_size, runtime.best_size(), start_accuracy, accuracy, curve.c_str());
+                    start_size, runtime.best_size(), start_accuracy.bits, reached.bits, start_accuracy.rows,
+                    reached.rows, curve.c_str());
         std::fflush(stdout);
         if (std::getenv("MANR_PRINT") != nullptr) std::printf("%s\n", runtime.best_printed().c_str());
     }

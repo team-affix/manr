@@ -47,6 +47,6 @@ const std::string& richter_runtime::best_printed() const {
     return manifest_.best_model_store_.get_printed();
 }
 
-double richter_runtime::measure_accuracy(const std::vector<sample>& samples) const {
+accuracy richter_runtime::measure_accuracy(const std::vector<sample>& samples) const {
     return manifest_.accuracy_measurer_.measure_accuracy(*model_, samples);
 }

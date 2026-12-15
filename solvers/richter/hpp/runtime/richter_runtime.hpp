@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "value_objects/accuracy.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/registered_synthesizer.hpp"
 #include "value_objects/richter_manifest.hpp"
@@ -25,7 +26,7 @@ struct richter_runtime {
     size_t best_size() const;
     size_t best_iteration() const;
     const std::string& best_printed() const;
-    double measure_accuracy(const std::vector<sample>& samples) const;
+    accuracy measure_accuracy(const std::vector<sample>& samples) const;
 private:
     std::vector<sample> samples_;
     richter_manifest manifest_;
