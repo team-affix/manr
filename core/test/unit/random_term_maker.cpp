@@ -24,7 +24,8 @@ struct MockDraw {
 };
 
 // The vocabulary, in order: `not` (one bit), `zero` (a constant), `and` (two bits), `one` (a constant). So the
-// constants are `zero`, `one` and the operators `not`, `and`. Every test proves the exact draws made, in order.
+// constants are `zero`, `one` and the operators `not`, `and`. The children chance is 500. Every test proves the exact
+// draws made, in order.
 struct RandomTermMakerTest : public ::testing::Test {
     NiceMock<MockGetDefinitions> get_definitions;
     StrictMock<MockDraw> draw;
@@ -46,7 +47,7 @@ struct RandomTermMakerTest : public ::testing::Test {
     }
 
     random_term_maker<NiceMock<MockGetDefinitions>, StrictMock<MockDraw>> make_sut(size_t max_depth) {
-        return random_term_maker<NiceMock<MockGetDefinitions>, StrictMock<MockDraw>>{get_definitions, draw,
+        return random_term_maker<NiceMock<MockGetDefinitions>, StrictMock<MockDraw>>{get_definitions, draw, 500,
                                                                                      max_depth};
     }
 
@@ -60,16 +61,17 @@ struct RandomTermMakerTest : public ::testing::Test {
 
 }
 
-TEST_F(RandomTermMakerTest, AtTheDeepestLevelOnlyALeafIsMadeWithoutDrawingItsKind) {
+TEST_F(RandomTermMakerTest, AtTheDeepestLevelOnlyALeafIsMadeWithoutDrawingAnOperator) {
     auto sut = make_sut(0);
     EXPECT_CALL(draw, draw(5)).WillOnce(Return(1));
     EXPECT_EQ(param_index(sut.make_term(3)), 1u);
 }
 
-TEST_F(RandomTermMakerTest, ALeafDrawnUnderTheParameterCountIsThatParam) {
+TEST_F(RandomTermMakerTest, AnOperatorNotCalledLeavesALeafDrawnUnderTheParameterCountThatParam) {
     auto sut = make_sut(4);
     InSequence order;
     EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(1000)).WillOnce(Return(999));
     EXPECT_CALL(draw, draw(5)).WillOnce(Return(2));
     EXPECT_EQ(param_index(sut.make_term(3)), 2u);
 }
@@ -78,8 +80,10 @@ TEST_F(RandomTermMakerTest, ALeafDrawnAtOrPastTheParameterCountIsTheConstantInVo
     auto sut = make_sut(4);
     InSequence order;
     EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(1000)).WillOnce(Return(999));
     EXPECT_CALL(draw, draw(5)).WillOnce(Return(3));
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(2000)).WillOnce(Return(1999));
     EXPECT_CALL(draw, draw(5)).WillOnce(Return(4));
     const term first = sut.make_term(3);
     EXPECT_EQ(call_of(first).definition, zero);
@@ -89,7 +93,7 @@ TEST_F(RandomTermMakerTest, ALeafDrawnAtOrPastTheParameterCountIsTheConstantInVo
     EXPECT_TRUE(call_of(second).children.empty());
 }
 
-TEST_F(RandomTermMakerTest, AVocabularyOfConstantsOnlyMakesALeafWithoutDrawingItsKind) {
+TEST_F(RandomTermMakerTest, AVocabularyOfConstantsOnlyMakesALeafWithoutDrawingAnOperator) {
     ON_CALL(get_definitions, get_definitions()).WillByDefault(ReturnRef(constants_only));
     auto sut = make_sut(4);
     EXPECT_CALL(draw, draw(3)).WillOnce(Return(2));
@@ -103,14 +107,30 @@ TEST_F(RandomTermMakerTest, AnEmptyVocabularyMakesOnlyParams) {
     EXPECT_EQ(param_index(sut.make_term(2)), 1u);
 }
 
+TEST_F(RandomTermMakerTest, TheCallChanceIsDrawnOutOfAThousandPerBitTheOperatorTakes) {
+    // The children chance is 500: `not` is called below 500 of 1000, `and` below 500 of 2000.
+    auto sut = make_sut(4);
+    InSequence order;
+    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(2000)).WillOnce(Return(500));
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(1000)).WillOnce(Return(500));
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(1));
+    EXPECT_EQ(param_index(sut.make_term(2)), 0u);
+    EXPECT_EQ(param_index(sut.make_term(2)), 1u);
+}
+
 TEST_F(RandomTermMakerTest, ACallIsOfTheOperatorDrawnInVocabularyOrderWithAChildPerParameter) {
     auto sut = make_sut(4);
     InSequence order;
     EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(2000)).WillOnce(Return(499));
     EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(1000)).WillOnce(Return(999));
     EXPECT_CALL(draw, draw(4)).WillOnce(Return(0));
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(2000)).WillOnce(Return(1999));
     EXPECT_CALL(draw, draw(4)).WillOnce(Return(3));
     const term made = sut.make_term(2);
     ASSERT_EQ(call_of(made).definition, and_definition);
@@ -122,8 +142,8 @@ TEST_F(RandomTermMakerTest, ACallIsOfTheOperatorDrawnInVocabularyOrderWithAChild
 TEST_F(RandomTermMakerTest, ChildrenAtTheDeepestLevelAreLeaves) {
     auto sut = make_sut(1);
     InSequence order;
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
     EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(1000)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(3)).WillOnce(Return(0));
     const term made = sut.make_term(1);
     ASSERT_EQ(call_of(made).definition, not_definition);
@@ -134,10 +154,10 @@ TEST_F(RandomTermMakerTest, ChildrenAtTheDeepestLevelAreLeaves) {
 TEST_F(RandomTermMakerTest, ATermIsGrownDownToTheMaximumDepthAndNoFurther) {
     auto sut = make_sut(2);
     InSequence order;
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
     EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(1000)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(1000)).WillOnce(Return(0));
     EXPECT_CALL(draw, draw(3)).WillOnce(Return(1));
     const term made = sut.make_term(1);
     const term& middle = call_of(made).children.at(0);

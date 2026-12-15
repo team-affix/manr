@@ -42,7 +42,7 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , subtree_reader_()
     , term_reader_(subtree_reader_)
     , vocabulary_store_()
-    , random_term_maker_(vocabulary_store_, random_source_)
+    , random_term_maker_(vocabulary_store_, random_source_, settings.random_term_children_permille)
     , bdd_synthesizer_(term_writer_, definition_maker_, name_maker_, and_definition_, or_definition_, not_definition_,
                        true_definition_, false_definition_)
     , dnf_synthesizer_(term_writer_, definition_maker_, name_maker_, and_definition_, or_definition_, not_definition_,
