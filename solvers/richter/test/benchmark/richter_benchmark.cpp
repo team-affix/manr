@@ -147,8 +147,9 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
             .max_fits = static_cast<size_t>(read_setting("MANR_FITS", k_boolean_default_max_fits)),
             .max_wirings = k_boolean_default_max_wirings,
             .random_terms = static_cast<size_t>(read_setting("MANR_RANDOM_TERMS", k_boolean_default_random_terms)),
-            .cut_whole_subtree_permille = static_cast<size_t>(read_setting("MANR_CUT_WHOLE_PERMILLE", 250)),
-            .cut_child_permille = static_cast<size_t>(read_setting("MANR_CUT_CHILD_PERMILLE", 500))};
+            .cut_whole_subtree_permille = static_cast<size_t>(read_setting("MANR_CUT_WHOLE_PERMILLE", 50)),
+            .cut_child_permille = static_cast<size_t>(read_setting("MANR_CUT_CHILD_PERMILLE", 350)),
+            .cut_max_depth = static_cast<size_t>(read_setting("MANR_CUT_MAX_DEPTH", 6))};
         richter_runtime runtime(shown, settings);
         if (!runtime.start()) {
             std::printf("%-15s no start\n", solved.name.c_str());

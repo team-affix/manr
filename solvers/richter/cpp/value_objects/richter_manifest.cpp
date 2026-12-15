@@ -72,7 +72,7 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , law_writer_(gain_finder_, law_acceptor_, candidate_fitter_, cut_replacer_, call_inliner_)
     , candidate_chooser_(random_source_)
     , random_cut_maker_(expression_finder_, random_source_, settings.cut_whole_subtree_permille,
-                        settings.cut_child_permille)
+                        settings.cut_child_permille, settings.cut_max_depth)
     , synthesis_perturber_(random_cut_maker_, cut_reader_, example_deduplicator_, candidate_collector_,
                            candidate_chooser_, candidate_writer_)
     , record_extractor_(record_replacer_)
