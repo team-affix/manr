@@ -11,11 +11,12 @@
 #include "value_objects/function_signature.hpp"
 #include "value_objects/term.hpp"
 
-// Proposes an `or` of `and`s of input bits, some negated, that fits every row: always one, so it can start any
-// search. Each term starts as one row that must be covered, every input a literal, and drops each literal it can
+// Proposes an `or` of `and`s of input bits, some negated, that fits every row: always at least one, so it can start
+// any search. Each term starts as one row that must be covered, every input a literal, and drops each literal it can
 // while it still matches no row of the other output; a row a term already covers starts none. Unseen inputs are
-// free, so a term widens over them as far as the rows allow. When fewer rows give false, it covers those instead and
-// is negated. All rows of one output give that constant.
+// free, so a term widens over them as far as the rows allow. It proposes two covers, which differ on unseen inputs:
+// one of the rows giving true, then the negated cover of the rows giving false. Rows of one output alone (or none)
+// give that constant (false for none) and nothing else.
 template<typename IWriteTerms, typename IMakeDefinition, typename IMakeName>
 struct boolean_dnf_synthesizer {
     boolean_dnf_synthesizer(IWriteTerms& write_terms, IMakeDefinition& make_definition, IMakeName& make_name,
@@ -24,14 +25,16 @@ struct boolean_dnf_synthesizer {
                             std::shared_ptr<const function_definition> not_definition,
                             std::shared_ptr<const function_definition> true_definition,
                             std::shared_ptr<const function_definition> false_definition);
-    std::shared_ptr<const function_definition> synthesize(const function_signature& signature,
-                                                          const std::vector<example>& rows);
+    std::vector<std::shared_ptr<const function_definition>> synthesize(const function_signature& signature,
+                                                                       const std::vector<example>& rows);
 private:
     // A literal per input: nothing when the input was dropped, else the bit the input must have.
     using cube_t = std::vector<std::optional<bool>>;
 
     bool match_cube(const cube_t& cube, const std::vector<bool>& inputs) const;
     term make_cube_term(const cube_t& cube) const;
+    term make_cover(const std::vector<const std::vector<bool>*>& covered,
+                    const std::vector<const std::vector<bool>*>& avoided, bool negated) const;
     term make_call(const std::shared_ptr<const function_definition>& definition, std::vector<term> children) const;
 
     IWriteTerms& write_terms_;
@@ -65,15 +68,28 @@ BOOLEAN_DNF_SYNTHESIZER::boolean_dnf_synthesizer(IWriteTerms& write_terms, IMake
     , false_definition_(std::move(false_definition)) {}
 
 BOOLEAN_DNF_SYNTHESIZER_TEMPLATE
-std::shared_ptr<const function_definition> BOOLEAN_DNF_SYNTHESIZER::synthesize(const function_signature& signature,
-                                                                               const std::vector<example>& rows) {
+std::vector<std::shared_ptr<const function_definition>> BOOLEAN_DNF_SYNTHESIZER::synthesize(
+    const function_signature& signature, const std::vector<example>& rows) {
     std::vector<const std::vector<bool>*> ones;
     std::vector<const std::vector<bool>*> zeros;
     for (const example& row : rows)
         (row.output ? ones : zeros).push_back(&row.inputs);
-    const bool negated = zeros.size() < ones.size();
-    const std::vector<const std::vector<bool>*>& covered = negated ? zeros : ones;
-    const std::vector<const std::vector<bool>*>& avoided = negated ? ones : zeros;
+    std::vector<term> covers;
+    const bool constant = ones.empty() || zeros.empty();
+    if (constant) covers.push_back(make_call(ones.empty() ? false_definition_ : true_definition_, {}));
+    else covers = {make_cover(ones, zeros, false), make_cover(zeros, ones, true)};
+    std::vector<std::shared_ptr<const function_definition>> proposed;
+    for (const term& cover : covers)
+        proposed.push_back(make_definition_.make_definition(
+            make_name_.make_name(), write_terms_.write_terms(signature.parameter_count, {cover})));
+    return proposed;
+}
+
+// The `or` of cubes that covers every `covered` row and matches no `avoided` one, negated if asked. Both must hold
+// rows.
+BOOLEAN_DNF_SYNTHESIZER_TEMPLATE
+term BOOLEAN_DNF_SYNTHESIZER::make_cover(const std::vector<const std::vector<bool>*>& covered,
+                                         const std::vector<const std::vector<bool>*>& avoided, bool negated) const {
     std::vector<cube_t> cubes;
     for (const std::vector<bool>* const row : covered) {
         bool covered_already = false;
@@ -95,10 +111,8 @@ std::shared_ptr<const function_definition> BOOLEAN_DNF_SYNTHESIZER::synthesize(c
     for (const cube_t& cube : cubes)
         cover = cover.has_value() ? make_call(or_definition_, {std::move(cover.value()), make_cube_term(cube)})
                                   : make_cube_term(cube);
-    if (!cover.has_value()) cover = make_call(negated ? true_definition_ : false_definition_, {});
-    else if (negated) cover = make_call(not_definition_, {std::move(cover.value())});
-    return make_definition_.make_definition(make_name_.make_name(),
-                                            write_terms_.write_terms(signature.parameter_count, {cover.value()}));
+    if (!negated) return std::move(cover.value());
+    return make_call(not_definition_, {std::move(cover.value())});
 }
 
 // Whether every literal of a cube holds of some inputs.

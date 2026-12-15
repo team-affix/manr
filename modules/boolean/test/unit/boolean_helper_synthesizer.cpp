@@ -12,11 +12,9 @@
 namespace {
 
 using ::testing::_;
-using ::testing::DoAll;
 using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::ReturnRef;
-using ::testing::SaveArg;
 
 using definition_t = std::shared_ptr<const function_definition>;
 
@@ -40,7 +38,7 @@ using test_helper_synthesizer_t =
     boolean_helper_synthesizer<NiceMock<MockGetDefinitions>, NiceMock<MockWriteTerms>, NiceMock<MockMakeDefinition>,
                                NiceMock<MockMakeName>>;
 
-// Helpers have an expression; primitives do not. The terms written are captured in `written`.
+// Helpers have an expression; primitives do not. Every term written is appended to `written`, in order.
 struct BooleanHelperSynthesizerTest : public ::testing::Test {
     NiceMock<MockGetDefinitions> get_definitions;
     NiceMock<MockWriteTerms> write_terms;
@@ -78,7 +76,10 @@ struct BooleanHelperSynthesizerTest : public ::testing::Test {
         ON_CALL(get_definitions, get_definitions()).WillByDefault(ReturnRef(vocabulary));
         ON_CALL(make_name, make_name()).WillByDefault(Return("f9"));
         ON_CALL(write_terms, write_terms(_, _))
-            .WillByDefault(DoAll(SaveArg<1>(&written), Return(expression_written)));
+            .WillByDefault([this](size_t, const std::vector<term>& terms) {
+                written.insert(written.end(), terms.begin(), terms.end());
+                return expression_written;
+            });
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(made));
     }
 
@@ -96,10 +97,10 @@ struct BooleanHelperSynthesizerTest : public ::testing::Test {
             .name = name, .parameter_count = parameter_count, .callable = callable, .expression = syntax});
     }
 
-    // The wired inputs of the written call of `expected`, or nothing when the written term is not such a call.
-    std::vector<size_t> find_wiring(const definition_t& expected) {
-        if (written.size() != 1) return {};
-        const term::call* call = std::get_if<term::call>(&written[0].content);
+    // The wired inputs of the written term at `position` when it is a call of `expected`, or nothing otherwise.
+    std::vector<size_t> find_wiring(size_t position, const definition_t& expected) {
+        if (position >= written.size()) return {};
+        const term::call* call = std::get_if<term::call>(&written[position].content);
         if (call == nullptr || call->definition != expected) return {};
         std::vector<size_t> wiring;
         for (const term& child : call->children)
@@ -113,61 +114,72 @@ struct BooleanHelperSynthesizerTest : public ::testing::Test {
 TEST_F(BooleanHelperSynthesizerTest, ReturnsTheDefinitionMadeFromTheNewNameAndTheWrittenCall) {
     vocabulary = {identity_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
-    EXPECT_CALL(write_terms, write_terms(2u, _)).WillOnce(DoAll(SaveArg<1>(&written), Return(expression_written)));
+    EXPECT_CALL(write_terms, write_terms(2u, _)).Times(1);
     EXPECT_CALL(make_definition, make_definition(std::string("f9"), expression_written)).WillOnce(Return(made));
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows), made);
-    EXPECT_EQ(find_wiring(identity_helper), (std::vector<size_t>{1}));
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows),
+              (std::vector<definition_t>{made}));
+    ASSERT_EQ(written.size(), 1u);
+    EXPECT_EQ(find_wiring(0, identity_helper), (std::vector<size_t>{1}));
 }
 
 TEST_F(BooleanHelperSynthesizerTest, SkipsPrimitives) {
     vocabulary = {and_primitive};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows), nullptr);
+    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows).empty());
 }
 
-TEST_F(BooleanHelperSynthesizerTest, TriesHelpersWithFewerParamsFirst) {
+TEST_F(BooleanHelperSynthesizerTest, ProposesHelpersWithFewerParamsFirst) {
     // `f_and(x1, x1)` fits too, but `f_id` takes fewer params.
     vocabulary = {and_helper, identity_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
-    sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
-    EXPECT_EQ(find_wiring(identity_helper), (std::vector<size_t>{1}));
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows).size(), 2u);
+    ASSERT_EQ(written.size(), 2u);
+    EXPECT_EQ(find_wiring(0, identity_helper), (std::vector<size_t>{1}));
+    EXPECT_EQ(find_wiring(1, and_helper), (std::vector<size_t>{1, 1}));
 }
 
-TEST_F(BooleanHelperSynthesizerTest, TriesHelpersWithAsManyParamsInVocabularyOrder) {
+TEST_F(BooleanHelperSynthesizerTest, ProposesHelpersWithAsManyParamsInVocabularyOrder) {
     vocabulary = {and_primitive, other_identity_helper, identity_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
-    EXPECT_EQ(find_wiring(other_identity_helper), (std::vector<size_t>{1}));
+    ASSERT_EQ(written.size(), 2u);
+    EXPECT_EQ(find_wiring(0, other_identity_helper), (std::vector<size_t>{1}));
+    EXPECT_EQ(find_wiring(1, identity_helper), (std::vector<size_t>{1}));
 }
 
 TEST_F(BooleanHelperSynthesizerTest, WiresOneInputToSeveralParams) {
     vocabulary = {and_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
-    EXPECT_EQ(find_wiring(and_helper), (std::vector<size_t>{1, 1}));
+    ASSERT_EQ(written.size(), 1u);
+    EXPECT_EQ(find_wiring(0, and_helper), (std::vector<size_t>{1, 1}));
 }
 
-TEST_F(BooleanHelperSynthesizerTest, ProposesTheFirstFittingWiring) {
+TEST_F(BooleanHelperSynthesizerTest, ProposesEveryFittingWiringInCountingOrder) {
     // Wirings count with the first param fastest: (0, 0), (1, 0), (0, 1), ... and xor fits both (1, 0) and (0, 1).
     vocabulary = {xor_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
-    sut.synthesize(function_signature{.parameter_count = 2},
-                   {example{.inputs = {false, false}, .output = false},
-                    example{.inputs = {false, true}, .output = true},
-                    example{.inputs = {true, false}, .output = true},
-                    example{.inputs = {true, true}, .output = false}});
-    EXPECT_EQ(find_wiring(xor_helper), (std::vector<size_t>{1, 0}));
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2},
+                             {example{.inputs = {false, false}, .output = false},
+                              example{.inputs = {false, true}, .output = true},
+                              example{.inputs = {true, false}, .output = true},
+                              example{.inputs = {true, true}, .output = false}})
+                  .size(),
+              2u);
+    ASSERT_EQ(written.size(), 2u);
+    EXPECT_EQ(find_wiring(0, xor_helper), (std::vector<size_t>{1, 0}));
+    EXPECT_EQ(find_wiring(1, xor_helper), (std::vector<size_t>{0, 1}));
 }
 
 TEST_F(BooleanHelperSynthesizerTest, ProposesNothingWhenNoWiringFits) {
     vocabulary = {and_helper, identity_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2},
-                             {example{.inputs = {false, false}, .output = true},
-                              example{.inputs = {true, true}, .output = false}}),
-              nullptr);
+    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2},
+                               {example{.inputs = {false, false}, .output = true},
+                                example{.inputs = {true, true}, .output = false}})
+                    .empty());
 }
 
 TEST_F(BooleanHelperSynthesizerTest, ProposesNothingOnceItHasTriedAsManyWiringsAsItMay) {
@@ -175,14 +187,29 @@ TEST_F(BooleanHelperSynthesizerTest, ProposesNothingOnceItHasTriedAsManyWiringsA
     vocabulary = {and_helper};
     test_helper_synthesizer_t sut = make_sut(3);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows), nullptr);
+    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows).empty());
 }
 
 TEST_F(BooleanHelperSynthesizerTest, ProposesAWiringTriedJustWithinTheLimit) {
     vocabulary = {and_helper};
     test_helper_synthesizer_t sut = make_sut(4);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows), made);
-    EXPECT_EQ(find_wiring(and_helper), (std::vector<size_t>{1, 1}));
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows),
+              (std::vector<definition_t>{made}));
+    ASSERT_EQ(written.size(), 1u);
+    EXPECT_EQ(find_wiring(0, and_helper), (std::vector<size_t>{1, 1}));
+}
+
+TEST_F(BooleanHelperSynthesizerTest, ProposesOnlyTheFitsTriedWithinTheLimit) {
+    // xor fits the second and third wirings; a limit of two tries only the first of them.
+    vocabulary = {xor_helper};
+    test_helper_synthesizer_t sut = make_sut(2);
+    sut.synthesize(function_signature{.parameter_count = 2},
+                   {example{.inputs = {false, false}, .output = false},
+                    example{.inputs = {false, true}, .output = true},
+                    example{.inputs = {true, false}, .output = true},
+                    example{.inputs = {true, true}, .output = false}});
+    ASSERT_EQ(written.size(), 1u);
+    EXPECT_EQ(find_wiring(0, xor_helper), (std::vector<size_t>{1, 0}));
 }
 
 TEST_F(BooleanHelperSynthesizerTest, CountsWiringsAcrossHelpers) {
@@ -190,19 +217,19 @@ TEST_F(BooleanHelperSynthesizerTest, CountsWiringsAcrossHelpers) {
     vocabulary = {and_helper, identity_helper};
     test_helper_synthesizer_t sut = make_sut(3);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2},
-                             {example{.inputs = {false, false}, .output = false},
-                              example{.inputs = {false, true}, .output = false},
-                              example{.inputs = {true, false}, .output = false},
-                              example{.inputs = {true, true}, .output = true}}),
-              nullptr);
+    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2},
+                               {example{.inputs = {false, false}, .output = false},
+                                example{.inputs = {false, true}, .output = false},
+                                example{.inputs = {true, false}, .output = false},
+                                example{.inputs = {true, true}, .output = true}})
+                    .empty());
 }
 
 TEST_F(BooleanHelperSynthesizerTest, ProposesNothingWithoutInputs) {
     vocabulary = {identity_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 0}, {example{.inputs = {}, .output = true}}),
-              nullptr);
+    EXPECT_TRUE(
+        sut.synthesize(function_signature{.parameter_count = 0}, {example{.inputs = {}, .output = true}}).empty());
 }
 
 TEST_F(BooleanHelperSynthesizerTest, SkipsAWiringOnWhichTheHelperFails) {
@@ -215,5 +242,6 @@ TEST_F(BooleanHelperSynthesizerTest, SkipsAWiringOnWhichTheHelperFails) {
     vocabulary = {failing, identity_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
-    EXPECT_EQ(find_wiring(identity_helper), (std::vector<size_t>{1}));
+    ASSERT_EQ(written.size(), 1u);
+    EXPECT_EQ(find_wiring(0, identity_helper), (std::vector<size_t>{1}));
 }

@@ -17,8 +17,10 @@ struct MockGetSynthesizers {
     MOCK_METHOD(const std::vector<registered_synthesizer>&, get_synthesizers, (), (const));
 };
 
+using definitions_t = std::vector<std::shared_ptr<const function_definition>>;
+
 struct MockSynthesize {
-    MOCK_METHOD(std::shared_ptr<const function_definition>, synthesize,
+    MOCK_METHOD(definitions_t, synthesize,
                 (const function_signature&, const std::vector<example>&));
 };
 
@@ -42,9 +44,8 @@ struct CandidateCollectorTest : public ::testing::Test {
     void SetUp() override {
         ON_CALL(get_synthesizers, get_synthesizers()).WillByDefault(ReturnRef(registered));
     }
-    static std::shared_ptr<const function_definition> synthesize_registered(void* synthesizer,
-                                                                            const function_signature& signature,
-                                                                            const std::vector<example>& rows) {
+    static definitions_t synthesize_registered(void* synthesizer, const function_signature& signature,
+                                               const std::vector<example>& rows) {
         return static_cast<NiceMock<MockSynthesize>*>(synthesizer)->synthesize(signature, rows);
     }
     static registered_synthesizer register_synthesizer(NiceMock<MockSynthesize>& synthesizer) {
@@ -59,19 +60,24 @@ struct CandidateCollectorTest : public ::testing::Test {
 }
 
 TEST_F(CandidateCollectorTest, EverySynthesizersCandidateIsCollectedInOrder) {
-    ON_CALL(first, synthesize(_, _)).WillByDefault(Return(one));
-    ON_CALL(second, synthesize(_, _)).WillByDefault(Return(two));
-    ON_CALL(third, synthesize(_, _)).WillByDefault(Return(three));
-    EXPECT_EQ(sut.collect_candidates(signature, rows),
-              (std::vector<std::shared_ptr<const function_definition>>{one, two, three}));
+    ON_CALL(first, synthesize(_, _)).WillByDefault(Return(definitions_t{one}));
+    ON_CALL(second, synthesize(_, _)).WillByDefault(Return(definitions_t{two}));
+    ON_CALL(third, synthesize(_, _)).WillByDefault(Return(definitions_t{three}));
+    EXPECT_EQ(sut.collect_candidates(signature, rows), (definitions_t{one, two, three}));
 }
 
-TEST_F(CandidateCollectorTest, ASynthesizerWithNoCandidateIsSkipped) {
-    ON_CALL(first, synthesize(_, _)).WillByDefault(Return(one));
-    ON_CALL(second, synthesize(_, _)).WillByDefault(Return(nullptr));
-    ON_CALL(third, synthesize(_, _)).WillByDefault(Return(three));
-    EXPECT_EQ(sut.collect_candidates(signature, rows),
-              (std::vector<std::shared_ptr<const function_definition>>{one, three}));
+TEST_F(CandidateCollectorTest, EverySynthesizersListIsConcatenatedInRegistrationOrder) {
+    ON_CALL(first, synthesize(_, _)).WillByDefault(Return(definitions_t{three, one}));
+    ON_CALL(second, synthesize(_, _)).WillByDefault(Return(definitions_t{}));
+    ON_CALL(third, synthesize(_, _)).WillByDefault(Return(definitions_t{two, three, one}));
+    EXPECT_EQ(sut.collect_candidates(signature, rows), (definitions_t{three, one, two, three, one}));
+}
+
+TEST_F(CandidateCollectorTest, ASynthesizerWithNoCandidateAddsNothing) {
+    ON_CALL(first, synthesize(_, _)).WillByDefault(Return(definitions_t{one}));
+    ON_CALL(second, synthesize(_, _)).WillByDefault(Return(definitions_t{}));
+    ON_CALL(third, synthesize(_, _)).WillByDefault(Return(definitions_t{three}));
+    EXPECT_EQ(sut.collect_candidates(signature, rows), (definitions_t{one, three}));
 }
 
 TEST_F(CandidateCollectorTest, NoSynthesizerWithACandidateGivesNone) {
@@ -80,9 +86,9 @@ TEST_F(CandidateCollectorTest, NoSynthesizerWithACandidateGivesNone) {
 
 TEST_F(CandidateCollectorTest, EachSynthesizerIsAskedOnceInOrderWithTheSignatureAndRows) {
     InSequence in_order;
-    EXPECT_CALL(first, synthesize(Ref(signature), Ref(rows))).WillOnce(Return(nullptr));
-    EXPECT_CALL(second, synthesize(Ref(signature), Ref(rows))).WillOnce(Return(nullptr));
-    EXPECT_CALL(third, synthesize(Ref(signature), Ref(rows))).WillOnce(Return(nullptr));
+    EXPECT_CALL(first, synthesize(Ref(signature), Ref(rows))).WillOnce(Return(definitions_t{}));
+    EXPECT_CALL(second, synthesize(Ref(signature), Ref(rows))).WillOnce(Return(definitions_t{}));
+    EXPECT_CALL(third, synthesize(Ref(signature), Ref(rows))).WillOnce(Return(definitions_t{}));
     sut.collect_candidates(signature, rows);
 }
 

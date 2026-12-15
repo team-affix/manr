@@ -14,9 +14,8 @@ template<typename ISynthesize>
 struct synthesizer_eraser {
     registered_synthesizer erase_synthesizer(ISynthesize& erased) const;
 private:
-    static std::shared_ptr<const function_definition> synthesize_erased(void* synthesizer,
-                                                                        const function_signature& signature,
-                                                                        const std::vector<example>& rows);
+    static std::vector<std::shared_ptr<const function_definition>> synthesize_erased(
+        void* synthesizer, const function_signature& signature, const std::vector<example>& rows);
 };
 
 #define SYNTHESIZER_ERASER_TEMPLATE template<typename ISynthesize>
@@ -28,9 +27,8 @@ registered_synthesizer SYNTHESIZER_ERASER::erase_synthesizer(ISynthesize& erased
 }
 
 SYNTHESIZER_ERASER_TEMPLATE
-std::shared_ptr<const function_definition> SYNTHESIZER_ERASER::synthesize_erased(void* synthesizer,
-                                                                                 const function_signature& signature,
-                                                                                 const std::vector<example>& rows) {
+std::vector<std::shared_ptr<const function_definition>> SYNTHESIZER_ERASER::synthesize_erased(
+    void* synthesizer, const function_signature& signature, const std::vector<example>& rows) {
     return static_cast<ISynthesize*>(synthesizer)->synthesize(signature, rows);
 }
 

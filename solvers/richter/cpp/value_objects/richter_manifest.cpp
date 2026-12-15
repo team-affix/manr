@@ -1,7 +1,8 @@
 #include "value_objects/richter_manifest.hpp"
 
+#include <limits>
 
-richter_manifest::richter_manifest(uint64_t seed)
+richter_manifest::richter_manifest(const richter_settings& settings)
     : id_maker_()
     , name_maker_()
     , tracing_evaluator_()
@@ -13,6 +14,7 @@ richter_manifest::richter_manifest(uint64_t seed)
     , true_definition_(primitive_maker_.make_primitive("true", 0, boolean_constant_callable(true)))
     , false_definition_(primitive_maker_.make_primitive("false", 0, boolean_constant_callable(false)))
     , primitives_{and_definition_, or_definition_, not_definition_, true_definition_, false_definition_}
+    , random_source_(settings.seed)
     , trace_()
     , step_counter_()
     , slack_finder_(trace_, step_counter_)
@@ -38,48 +40,53 @@ richter_manifest::richter_manifest(uint64_t seed)
     , cut_finder_(expression_finder_)
     , gain_finder_(expression_finder_)
     , term_writer_(id_maker_)
-    , term_reader_()
+    , subtree_reader_()
+    , term_reader_(subtree_reader_)
     , vocabulary_store_()
+    , random_term_maker_(vocabulary_store_, random_source_)
     , dnf_synthesizer_(term_writer_, definition_maker_, name_maker_, and_definition_, or_definition_, not_definition_,
                        true_definition_, false_definition_)
-    , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_)
-    , helper_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_)
+    , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_,
+                               settings.max_enumerated, settings.max_enumerated_size, settings.max_fits)
+    , helper_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_, settings.max_wirings)
+    , random_synthesizer_(random_term_maker_, term_writer_, definition_maker_, name_maker_, settings.random_terms)
     , dnf_eraser_()
     , enumerating_eraser_()
     , helper_eraser_()
+    , random_eraser_()
     , synthesizer_registry_({dnf_eraser_.erase_synthesizer(dnf_synthesizer_),
                              enumerating_eraser_.erase_synthesizer(enumerating_synthesizer_),
-                             helper_eraser_.erase_synthesizer(helper_synthesizer_)})
+                             helper_eraser_.erase_synthesizer(helper_synthesizer_),
+                             random_eraser_.erase_synthesizer(random_synthesizer_)})
     , candidate_collector_(synthesizer_registry_)
     , example_deduplicator_()
-    , rewrite_collector_()
-    , exhaustive_stopper_()
-    , random_source_(seed)
-    , cut_sampler_(cut_finder_, random_source_)
-    , step_finder_(cut_sampler_, cut_reader_, example_deduplicator_, candidate_collector_, rewrite_collector_,
-                   gain_finder_, candidate_fitter_, exhaustive_stopper_)
-    , reducer_(step_finder_, cut_replacer_, call_inliner_)
     , model_synthesizer_(example_deduplicator_, candidate_collector_, example_fitter_, size_counter_, term_reader_,
                          term_writer_, definition_maker_)
-    , random_term_maker_(vocabulary_store_, random_source_)
-    , move_acceptor_(random_source_)
+    , move_acceptor_(random_source_, settings.temperature)
+    // A law's chance is all in its kind, so whatever it does to the size is taken.
+    , law_acceptor_(random_source_, std::numeric_limits<double>::infinity())
     , candidate_writer_(gain_finder_, move_acceptor_, candidate_fitter_, cut_replacer_, call_inliner_)
-    , term_perturber_(cut_finder_, cut_reader_, random_term_maker_, term_writer_, definition_maker_, candidate_writer_,
-                      random_source_)
-    , synthesis_perturber_(cut_finder_, cut_reader_, example_deduplicator_, candidate_collector_, candidate_writer_,
-                           random_source_)
+    , law_writer_(gain_finder_, law_acceptor_, candidate_fitter_, cut_replacer_, call_inliner_)
+    , candidate_chooser_(random_source_)
+    , synthesis_perturber_(cut_finder_, cut_reader_, example_deduplicator_, candidate_collector_, candidate_chooser_,
+                           candidate_writer_, random_source_)
     , record_extractor_(record_replacer_)
     , syntax_extractor_(id_maker_, definition_maker_, syntax_replacer_)
     , cut_extractor_(region_finder_, signature_finder_, trace_, evaluation_finder_, row_reader_, slack_finder_,
                      syntax_extractor_, record_extractor_)
-    , extraction_perturber_(cut_finder_, region_finder_, signature_finder_, move_acceptor_, cut_extractor_,
+    , extraction_perturber_(cut_finder_, region_finder_, signature_finder_, law_acceptor_, cut_extractor_,
                             name_maker_, random_source_)
+    , inlining_perturber_(expression_finder_, call_inliner_, random_source_)
+    , law_matcher_(subtree_reader_)
+    , law_applier_(expression_finder_, law_matcher_, cut_reader_, term_writer_, definition_maker_, name_maker_,
+                   law_writer_, random_source_)
+    , law_maker_(and_definition_, or_definition_, not_definition_, true_definition_, false_definition_)
+    , law_perturber_(law_applier_, inlining_perturber_, extraction_perturber_, random_source_, law_maker_.make_laws(),
+                     settings.growing_law_permille)
     , helper_finder_()
-    , single_call_inliner_(helper_finder_, call_inliner_)
     , model_printer_()
     , best_model_store_()
-    , model_searcher_(vocabulary_store_, helper_finder_, term_perturber_, synthesis_perturber_, extraction_perturber_,
-                      reducer_,
-                      single_call_inliner_, size_counter_, model_printer_, best_model_store_, best_model_store_,
-                      random_source_, primitives_)
+    , model_searcher_(vocabulary_store_, helper_finder_, synthesis_perturber_, law_perturber_, size_counter_,
+                      model_printer_, best_model_store_, best_model_store_, random_source_, primitives_,
+                      settings.law_permille)
     , accuracy_measurer_() {}

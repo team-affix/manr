@@ -12,11 +12,9 @@
 namespace {
 
 using ::testing::_;
-using ::testing::DoAll;
 using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::ReturnRef;
-using ::testing::SaveArg;
 
 using definition_t = std::shared_ptr<const function_definition>;
 
@@ -40,7 +38,8 @@ using test_enumerating_synthesizer_t =
     boolean_enumerating_synthesizer<NiceMock<MockGetDefinitions>, NiceMock<MockWriteTerms>,
                                     NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>>;
 
-// The vocabulary handed out is `vocabulary`; the terms written are captured in `written`; `not` counts its calls.
+// The vocabulary handed out is `vocabulary`; every term written is appended to `written`, in order; `not` counts its
+// calls.
 struct BooleanEnumeratingSynthesizerTest : public ::testing::Test {
     NiceMock<MockGetDefinitions> get_definitions;
     NiceMock<MockWriteTerms> write_terms;
@@ -78,13 +77,22 @@ struct BooleanEnumeratingSynthesizerTest : public ::testing::Test {
         ON_CALL(get_definitions, get_definitions()).WillByDefault(ReturnRef(vocabulary));
         ON_CALL(make_name, make_name()).WillByDefault(Return("f1"));
         ON_CALL(write_terms, write_terms(_, _))
-            .WillByDefault(DoAll(SaveArg<1>(&written), Return(expression_written)));
+            .WillByDefault([this](size_t, const std::vector<term>& terms) {
+                written.insert(written.end(), terms.begin(), terms.end());
+                return expression_written;
+            });
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(made));
     }
 
-    test_enumerating_synthesizer_t make_sut(size_t max_candidates, size_t max_size) {
+    test_enumerating_synthesizer_t make_sut(size_t max_candidates, size_t max_size, size_t max_fits) {
         return test_enumerating_synthesizer_t(get_definitions, write_terms, make_definition, make_name,
-                                              max_candidates, max_size);
+                                              max_candidates, max_size, max_fits);
+    }
+
+    void expect_every_written_fits(const std::vector<example>& rows) {
+        for (const term& found : written)
+            for (const example& row : rows)
+                EXPECT_EQ(evaluate(found, row.inputs), row.output);
     }
 
     static definition_t make_primitive(const char* name, size_t parameter_count,
@@ -117,86 +125,142 @@ struct BooleanEnumeratingSynthesizerTest : public ::testing::Test {
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, ReturnsTheDefinitionMadeFromTheNewNameAndTheWrittenExpression) {
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size);
-    EXPECT_CALL(write_terms, write_terms(2u, _)).WillOnce(DoAll(SaveArg<1>(&written), Return(expression_written)));
+    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, 1);
+    EXPECT_CALL(write_terms, write_terms(2u, _)).Times(1);
     EXPECT_CALL(make_definition, make_definition(std::string("f1"), expression_written)).WillOnce(Return(made));
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows), made);
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows), (std::vector<definition_t>{made}));
     EXPECT_EQ(written.size(), 1u);
 }
 
-TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAnInputWhenTheRowsCopyIt) {
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size);
-    sut.synthesize(function_signature{.parameter_count = 2},
-                   {example{.inputs = {false, true}, .output = true},
-                    example{.inputs = {true, false}, .output = false}});
-    ASSERT_EQ(written.size(), 1u);
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAnInputFirstWhenTheRowsCopyIt) {
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
+    const std::vector<example> rows{example{.inputs = {false, true}, .output = true},
+                                    example{.inputs = {true, false}, .output = false}};
+    sut.synthesize(function_signature{.parameter_count = 2}, rows);
+    ASSERT_FALSE(written.empty());
     const term::param* param = std::get_if<term::param>(&written[0].content);
     ASSERT_NE(param, nullptr);
     EXPECT_EQ(param->index, 1u);
+    expect_every_written_fits(rows);
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAnInputBeforeALargerTreeThatAlsoFits) {
     // `and(x0, true)` and `or(x0, false)` fit as well, but the size-1 param comes first.
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size);
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
     sut.synthesize(function_signature{.parameter_count = 2},
                    {example{.inputs = {true, false}, .output = true},
                     example{.inputs = {false, true}, .output = false}});
-    ASSERT_EQ(written.size(), 1u);
+    ASSERT_GT(written.size(), 1u);
     EXPECT_EQ(count_nodes(written[0]), 1u);
+    EXPECT_GT(count_nodes(written[1]), 1u);
 }
 
-TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAConstantWhenEveryRowGivesIt) {
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size);
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAConstantFirstWhenEveryRowGivesIt) {
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
     sut.synthesize(function_signature{.parameter_count = 1},
                    {example{.inputs = {false}, .output = true}, example{.inputs = {true}, .output = true}});
-    ASSERT_EQ(written.size(), 1u);
+    ASSERT_FALSE(written.empty());
     const term::call* call = std::get_if<term::call>(&written[0].content);
     ASSERT_NE(call, nullptr);
     EXPECT_EQ(call->definition, true_definition);
     EXPECT_TRUE(call->children.empty());
 }
 
-TEST_F(BooleanEnumeratingSynthesizerTest, ProposesTheSmallestFittingTree) {
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size);
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesTheSmallestFittingTreeFirst) {
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
     sut.synthesize(function_signature{.parameter_count = 2}, nand_rows);
-    ASSERT_EQ(written.size(), 1u);
+    ASSERT_FALSE(written.empty());
     EXPECT_EQ(count_nodes(written[0]), 4u);
-    for (const example& row : nand_rows)
-        EXPECT_EQ(evaluate(written[0], row.inputs), row.output);
+    expect_every_written_fits(nand_rows);
+}
+
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesSeveralFitsInOrderOfSize) {
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
+    const std::vector<definition_t> synthesized = sut.synthesize(function_signature{.parameter_count = 2}, nand_rows);
+    ASSERT_GT(written.size(), 1u);
+    EXPECT_EQ(synthesized.size(), written.size());
+    for (size_t index = 1; index < written.size(); ++index)
+        EXPECT_LE(count_nodes(written[index - 1]), count_nodes(written[index]));
+    EXPECT_GT(count_nodes(written.back()), count_nodes(written.front()));
+    expect_every_written_fits(nand_rows);
+}
+
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesNoMoreFitsThanItMay) {
+    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, 2);
+    EXPECT_CALL(make_definition, make_definition(_, _)).Times(2);
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows).size(), 2u);
+    EXPECT_EQ(written.size(), 2u);
+    expect_every_written_fits(nand_rows);
+}
+
+TEST_F(BooleanEnumeratingSynthesizerTest, StopsTryingOnceItHasFoundAsManyFitsAsItMay) {
+    // With only `not`, x0 fits at once: nothing else is tried, so `not` never runs.
+    vocabulary = {not_definition};
+    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, 1);
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 1},
+                             {example{.inputs = {false}, .output = false}, example{.inputs = {true}, .output = true}})
+                  .size(),
+              1u);
+    EXPECT_EQ(not_calls, 0u);
+}
+
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAFitWhoseOutputsRepeatAnEarlierTreeButDoesNotBuildOnIt) {
+    // x0 fits, and `not(not(x0))` repeats it and fits too; it is not built on, so `not(not(not(x0)))` is never tried:
+    // `not` runs on two trees, twice each.
+    vocabulary = {not_definition};
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
+    const std::vector<example> rows{example{.inputs = {false}, .output = false},
+                                    example{.inputs = {true}, .output = true}};
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 1}, rows).size(), 2u);
+    EXPECT_EQ(not_calls, 4u);
+    ASSERT_EQ(written.size(), 2u);
+    EXPECT_EQ(count_nodes(written[0]), 1u);
+    EXPECT_EQ(count_nodes(written[1]), 3u);
+    expect_every_written_fits(rows);
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, DropsTreesWhoseOutputsRepeatAnEarlierTree) {
     // With only `not`, `not(x0)` is new and `not(not(x0))` repeats `x0`, so nothing larger is ever built: `not` runs
     // twice per row on the two rows, and nothing fits.
     vocabulary = {not_definition};
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size);
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
-    const definition_t synthesized = sut.synthesize(
+    const std::vector<definition_t> synthesized = sut.synthesize(
         function_signature{.parameter_count = 1},
         {example{.inputs = {false}, .output = true}, example{.inputs = {true}, .output = true}});
-    EXPECT_EQ(synthesized, nullptr);
+    EXPECT_TRUE(synthesized.empty());
     EXPECT_EQ(not_calls, 4u);
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, ProposesNothingOnceItHasTriedAsManyTreesAsItMay) {
     vocabulary = {and_definition, not_definition};
-    test_enumerating_synthesizer_t sut = make_sut(4, k_boolean_default_max_size);
+    test_enumerating_synthesizer_t sut = make_sut(4, k_boolean_default_max_size, k_boolean_default_max_fits);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
     EXPECT_CALL(make_definition, make_definition(_, _)).Times(0);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows), nullptr);
+    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows).empty());
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, ProposesNothingWhenTheFittingTreeIsLargerThanItMayBuild) {
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, 3);
+    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, 3, k_boolean_default_max_fits);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows), nullptr);
+    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows).empty());
 }
 
-TEST_F(BooleanEnumeratingSynthesizerTest, ProposesATreeOfExactlyTheLargestSize) {
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, 4);
-    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, nand_rows), made);
-    ASSERT_EQ(written.size(), 1u);
-    EXPECT_EQ(count_nodes(written[0]), 4u);
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesOnlyTreesOfAtMostTheLargestSize) {
+    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, 4, k_boolean_default_max_fits);
+    const std::vector<definition_t> synthesized = sut.synthesize(function_signature{.parameter_count = 2}, nand_rows);
+    ASSERT_FALSE(synthesized.empty());
+    EXPECT_EQ(synthesized.front(), made);
+    ASSERT_EQ(written.size(), synthesized.size());
+    for (const term& found : written)
+        EXPECT_EQ(count_nodes(found), 4u);
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, SkipsACallWhoseDefinitionFails) {
@@ -204,11 +268,14 @@ TEST_F(BooleanEnumeratingSynthesizerTest, SkipsACallWhoseDefinitionFails) {
         throw evaluation_failure{.reason = evaluation_failure::reason_t::size_limit_exceeded};
     });
     vocabulary = {failing, not_definition};
-    test_enumerating_synthesizer_t sut = make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size);
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
     sut.synthesize(function_signature{.parameter_count = 1},
                    {example{.inputs = {false}, .output = true}, example{.inputs = {true}, .output = false}});
-    ASSERT_EQ(written.size(), 1u);
+    ASSERT_FALSE(written.empty());
     const term::call* call = std::get_if<term::call>(&written[0].content);
     ASSERT_NE(call, nullptr);
     EXPECT_EQ(call->definition, not_definition);
+    for (const term& found : written)
+        EXPECT_NE(std::get<term::call>(found.content).definition, failing);
 }

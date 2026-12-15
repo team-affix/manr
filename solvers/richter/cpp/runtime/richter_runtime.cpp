@@ -4,9 +4,9 @@
 #include "debug_assert.hpp"
 
 
-richter_runtime::richter_runtime(std::vector<sample> samples, uint64_t seed)
+richter_runtime::richter_runtime(std::vector<sample> samples, const richter_settings& settings)
     : samples_(std::move(samples))
-    , manifest_(seed)
+    , manifest_(settings)
     , model_(nullptr) {}
 
 void richter_runtime::add_synthesizer(registered_synthesizer added) {

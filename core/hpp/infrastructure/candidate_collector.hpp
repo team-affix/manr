@@ -9,8 +9,7 @@
 #include "value_objects/function_signature.hpp"
 #include "value_objects/registered_synthesizer.hpp"
 
-// Collects what every registered synthesizer proposes for a data set, in the order they were registered, dropping
-// those that propose nothing.
+// Collects everything every registered synthesizer proposes for a data set, in the order they were registered.
 template<typename IGetSynthesizers>
 struct candidate_collector {
     candidate_collector(IGetSynthesizers& get_synthesizers);
@@ -32,10 +31,10 @@ std::vector<std::shared_ptr<const function_definition>> CANDIDATE_COLLECTOR::col
     const function_signature& signature, const std::vector<example>& rows) const {
     std::vector<std::shared_ptr<const function_definition>> candidates;
     for (const registered_synthesizer& registered : get_synthesizers_.get_synthesizers()) {
-        std::shared_ptr<const function_definition> made =
+        std::vector<std::shared_ptr<const function_definition>> made =
             registered.synthesize(registered.synthesizer, signature, rows);
-        if (made == nullptr) continue;
-        candidates.push_back(std::move(made));
+        for (std::shared_ptr<const function_definition>& proposed : made)
+            candidates.push_back(std::move(proposed));
     }
     return candidates;
 }

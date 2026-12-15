@@ -15,22 +15,26 @@
 #include "value_objects/function_signature.hpp"
 #include "value_objects/term.hpp"
 
-// How many trees one data set may try, and how many nodes the largest may have, unless the caller says otherwise.
+// How many trees one data set may try, how many nodes the largest may have, and how many fitting trees it may
+// propose, unless the caller says otherwise.
 inline constexpr size_t k_boolean_default_max_candidates = 300;
 inline constexpr size_t k_boolean_default_max_size = 12;
+inline constexpr size_t k_boolean_default_max_fits = 32;
 
-// Proposes the smallest tree that fits the rows, trying trees smallest first: the inputs and the vocabulary's
-// constants, then every definition of the vocabulary on smaller trees. A tree that gives the same bits on the rows as
-// one tried before is dropped, so each tried tree behaves differently. Gives up, proposing nothing, once it has tried
-// as many trees as it may or reached the largest size.
+// Proposes every tree it finds that fits the rows, smallest first, trying trees smallest first: the inputs and the
+// vocabulary's constants, then every definition of the vocabulary on smaller trees. A tree that gives the same bits
+// on the rows as one tried before is not built on, so the trees built on behave differently; a fitting tree is
+// proposed all the same. Stops once it has tried as many trees, or found as many fits, as it may, or reached the
+// largest size.
 template<typename IGetDefinitions, typename IWriteTerms, typename IMakeDefinition, typename IMakeName>
 struct boolean_enumerating_synthesizer {
     boolean_enumerating_synthesizer(IGetDefinitions& get_definitions, IWriteTerms& write_terms,
                                     IMakeDefinition& make_definition, IMakeName& make_name,
                                     size_t max_candidates = k_boolean_default_max_candidates,
-                                    size_t max_size = k_boolean_default_max_size);
-    std::shared_ptr<const function_definition> synthesize(const function_signature& signature,
-                                                          const std::vector<example>& rows);
+                                    size_t max_size = k_boolean_default_max_size,
+                                    size_t max_fits = k_boolean_default_max_fits);
+    std::vector<std::shared_ptr<const function_definition>> synthesize(const function_signature& signature,
+                                                                       const std::vector<example>& rows);
 private:
     struct tried {
         term built;
@@ -45,12 +49,13 @@ private:
         std::vector<level_t> levels;
         std::set<std::vector<bool>> seen;
         size_t tries;
-        std::optional<term> found;
+        std::vector<term> found;
     };
 
     void build_calls(search& state, const std::shared_ptr<const function_definition>& definition, size_t size_left,
                      std::vector<const tried*>& children);
     void try_tree(search& state, term built, std::vector<bool> outputs);
+    bool done(const search& state) const;
 
     IGetDefinitions& get_definitions_;
     IWriteTerms& write_terms_;
@@ -58,6 +63,7 @@ private:
     IMakeName& make_name_;
     size_t max_candidates_;
     size_t max_size_;
+    size_t max_fits_;
 };
 
 #define BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE                                                                     \
@@ -70,18 +76,19 @@ BOOLEAN_ENUMERATING_SYNTHESIZER::boolean_enumerating_synthesizer(IGetDefinitions
                                                                  IWriteTerms& write_terms,
                                                                  IMakeDefinition& make_definition,
                                                                  IMakeName& make_name, size_t max_candidates,
-                                                                 size_t max_size)
+                                                                 size_t max_size, size_t max_fits)
     : get_definitions_(get_definitions)
     , write_terms_(write_terms)
     , make_definition_(make_definition)
     , make_name_(make_name)
     , max_candidates_(max_candidates)
-    , max_size_(max_size) {}
+    , max_size_(max_size)
+    , max_fits_(max_fits) {}
 
 BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
-std::shared_ptr<const function_definition> BOOLEAN_ENUMERATING_SYNTHESIZER::synthesize(
+std::vector<std::shared_ptr<const function_definition>> BOOLEAN_ENUMERATING_SYNTHESIZER::synthesize(
     const function_signature& signature, const std::vector<example>& rows) {
-    search state{.rows = rows, .target = {}, .levels = {}, .seen = {}, .tries = 0, .found = std::nullopt};
+    search state{.rows = rows, .target = {}, .levels = {}, .seen = {}, .tries = 0, .found = {}};
     for (const example& row : rows)
         state.target.push_back(row.output);
     state.levels.reserve(max_size_ + 1);
@@ -94,7 +101,7 @@ std::shared_ptr<const function_definition> BOOLEAN_ENUMERATING_SYNTHESIZER::synt
         try_tree(state, term{.content = term::param{.index = index}}, std::move(outputs));
     }
     std::vector<const tried*> children;
-    for (size_t size = 1; size <= max_size_ && !state.found.has_value() && state.tries < max_candidates_; ++size) {
+    for (size_t size = 1; size <= max_size_ && !done(state); ++size) {
         if (size > 1) state.levels.emplace_back();
         for (const std::shared_ptr<const function_definition>& definition : get_definitions_.get_definitions()) {
             const bool fits_size = definition->parameter_count < size;
@@ -102,9 +109,17 @@ std::shared_ptr<const function_definition> BOOLEAN_ENUMERATING_SYNTHESIZER::synt
             build_calls(state, definition, size - 1, children);
         }
     }
-    if (!state.found.has_value()) return nullptr;
-    return make_definition_.make_definition(make_name_.make_name(),
-                                            write_terms_.write_terms(signature.parameter_count, {state.found.value()}));
+    std::vector<std::shared_ptr<const function_definition>> proposed;
+    for (const term& found : state.found)
+        proposed.push_back(make_definition_.make_definition(
+            make_name_.make_name(), write_terms_.write_terms(signature.parameter_count, {found})));
+    return proposed;
+}
+
+// Whether the enumeration has tried as many trees, or found as many fits, as it may.
+BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
+bool BOOLEAN_ENUMERATING_SYNTHESIZER::done(const search& state) const {
+    return state.tries >= max_candidates_ || state.found.size() >= max_fits_;
 }
 
 // Chooses the definition's next child among kept trees whose sizes leave room for the rest, then, with every child
@@ -113,7 +128,7 @@ BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
 void BOOLEAN_ENUMERATING_SYNTHESIZER::build_calls(search& state,
                                                   const std::shared_ptr<const function_definition>& definition,
                                                   size_t size_left, std::vector<const tried*>& children) {
-    if (state.found.has_value() || state.tries >= max_candidates_) return;
+    if (done(state)) return;
     const size_t children_left = definition->parameter_count - children.size();
     if (children_left == 0) {
         if (size_left != 0) return;
@@ -152,9 +167,10 @@ void BOOLEAN_ENUMERATING_SYNTHESIZER::build_calls(search& state,
 // Counts a tree as tried and keeps it, at the size being built, unless an earlier tree gave the same bits.
 BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
 void BOOLEAN_ENUMERATING_SYNTHESIZER::try_tree(search& state, term built, std::vector<bool> outputs) {
+    if (done(state)) return;
     ++state.tries;
-    if (state.found.has_value() || !state.seen.insert(outputs).second) return;
-    if (outputs == state.target) state.found = built;
+    if (outputs == state.target) state.found.push_back(built);
+    if (!state.seen.insert(outputs).second) return;
     state.levels.back().push_back(tried{.built = std::move(built), .outputs = std::move(outputs)});
 }
 

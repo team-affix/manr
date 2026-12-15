@@ -16,7 +16,7 @@
 // on any samples. A synthesizer registered before starting is tried with the solver's own, at the start and at every
 // cut; it must stay alive while the runtime does.
 struct richter_runtime {
-    richter_runtime(std::vector<sample> samples, uint64_t seed);
+    richter_runtime(std::vector<sample> samples, const richter_settings& settings);
     void add_synthesizer(registered_synthesizer added);
     bool start();
     void search(size_t iterations);

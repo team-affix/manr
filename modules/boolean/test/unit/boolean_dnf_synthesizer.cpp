@@ -12,10 +12,8 @@
 namespace {
 
 using ::testing::_;
-using ::testing::DoAll;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::SaveArg;
 
 using definition_t = std::shared_ptr<const function_definition>;
 
@@ -34,7 +32,7 @@ struct MockMakeName {
 using test_dnf_synthesizer_t =
     boolean_dnf_synthesizer<NiceMock<MockWriteTerms>, NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>>;
 
-// The terms written are captured in `written`; the definition made is `made`.
+// Every term written is appended to `written`, in order; the definition made is `made`.
 struct BooleanDnfSynthesizerTest : public ::testing::Test {
     NiceMock<MockWriteTerms> write_terms;
     NiceMock<MockMakeDefinition> make_definition;
@@ -57,7 +55,10 @@ struct BooleanDnfSynthesizerTest : public ::testing::Test {
     void SetUp() override {
         ON_CALL(make_name, make_name()).WillByDefault(Return("f1"));
         ON_CALL(write_terms, write_terms(_, _))
-            .WillByDefault(DoAll(SaveArg<1>(&written), Return(expression_written)));
+            .WillByDefault([this](size_t, const std::vector<term>& terms) {
+                written.insert(written.end(), terms.begin(), terms.end());
+                return expression_written;
+            });
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(made));
     }
 
@@ -97,29 +98,37 @@ struct BooleanDnfSynthesizerTest : public ::testing::Test {
         return std::get_if<term::call>(&checked.content);
     }
 
-    void expect_fits(const std::vector<example>& rows) {
-        ASSERT_EQ(written.size(), 1u);
-        for (const example& row : rows)
-            EXPECT_EQ(evaluate(written[0], row.inputs), row.output);
+    // Both covers were written, and each gives every row's output.
+    void expect_both_fit(const std::vector<example>& rows) {
+        ASSERT_EQ(written.size(), 2u);
+        for (const term& cover : written)
+            for (const example& row : rows)
+                EXPECT_EQ(evaluate(cover, row.inputs), row.output);
     }
 };
 
 }
 
-TEST_F(BooleanDnfSynthesizerTest, ReturnsTheDefinitionMadeFromTheNewNameAndTheWrittenExpression) {
-    EXPECT_CALL(write_terms, write_terms(2u, _)).WillOnce(DoAll(SaveArg<1>(&written), Return(expression_written)));
-    EXPECT_CALL(make_definition, make_definition(std::string("f1"), expression_written)).WillOnce(Return(made));
-    const definition_t synthesized = sut.synthesize(function_signature{.parameter_count = 2},
-                                                    {example{.inputs = {true, false}, .output = true},
-                                                     example{.inputs = {false, false}, .output = false}});
-    EXPECT_EQ(synthesized, made);
-    EXPECT_EQ(written.size(), 1u);
+TEST_F(BooleanDnfSynthesizerTest, ReturnsTheDefinitionsMadeFromNewNamesAndTheWrittenExpressions) {
+    const definition_t made_second = make_primitive("made", 0);
+    EXPECT_CALL(write_terms, write_terms(2u, _)).Times(2);
+    EXPECT_CALL(make_definition, make_definition(std::string("f1"), expression_written))
+        .WillOnce(Return(made))
+        .WillOnce(Return(made_second));
+    const std::vector<definition_t> synthesized =
+        sut.synthesize(function_signature{.parameter_count = 2},
+                       {example{.inputs = {true, false}, .output = true},
+                        example{.inputs = {false, false}, .output = false}});
+    EXPECT_EQ(synthesized, (std::vector<definition_t>{made, made_second}));
+    EXPECT_EQ(written.size(), 2u);
 }
 
-TEST_F(BooleanDnfSynthesizerTest, GivesFalseWhenEveryRowIsFalse) {
-    sut.synthesize(function_signature{.parameter_count = 2},
-                   {example{.inputs = {true, false}, .output = false},
-                    example{.inputs = {false, true}, .output = false}});
+TEST_F(BooleanDnfSynthesizerTest, GivesOnlyFalseWhenEveryRowIsFalse) {
+    const std::vector<definition_t> synthesized =
+        sut.synthesize(function_signature{.parameter_count = 2},
+                       {example{.inputs = {true, false}, .output = false},
+                        example{.inputs = {false, true}, .output = false}});
+    EXPECT_EQ(synthesized.size(), 1u);
     ASSERT_EQ(written.size(), 1u);
     const term::call* call = as_call(written[0]);
     ASSERT_NE(call, nullptr);
@@ -127,18 +136,21 @@ TEST_F(BooleanDnfSynthesizerTest, GivesFalseWhenEveryRowIsFalse) {
     EXPECT_TRUE(call->children.empty());
 }
 
-TEST_F(BooleanDnfSynthesizerTest, GivesFalseWhenThereAreNoRows) {
-    sut.synthesize(function_signature{.parameter_count = 1}, {});
+TEST_F(BooleanDnfSynthesizerTest, GivesOnlyFalseWhenThereAreNoRows) {
+    const std::vector<definition_t> synthesized = sut.synthesize(function_signature{.parameter_count = 1}, {});
+    EXPECT_EQ(synthesized.size(), 1u);
     ASSERT_EQ(written.size(), 1u);
     const term::call* call = as_call(written[0]);
     ASSERT_NE(call, nullptr);
     EXPECT_EQ(call->definition, false_definition);
 }
 
-TEST_F(BooleanDnfSynthesizerTest, GivesTrueWhenEveryRowIsTrue) {
-    sut.synthesize(function_signature{.parameter_count = 2},
-                   {example{.inputs = {true, false}, .output = true},
-                    example{.inputs = {false, true}, .output = true}});
+TEST_F(BooleanDnfSynthesizerTest, GivesOnlyTrueWhenEveryRowIsTrue) {
+    const std::vector<definition_t> synthesized =
+        sut.synthesize(function_signature{.parameter_count = 2},
+                       {example{.inputs = {true, false}, .output = true},
+                        example{.inputs = {false, true}, .output = true}});
+    EXPECT_EQ(synthesized.size(), 1u);
     ASSERT_EQ(written.size(), 1u);
     const term::call* call = as_call(written[0]);
     ASSERT_NE(call, nullptr);
@@ -148,21 +160,21 @@ TEST_F(BooleanDnfSynthesizerTest, GivesTrueWhenEveryRowIsTrue) {
 
 TEST_F(BooleanDnfSynthesizerTest, DropsALiteralWhenNoFalseRowMatchesWithoutIt) {
     // x0 alone separates the rows, so x1 is dropped from the cube of (1, 0) and (1, 1) is already covered.
-    sut.synthesize(function_signature{.parameter_count = 2},
-                   {example{.inputs = {true, false}, .output = true},
-                    example{.inputs = {true, true}, .output = true},
-                    example{.inputs = {false, false}, .output = false},
-                    example{.inputs = {false, true}, .output = false}});
-    ASSERT_EQ(written.size(), 1u);
+    const std::vector<example> rows{example{.inputs = {true, false}, .output = true},
+                                    example{.inputs = {true, true}, .output = true},
+                                    example{.inputs = {false, false}, .output = false},
+                                    example{.inputs = {false, true}, .output = false}};
+    sut.synthesize(function_signature{.parameter_count = 2}, rows);
+    expect_both_fit(rows);
     EXPECT_TRUE(is_param(written[0], 0));
 }
 
 TEST_F(BooleanDnfSynthesizerTest, WidensOverUnseenInputs) {
     // Only (1, 1) and (0, 0) are seen: x0 is dropped first, and x1 alone still avoids the false row.
-    sut.synthesize(function_signature{.parameter_count = 2},
-                   {example{.inputs = {true, true}, .output = true},
-                    example{.inputs = {false, false}, .output = false}});
-    ASSERT_EQ(written.size(), 1u);
+    const std::vector<example> rows{example{.inputs = {true, true}, .output = true},
+                                    example{.inputs = {false, false}, .output = false}};
+    sut.synthesize(function_signature{.parameter_count = 2}, rows);
+    expect_both_fit(rows);
     EXPECT_TRUE(is_param(written[0], 1));
 }
 
@@ -171,7 +183,7 @@ TEST_F(BooleanDnfSynthesizerTest, KeepsALiteralWhoseDropWouldMatchAFalseRow) {
                                     example{.inputs = {true, false}, .output = false},
                                     example{.inputs = {false, true}, .output = false}};
     sut.synthesize(function_signature{.parameter_count = 2}, rows);
-    ASSERT_EQ(written.size(), 1u);
+    expect_both_fit(rows);
     const term::call* call = as_call(written[0]);
     ASSERT_NE(call, nullptr);
     EXPECT_EQ(call->definition, and_definition);
@@ -180,41 +192,54 @@ TEST_F(BooleanDnfSynthesizerTest, KeepsALiteralWhoseDropWouldMatchAFalseRow) {
     EXPECT_TRUE(is_param(call->children[1], 1));
 }
 
-TEST_F(BooleanDnfSynthesizerTest, NegatesACoverOfTheFalseRowsWhenFewerRowsAreFalse) {
+TEST_F(BooleanDnfSynthesizerTest, ProposesTheNegatedCoverOfTheFalseRowsSecond) {
     const std::vector<example> rows{example{.inputs = {false, false}, .output = false},
                                     example{.inputs = {false, true}, .output = true},
                                     example{.inputs = {true, false}, .output = true},
                                     example{.inputs = {true, true}, .output = true}};
     sut.synthesize(function_signature{.parameter_count = 2}, rows);
-    ASSERT_EQ(written.size(), 1u);
-    const term::call* negation = as_call(written[0]);
+    expect_both_fit(rows);
+    const term::call* negation = as_call(written[1]);
     ASSERT_NE(negation, nullptr);
     EXPECT_EQ(negation->definition, not_definition);
     ASSERT_EQ(negation->children.size(), 1u);
     const term::call* cube = as_call(negation->children[0]);
     ASSERT_NE(cube, nullptr);
     EXPECT_EQ(cube->definition, and_definition);
-    expect_fits(rows);
 }
 
-TEST_F(BooleanDnfSynthesizerTest, DoesNotNegateWhenAsManyRowsAreFalseAsTrue) {
+TEST_F(BooleanDnfSynthesizerTest, ProposesTheCoverOfTheTrueRowsFirst) {
     const std::vector<example> rows{example{.inputs = {false, false}, .output = false},
                                     example{.inputs = {false, true}, .output = true},
                                     example{.inputs = {true, false}, .output = true},
                                     example{.inputs = {true, true}, .output = false}};
     sut.synthesize(function_signature{.parameter_count = 2}, rows);
-    ASSERT_EQ(written.size(), 1u);
-    const term::call* top = as_call(written[0]);
-    ASSERT_NE(top, nullptr);
-    EXPECT_EQ(top->definition, or_definition);
-    expect_fits(rows);
+    expect_both_fit(rows);
+    const term::call* first = as_call(written[0]);
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->definition, or_definition);
+    const term::call* second = as_call(written[1]);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->definition, not_definition);
+}
+
+TEST_F(BooleanDnfSynthesizerTest, TheTwoCoversDifferOnAnUnseenInput) {
+    // The true cover widens to x0; the negated false cover is `not(or(not x1, not x0))`, x0 and x1. On the unseen
+    // (1, 0) the first gives true and the second false.
+    const std::vector<example> rows{example{.inputs = {true, true}, .output = true},
+                                    example{.inputs = {false, false}, .output = false},
+                                    example{.inputs = {false, true}, .output = false}};
+    sut.synthesize(function_signature{.parameter_count = 2}, rows);
+    expect_both_fit(rows);
+    EXPECT_TRUE(evaluate(written[0], {true, false}));
+    EXPECT_FALSE(evaluate(written[1], {true, false}));
 }
 
 TEST_F(BooleanDnfSynthesizerTest, NegatesALiteralThatMustBeFalse) {
     const std::vector<example> rows{example{.inputs = {false}, .output = true},
                                     example{.inputs = {true}, .output = false}};
     sut.synthesize(function_signature{.parameter_count = 1}, rows);
-    ASSERT_EQ(written.size(), 1u);
+    expect_both_fit(rows);
     const term::call* negation = as_call(written[0]);
     ASSERT_NE(negation, nullptr);
     EXPECT_EQ(negation->definition, not_definition);
@@ -222,7 +247,7 @@ TEST_F(BooleanDnfSynthesizerTest, NegatesALiteralThatMustBeFalse) {
     EXPECT_TRUE(is_param(negation->children[0], 0));
 }
 
-TEST_F(BooleanDnfSynthesizerTest, TheResultFitsEveryRowOfThreeInputMajority) {
+TEST_F(BooleanDnfSynthesizerTest, BothCoversFitEveryRowOfThreeInputMajority) {
     std::vector<example> rows;
     for (size_t bits = 0; bits < 8; ++bits) {
         const std::vector<bool> inputs{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0};
@@ -230,25 +255,25 @@ TEST_F(BooleanDnfSynthesizerTest, TheResultFitsEveryRowOfThreeInputMajority) {
         rows.push_back(example{.inputs = inputs, .output = ones >= 2});
     }
     sut.synthesize(function_signature{.parameter_count = 3}, rows);
-    expect_fits(rows);
+    expect_both_fit(rows);
 }
 
-TEST_F(BooleanDnfSynthesizerTest, TheResultFitsEveryRowOfThreeInputParity) {
+TEST_F(BooleanDnfSynthesizerTest, BothCoversFitEveryRowOfThreeInputParity) {
     std::vector<example> rows;
     for (size_t bits = 0; bits < 8; ++bits) {
         const std::vector<bool> inputs{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0};
         rows.push_back(example{.inputs = inputs, .output = (inputs[0] != inputs[1]) != inputs[2]});
     }
     sut.synthesize(function_signature{.parameter_count = 3}, rows);
-    expect_fits(rows);
+    expect_both_fit(rows);
 }
 
-TEST_F(BooleanDnfSynthesizerTest, TheResultFitsSomeRowsOfFourInputs) {
+TEST_F(BooleanDnfSynthesizerTest, BothCoversFitSomeRowsOfFourInputs) {
     const std::vector<example> rows{example{.inputs = {true, false, true, true}, .output = true},
                                     example{.inputs = {false, false, true, false}, .output = false},
                                     example{.inputs = {true, true, false, false}, .output = true},
                                     example{.inputs = {false, true, true, true}, .output = false},
                                     example{.inputs = {true, true, true, false}, .output = false}};
     sut.synthesize(function_signature{.parameter_count = 4}, rows);
-    expect_fits(rows);
+    expect_both_fit(rows);
 }

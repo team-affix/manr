@@ -9,6 +9,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "runtime/richter_runtime.hpp"
+#include "value_objects/richter_settings.hpp"
 #include "value_objects/sample.hpp"
 
 namespace {
@@ -132,7 +133,18 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
         const size_t shown_count = static_cast<size_t>(shown_share * static_cast<double>(table.size()));
         const std::vector<sample> shown(table.begin(), table.begin() + shown_count);
         const std::vector<sample> held(table.begin() + shown_count, table.end());
-        richter_runtime runtime(shown, 1);
+        const richter_settings settings{
+            .seed = 1,
+            .law_permille = static_cast<size_t>(read_setting("MANR_LAW_PERMILLE", k_core_default_law_permille)),
+            .growing_law_permille =
+                static_cast<size_t>(read_setting("MANR_GROWING_PERMILLE", k_core_default_growing_law_permille)),
+            .temperature = read_setting("MANR_TEMPERATURE", 2.0),
+            .max_enumerated = static_cast<size_t>(read_setting("MANR_ENUMERATED", k_boolean_default_max_candidates)),
+            .max_enumerated_size = k_boolean_default_max_size,
+            .max_fits = static_cast<size_t>(read_setting("MANR_FITS", k_boolean_default_max_fits)),
+            .max_wirings = k_boolean_default_max_wirings,
+            .random_terms = static_cast<size_t>(read_setting("MANR_RANDOM_TERMS", k_boolean_default_random_terms))};
+        richter_runtime runtime(shown, settings);
         if (!runtime.start()) {
             std::printf("%-15s no start\n", solved.name.c_str());
             continue;

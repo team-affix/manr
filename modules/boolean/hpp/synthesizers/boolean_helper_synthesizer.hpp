@@ -16,17 +16,17 @@
 // How many ways of wiring inputs to helpers one data set may try, unless the caller says otherwise.
 inline constexpr size_t k_boolean_default_max_wirings = 2000;
 
-// Proposes a call of a helper the model already has, if one fits the rows: each helper of the vocabulary, fewest
+// Proposes every call of a helper the model already has that fits the rows: each helper of the vocabulary, fewest
 // params first in vocabulary order, on every way of wiring the inputs to its params, an input used for several params
-// allowed. This is how a helper found in one place is reused in another, however large it is. Gives up, proposing
-// nothing, once it has tried as many wirings as it may.
+// allowed. This is how a helper found in one place is reused in another, however large it is. Stops once it has
+// tried as many wirings as it may.
 template<typename IGetDefinitions, typename IWriteTerms, typename IMakeDefinition, typename IMakeName>
 struct boolean_helper_synthesizer {
     boolean_helper_synthesizer(IGetDefinitions& get_definitions, IWriteTerms& write_terms,
                                IMakeDefinition& make_definition, IMakeName& make_name,
                                size_t max_wirings = k_boolean_default_max_wirings);
-    std::shared_ptr<const function_definition> synthesize(const function_signature& signature,
-                                                          const std::vector<example>& rows);
+    std::vector<std::shared_ptr<const function_definition>> synthesize(const function_signature& signature,
+                                                                       const std::vector<example>& rows);
 private:
     bool fit_wiring(const function_definition& helper, const std::vector<size_t>& wiring,
                     const std::vector<example>& rows) const;
@@ -54,7 +54,7 @@ BOOLEAN_HELPER_SYNTHESIZER::boolean_helper_synthesizer(IGetDefinitions& get_defi
     , max_wirings_(max_wirings) {}
 
 BOOLEAN_HELPER_SYNTHESIZER_TEMPLATE
-std::shared_ptr<const function_definition> BOOLEAN_HELPER_SYNTHESIZER::synthesize(
+std::vector<std::shared_ptr<const function_definition>> BOOLEAN_HELPER_SYNTHESIZER::synthesize(
     const function_signature& signature, const std::vector<example>& rows) {
     const std::vector<std::shared_ptr<const function_definition>>& vocabulary = get_definitions_.get_definitions();
     size_t most_params = 0;
@@ -65,6 +65,7 @@ std::shared_ptr<const function_definition> BOOLEAN_HELPER_SYNTHESIZER::synthesiz
         for (const std::shared_ptr<const function_definition>& definition : vocabulary)
             if (definition->expression != nullptr && definition->parameter_count == params)
                 helpers.push_back(&definition);
+    std::vector<std::shared_ptr<const function_definition>> proposed;
     size_t tries = 0;
     const size_t input_count = signature.parameter_count;
     for (const std::shared_ptr<const function_definition>* const helper : helpers) {
@@ -76,8 +77,8 @@ std::shared_ptr<const function_definition> BOOLEAN_HELPER_SYNTHESIZER::synthesiz
                 for (const size_t input : wiring)
                     children.push_back(term{.content = term::param{.index = input}});
                 const term call{.content = term::call{.definition = *helper, .children = std::move(children)}};
-                return make_definition_.make_definition(make_name_.make_name(),
-                                                        write_terms_.write_terms(input_count, {call}));
+                proposed.push_back(make_definition_.make_definition(make_name_.make_name(),
+                                                                    write_terms_.write_terms(input_count, {call})));
             }
             // The next wiring, counting in base `input_count`; past the last, none is left.
             size_t place = 0;
@@ -86,7 +87,7 @@ std::shared_ptr<const function_definition> BOOLEAN_HELPER_SYNTHESIZER::synthesiz
             more = place < wiring.size();
         }
     }
-    return nullptr;
+    return proposed;
 }
 
 // Whether the helper, its params wired to these inputs, gives every row's output.

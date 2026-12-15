@@ -11,25 +11,28 @@
 #include "infrastructure/boolean_not_callable.hpp"
 #include "infrastructure/boolean_or_callable.hpp"
 #include "infrastructure/call_inliner.hpp"
+#include "infrastructure/candidate_chooser.hpp"
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/candidate_writer.hpp"
 #include "infrastructure/cut_extractor.hpp"
 #include "infrastructure/cut_finder.hpp"
 #include "infrastructure/cut_reader.hpp"
-#include "infrastructure/cut_sampler.hpp"
 #include "infrastructure/cut_replacer.hpp"
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/example_deduplicator.hpp"
 #include "infrastructure/example_fitter.hpp"
-#include "infrastructure/exhaustive_stopper.hpp"
 #include "infrastructure/expression_finder.hpp"
 #include "infrastructure/extraction_perturber.hpp"
 #include "infrastructure/gain_finder.hpp"
 #include "infrastructure/helper_finder.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/inlining_perturber.hpp"
+#include "infrastructure/law_applier.hpp"
+#include "infrastructure/law_matcher.hpp"
+#include "infrastructure/law_perturber.hpp"
 #include "infrastructure/model_printer.hpp"
 #include "infrastructure/model_searcher.hpp"
 #include "infrastructure/model_synthesizer.hpp"
@@ -43,37 +46,36 @@
 #include "infrastructure/record_extractor.hpp"
 #include "infrastructure/record_inliner.hpp"
 #include "infrastructure/record_replacer.hpp"
-#include "infrastructure/reducer.hpp"
 #include "infrastructure/region_finder.hpp"
-#include "infrastructure/rewrite_collector.hpp"
 #include "infrastructure/row_reader.hpp"
 #include "infrastructure/sample_fitter.hpp"
 #include "infrastructure/signature_finder.hpp"
-#include "infrastructure/single_call_inliner.hpp"
 #include "infrastructure/size_counter.hpp"
 #include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_counter.hpp"
-#include "infrastructure/step_finder.hpp"
-#include "infrastructure/synthesizer_eraser.hpp"
-#include "infrastructure/synthesizer_registry.hpp"
-#include "infrastructure/synthesis_perturber.hpp"
+#include "infrastructure/subtree_reader.hpp"
 #include "infrastructure/syntax_extractor.hpp"
 #include "infrastructure/syntax_inliner.hpp"
 #include "infrastructure/syntax_replacer.hpp"
-#include "infrastructure/term_perturber.hpp"
+#include "infrastructure/synthesis_perturber.hpp"
+#include "infrastructure/synthesizer_eraser.hpp"
+#include "infrastructure/synthesizer_registry.hpp"
 #include "infrastructure/term_reader.hpp"
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/trace.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/vocabulary_store.hpp"
+#include "rules/boolean_law_maker.hpp"
 #include "synthesizers/boolean_dnf_synthesizer.hpp"
 #include "synthesizers/boolean_enumerating_synthesizer.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
+#include "synthesizers/boolean_random_synthesizer.hpp"
+#include "value_objects/richter_settings.hpp"
 
-// The Richter solver over bits: the core's cut replacement and perturb-and-simplify search, with `and`, `or`, `not`,
-// `true` and `false` as the primitives. The start model is the smallest that the registered synthesizers propose for
-// each output bit; the synthesizers are the DNF, the enumerator and the helper reuser, and every cut asks the same
-// ones. Constituents are declared in dependency order.
+// The Richter solver over bits: the core's cut replacement and random search over one model, with `and`, `or`, `not`,
+// `true` and `false` as the primitives and the laws of Boolean algebra. The start model is the smallest that the
+// registered synthesizers propose for each output bit; the synthesizers are the DNF, the enumerator, the helper
+// reuser and the random one, and every cut asks the same ones. Constituents are declared in dependency order.
 struct richter_manifest {
     using definition_t = std::shared_ptr<const function_definition>;
 
@@ -121,6 +123,12 @@ struct richter_manifest {
     struct term_writer_t : term_writer<id_maker> {
         using term_writer<id_maker>::term_writer;
     };
+    struct term_reader_t : term_reader<subtree_reader> {
+        using term_reader<subtree_reader>::term_reader;
+    };
+    struct random_term_maker_t : random_term_maker<vocabulary_store, random_source> {
+        using random_term_maker<vocabulary_store, random_source>::random_term_maker;
+    };
     struct dnf_synthesizer_t : boolean_dnf_synthesizer<term_writer_t, definition_maker_t, name_maker> {
         using boolean_dnf_synthesizer<term_writer_t, definition_maker_t, name_maker>::boolean_dnf_synthesizer;
     };
@@ -134,30 +142,18 @@ struct richter_manifest {
         using boolean_helper_synthesizer<vocabulary_store, term_writer_t, definition_maker_t,
                                          name_maker>::boolean_helper_synthesizer;
     };
+    struct random_synthesizer_t
+        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, definition_maker_t, name_maker> {
+        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, definition_maker_t,
+                                         name_maker>::boolean_random_synthesizer;
+    };
     struct candidate_collector_t : candidate_collector<synthesizer_registry> {
         using candidate_collector<synthesizer_registry>::candidate_collector;
     };
-    struct rewrite_collector_t : rewrite_collector<> {
-        using rewrite_collector<>::rewrite_collector;
-    };
-    struct cut_sampler_t : cut_sampler<cut_finder_t, random_source> {
-        using cut_sampler<cut_finder_t, random_source>::cut_sampler;
-    };
-    struct step_finder_t : step_finder<cut_sampler_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                                       rewrite_collector_t, gain_finder_t, candidate_fitter_t, exhaustive_stopper> {
-        using step_finder<cut_sampler_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                          rewrite_collector_t, gain_finder_t, candidate_fitter_t, exhaustive_stopper>::step_finder;
-    };
-    struct reducer_t : reducer<step_finder_t, cut_replacer_t, call_inliner_t> {
-        using reducer<step_finder_t, cut_replacer_t, call_inliner_t>::reducer;
-    };
     struct model_synthesizer_t : model_synthesizer<example_deduplicator, candidate_collector_t, example_fitter,
-                                                   size_counter_t, term_reader, term_writer_t, definition_maker_t> {
+                                                   size_counter_t, term_reader_t, term_writer_t, definition_maker_t> {
         using model_synthesizer<example_deduplicator, candidate_collector_t, example_fitter, size_counter_t,
-                                term_reader, term_writer_t, definition_maker_t>::model_synthesizer;
-    };
-    struct random_term_maker_t : random_term_maker<vocabulary_store, random_source> {
-        using random_term_maker<vocabulary_store, random_source>::random_term_maker;
+                                term_reader_t, term_writer_t, definition_maker_t>::model_synthesizer;
     };
     struct move_acceptor_t : move_acceptor<random_source> {
         using move_acceptor<random_source>::move_acceptor;
@@ -167,15 +163,14 @@ struct richter_manifest {
         using candidate_writer<gain_finder_t, move_acceptor_t, candidate_fitter_t, cut_replacer_t,
                                call_inliner_t>::candidate_writer;
     };
-    struct term_perturber_t : term_perturber<cut_finder_t, cut_reader_t, random_term_maker_t, term_writer_t,
-                                             definition_maker_t, candidate_writer_t, random_source> {
-        using term_perturber<cut_finder_t, cut_reader_t, random_term_maker_t, term_writer_t, definition_maker_t,
-                             candidate_writer_t, random_source>::term_perturber;
+    struct candidate_chooser_t : candidate_chooser<random_source> {
+        using candidate_chooser<random_source>::candidate_chooser;
     };
-    struct synthesis_perturber_t : synthesis_perturber<cut_finder_t, cut_reader_t, example_deduplicator,
-                                                       candidate_collector_t, candidate_writer_t, random_source> {
+    struct synthesis_perturber_t
+        : synthesis_perturber<cut_finder_t, cut_reader_t, example_deduplicator, candidate_collector_t,
+                              candidate_chooser_t, candidate_writer_t, random_source> {
         using synthesis_perturber<cut_finder_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                                  candidate_writer_t, random_source>::synthesis_perturber;
+                                  candidate_chooser_t, candidate_writer_t, random_source>::synthesis_perturber;
     };
     struct record_extractor_t : record_extractor<record_replacer> {
         using record_extractor<record_replacer>::record_extractor;
@@ -194,19 +189,30 @@ struct richter_manifest {
         using extraction_perturber<cut_finder_t, region_finder, signature_finder, move_acceptor_t, cut_extractor_t,
                                    name_maker, random_source>::extraction_perturber;
     };
-    struct single_call_inliner_t : single_call_inliner<helper_finder, call_inliner_t> {
-        using single_call_inliner<helper_finder, call_inliner_t>::single_call_inliner;
+    struct inlining_perturber_t : inlining_perturber<expression_finder, call_inliner_t, random_source> {
+        using inlining_perturber<expression_finder, call_inliner_t, random_source>::inlining_perturber;
+    };
+    struct law_matcher_t : law_matcher<subtree_reader> {
+        using law_matcher<subtree_reader>::law_matcher;
+    };
+    struct law_applier_t : law_applier<expression_finder, law_matcher_t, cut_reader_t, term_writer_t,
+                                       definition_maker_t, name_maker, candidate_writer_t, random_source> {
+        using law_applier<expression_finder, law_matcher_t, cut_reader_t, term_writer_t, definition_maker_t,
+                          name_maker, candidate_writer_t, random_source>::law_applier;
+    };
+    struct law_perturber_t
+        : law_perturber<law_applier_t, inlining_perturber_t, extraction_perturber_t, random_source> {
+        using law_perturber<law_applier_t, inlining_perturber_t, extraction_perturber_t,
+                            random_source>::law_perturber;
     };
     struct model_searcher_t
-        : model_searcher<vocabulary_store, helper_finder, term_perturber_t, synthesis_perturber_t,
-                         extraction_perturber_t, reducer_t, single_call_inliner_t, size_counter_t, model_printer,
-                         best_model_store, best_model_store, random_source> {
-        using model_searcher<vocabulary_store, helper_finder, term_perturber_t, synthesis_perturber_t,
-                             extraction_perturber_t, reducer_t, single_call_inliner_t, size_counter_t, model_printer,
-                             best_model_store, best_model_store, random_source>::model_searcher;
+        : model_searcher<vocabulary_store, helper_finder, synthesis_perturber_t, law_perturber_t, size_counter_t,
+                         model_printer, best_model_store, best_model_store, random_source> {
+        using model_searcher<vocabulary_store, helper_finder, synthesis_perturber_t, law_perturber_t, size_counter_t,
+                             model_printer, best_model_store, best_model_store, random_source>::model_searcher;
     };
 
-    richter_manifest(uint64_t seed);
+    richter_manifest(const richter_settings& settings);
 
     id_maker id_maker_;
     name_maker name_maker_;
@@ -219,6 +225,7 @@ struct richter_manifest {
     definition_t true_definition_;
     definition_t false_definition_;
     std::vector<definition_t> primitives_;
+    random_source random_source_;
     trace trace_;
     step_counter step_counter_;
     slack_finder_t slack_finder_;
@@ -244,35 +251,38 @@ struct richter_manifest {
     cut_finder_t cut_finder_;
     gain_finder_t gain_finder_;
     term_writer_t term_writer_;
-    term_reader term_reader_;
+    subtree_reader subtree_reader_;
+    term_reader_t term_reader_;
     vocabulary_store vocabulary_store_;
+    random_term_maker_t random_term_maker_;
     dnf_synthesizer_t dnf_synthesizer_;
     enumerating_synthesizer_t enumerating_synthesizer_;
     helper_synthesizer_t helper_synthesizer_;
+    random_synthesizer_t random_synthesizer_;
     synthesizer_eraser<dnf_synthesizer_t> dnf_eraser_;
     synthesizer_eraser<enumerating_synthesizer_t> enumerating_eraser_;
     synthesizer_eraser<helper_synthesizer_t> helper_eraser_;
+    synthesizer_eraser<random_synthesizer_t> random_eraser_;
     synthesizer_registry synthesizer_registry_;
     candidate_collector_t candidate_collector_;
     example_deduplicator example_deduplicator_;
-    rewrite_collector_t rewrite_collector_;
-    exhaustive_stopper exhaustive_stopper_;
-    random_source random_source_;
-    cut_sampler_t cut_sampler_;
-    step_finder_t step_finder_;
-    reducer_t reducer_;
     model_synthesizer_t model_synthesizer_;
-    random_term_maker_t random_term_maker_;
     move_acceptor_t move_acceptor_;
+    move_acceptor_t law_acceptor_;
     candidate_writer_t candidate_writer_;
-    term_perturber_t term_perturber_;
+    candidate_writer_t law_writer_;
+    candidate_chooser_t candidate_chooser_;
     synthesis_perturber_t synthesis_perturber_;
     record_extractor_t record_extractor_;
     syntax_extractor_t syntax_extractor_;
     cut_extractor_t cut_extractor_;
     extraction_perturber_t extraction_perturber_;
+    inlining_perturber_t inlining_perturber_;
+    law_matcher_t law_matcher_;
+    law_applier_t law_applier_;
+    boolean_law_maker law_maker_;
+    law_perturber_t law_perturber_;
     helper_finder helper_finder_;
-    single_call_inliner_t single_call_inliner_;
     model_printer model_printer_;
     best_model_store best_model_store_;
     model_searcher_t model_searcher_;

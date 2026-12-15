@@ -10,39 +10,43 @@
 #include "value_objects/function_definition.hpp"
 #include "value_objects/traced_cut.hpp"
 
-// Synthesizes a random cut of the model anew from the rows it sees alone, and tries one of the candidates, chosen at
-// random, in its place: inputs the cut never sees are free, so what comes back may be wider, and larger, than the cut.
-// Returns whether the model changed.
+// Synthesizes a random cut of the model anew from the rows it sees alone, and tries one of the candidates in its
+// place, chosen at random with smaller ones likelier: inputs the cut never sees are free, so what comes back may be
+// wider, and larger, than the cut. Returns whether the model changed.
 template<typename IFindCuts, typename IReadCut, typename IDeduplicate, typename ICollectCandidates,
-         typename ITryWriteCandidate, typename IDraw>
+         typename IChooseCandidate, typename ITryWriteCandidate, typename IDraw>
 struct synthesis_perturber {
     synthesis_perturber(IFindCuts& find_cuts, IReadCut& read_cut, IDeduplicate& deduplicate,
-                        ICollectCandidates& collect_candidates, ITryWriteCandidate& try_write_candidate,
-                        IDraw& draw);
+                        ICollectCandidates& collect_candidates, IChooseCandidate& choose_candidate,
+                        ITryWriteCandidate& try_write_candidate, IDraw& draw);
     bool perturb_synthesis(expression& model);
 private:
     IFindCuts& find_cuts_;
     IReadCut& read_cut_;
     IDeduplicate& deduplicate_;
     ICollectCandidates& collect_candidates_;
+    IChooseCandidate& choose_candidate_;
     ITryWriteCandidate& try_write_candidate_;
     IDraw& draw_;
 };
 
 #define SYNTHESIS_PERTURBER_TEMPLATE                                                                               \
     template<typename IFindCuts, typename IReadCut, typename IDeduplicate, typename ICollectCandidates,           \
-             typename ITryWriteCandidate, typename IDraw>
+             typename IChooseCandidate, typename ITryWriteCandidate, typename IDraw>
 #define SYNTHESIS_PERTURBER                                                                                        \
-    synthesis_perturber<IFindCuts, IReadCut, IDeduplicate, ICollectCandidates, ITryWriteCandidate, IDraw>
+    synthesis_perturber<IFindCuts, IReadCut, IDeduplicate, ICollectCandidates, IChooseCandidate, ITryWriteCandidate, \
+                        IDraw>
 
 SYNTHESIS_PERTURBER_TEMPLATE
 SYNTHESIS_PERTURBER::synthesis_perturber(IFindCuts& find_cuts, IReadCut& read_cut, IDeduplicate& deduplicate,
                                          ICollectCandidates& collect_candidates,
+                                         IChooseCandidate& choose_candidate,
                                          ITryWriteCandidate& try_write_candidate, IDraw& draw)
     : find_cuts_(find_cuts)
     , read_cut_(read_cut)
     , deduplicate_(deduplicate)
     , collect_candidates_(collect_candidates)
+    , choose_candidate_(choose_candidate)
     , try_write_candidate_(try_write_candidate)
     , draw_(draw) {}
 
@@ -58,7 +62,7 @@ bool SYNTHESIS_PERTURBER::perturb_synthesis(expression& model) {
     std::vector<std::shared_ptr<const function_definition>> candidates =
         collect_candidates_.collect_candidates(traced.signature, deduplicate_.deduplicate(rows));
     if (candidates.empty()) return false;
-    return try_write_candidate_.try_write_candidate(traced, candidates[draw_.draw(candidates.size())], model);
+    return try_write_candidate_.try_write_candidate(traced, choose_candidate_.choose_candidate(candidates), model);
 }
 
 #undef SYNTHESIS_PERTURBER_TEMPLATE

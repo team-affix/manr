@@ -10,7 +10,16 @@ namespace {
 
 // Truth tables over a few input bits, and a check that a runtime fits them before and after searching.
 struct RichterRuntimeIntegrationTest : public ::testing::Test {
-    static constexpr uint64_t seed = 7;
+    static constexpr uint64_t seed_value = 7;
+    const richter_settings seed{.seed = seed_value,
+                                .law_permille = k_core_default_law_permille,
+                                .growing_law_permille = k_core_default_growing_law_permille,
+                                .temperature = 2.0,
+                                .max_enumerated = k_boolean_default_max_candidates,
+                                .max_enumerated_size = k_boolean_default_max_size,
+                                .max_fits = k_boolean_default_max_fits,
+                                .max_wirings = k_boolean_default_max_wirings,
+                                .random_terms = k_boolean_default_random_terms};
     static constexpr size_t iterations = 50;
 
     static std::vector<bool> make_inputs(size_t bits, size_t input_count) {
