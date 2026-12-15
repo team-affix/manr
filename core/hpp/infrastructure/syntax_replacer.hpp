@@ -16,11 +16,12 @@
 // Replaces a cut's syntax by one call: a new call node to the definition takes the cut root's slot, with the cut's
 // inputs as its children (the edges, then, if the cut read the expression's arguments, a new param node for each),
 // and the cut's interior is erased. Every node put in is indexed, then every node taken out unindexed, so what the
-// model reaches stays known without walking it.
-template<typename IMakeId, typename IReplaceNode, typename IIndexNode, typename IUnindexNode>
+// model reaches stays known without walking it; what is written, and the nodes above it, are warmed.
+template<typename IMakeId, typename IReplaceNode, typename IIndexNode, typename IUnindexNode,
+         typename IWarmNeighbourhood>
 struct syntax_replacer {
     syntax_replacer(IMakeId& make_id, IReplaceNode& replace_node, IIndexNode& index_node,
-                    IUnindexNode& unindex_node);
+                    IUnindexNode& unindex_node, IWarmNeighbourhood& warm_neighbourhood);
     cut_call replace_syntax(const cut& replaced, const cut_region& region,
                             std::shared_ptr<const function_definition> definition);
 private:
@@ -28,19 +29,22 @@ private:
     IReplaceNode& replace_node_;
     IIndexNode& index_node_;
     IUnindexNode& unindex_node_;
+    IWarmNeighbourhood& warm_neighbourhood_;
 };
 
 #define SYNTAX_REPLACER_TEMPLATE \
-    template<typename IMakeId, typename IReplaceNode, typename IIndexNode, typename IUnindexNode>
-#define SYNTAX_REPLACER syntax_replacer<IMakeId, IReplaceNode, IIndexNode, IUnindexNode>
+    template<typename IMakeId, typename IReplaceNode, typename IIndexNode, typename IUnindexNode, \
+             typename IWarmNeighbourhood>
+#define SYNTAX_REPLACER syntax_replacer<IMakeId, IReplaceNode, IIndexNode, IUnindexNode, IWarmNeighbourhood>
 
 SYNTAX_REPLACER_TEMPLATE
 SYNTAX_REPLACER::syntax_replacer(IMakeId& make_id, IReplaceNode& replace_node, IIndexNode& index_node,
-                                 IUnindexNode& unindex_node)
+                                 IUnindexNode& unindex_node, IWarmNeighbourhood& warm_neighbourhood)
     : make_id_(make_id)
     , replace_node_(replace_node)
     , index_node_(index_node)
-    , unindex_node_(unindex_node) {}
+    , unindex_node_(unindex_node)
+    , warm_neighbourhood_(warm_neighbourhood) {}
 
 SYNTAX_REPLACER_TEMPLATE
 cut_call SYNTAX_REPLACER::replace_syntax(const cut& replaced, const cut_region& region,
@@ -60,6 +64,7 @@ cut_call SYNTAX_REPLACER::replace_syntax(const cut& replaced, const cut_region& 
                     node{.content = node::call{.definition = std::move(definition), .children = std::move(children)}});
     index_node_.index_node(e, call.call_node);
     replace_node_.replace_node(e, replaced.root, call.call_node);
+    warm_neighbourhood_.warm_neighbourhood(e, call.call_node);
     for (const node_id inside : region.interior) {
         unindex_node_.unindex_node(e, inside);
         e.nodes.erase(inside);

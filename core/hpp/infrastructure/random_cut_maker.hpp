@@ -10,22 +10,24 @@
 #include "value_objects/expression.hpp"
 #include "value_objects/node.hpp"
 #include "value_objects/node_id.hpp"
+#include "infrastructure/reach_store.hpp"
 #include "debug_assert.hpp"
 
 // Makes a random cut of the model or one of its helpers, without listing any, as likely as picking one from a list of
 // every cut: its root is a node drawn with chance in proportion to the size of its subtree, up to a cap, since a node
 // high in a tree roots many more cuts than one near the bottom, and a leaf roots only itself (it may still be swapped
 // for another that agrees where it is seen, or grown). A node is drawn from the list of what the model reaches, every
-// one as likely, and kept with chance its capped size over the cap, else another is drawn: no move walks the model. The
-// cut grows down from the root. At each node it takes in, it takes the node's whole subtree with one chance (in
-// thousandths); otherwise it takes each child with another chance and goes on from there, and severs the child, an
-// input of the cut, if not. A child as deep below the root as the depth limit is always severed; a whole subtree knows
-// no limit. Any connected region below any node can be made: a few nodes, a whole subtree, or a few nodes with whole
-// subtrees hanging from them. Nothing when the model has no nodes.
-template<typename IGetNodeCount, typename IGetNode, typename IDraw>
+// one as likely, and kept with chance its capped size over the cap, times its heat over the most, else another is
+// drawn: no move walks the model, and places near recent changes, or tried less in vain, are likelier. The cut grows
+// down from the root. At each node it takes in, it takes the node's whole subtree with one chance (in thousandths);
+// otherwise it takes each child with another chance and goes on from there, and severs the child, an input of the cut,
+// if not. A child as deep below the root as the depth limit is always severed; a whole subtree knows no limit. Any
+// connected region below any node can be made: a few nodes, a whole subtree, or a few nodes with whole subtrees hanging
+// from them. Nothing when the model has no nodes.
+template<typename IGetNodeCount, typename IGetNode, typename IGetHeat, typename IDraw>
 struct random_cut_maker {
-    random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IDraw& draw, size_t max_root_weight,
-                     size_t whole_subtree_permille, size_t child_permille, size_t max_depth);
+    random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IGetHeat& get_heat, IDraw& draw,
+                     size_t max_root_weight, size_t whole_subtree_permille, size_t child_permille, size_t max_depth);
     std::optional<cut> make_cut(expression& model);
 private:
     static size_t count_subtree(const expression& e, node_id id, size_t limit);
@@ -33,6 +35,7 @@ private:
 
     IGetNodeCount& get_node_count_;
     IGetNode& get_node_;
+    IGetHeat& get_heat_;
     IDraw& draw_;
     size_t max_root_weight_;
     size_t whole_subtree_permille_;
@@ -40,15 +43,17 @@ private:
     size_t max_depth_;
 };
 
-#define RANDOM_CUT_MAKER_TEMPLATE template<typename IGetNodeCount, typename IGetNode, typename IDraw>
-#define RANDOM_CUT_MAKER random_cut_maker<IGetNodeCount, IGetNode, IDraw>
+#define RANDOM_CUT_MAKER_TEMPLATE \
+    template<typename IGetNodeCount, typename IGetNode, typename IGetHeat, typename IDraw>
+#define RANDOM_CUT_MAKER random_cut_maker<IGetNodeCount, IGetNode, IGetHeat, IDraw>
 
 RANDOM_CUT_MAKER_TEMPLATE
-RANDOM_CUT_MAKER::random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IDraw& draw,
-                                   size_t max_root_weight,
-                                   size_t whole_subtree_permille, size_t child_permille, size_t max_depth)
+RANDOM_CUT_MAKER::random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IGetHeat& get_heat,
+                                   IDraw& draw, size_t max_root_weight, size_t whole_subtree_permille,
+                                   size_t child_permille, size_t max_depth)
     : get_node_count_(get_node_count)
     , get_node_(get_node)
+    , get_heat_(get_heat)
     , draw_(draw)
     , max_root_weight_(max_root_weight)
     , whole_subtree_permille_(whole_subtree_permille)
@@ -62,8 +67,8 @@ std::optional<cut> RANDOM_CUT_MAKER::make_cut(expression&) {
     if (node_count == 0) return std::nullopt;
     while (true) {
         const auto [e, root] = get_node_.get_node(draw_.draw(node_count));
-        const size_t weight = count_subtree(*e, root, max_root_weight_);
-        if (draw_.draw(max_root_weight_) >= weight) continue;
+        const size_t weight = count_subtree(*e, root, max_root_weight_) * get_heat_.get_heat(root);
+        if (draw_.draw(max_root_weight_ * k_core_max_heat) >= weight) continue;
         cut made{.expression = e, .root = root, .frontier = {}};
         grow_cut(*e, root, 0, made.frontier);
         return made;

@@ -18,6 +18,7 @@
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
+#include "infrastructure/neighbourhood_warmer.hpp"
 #include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/node_unindexer.hpp"
@@ -53,13 +54,16 @@ using node_replacer_t = node_replacer<reach_store, reach_store, reach_store>;
 using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>;
+using neighbourhood_warmer_t = neighbourhood_warmer<reach_store, reach_store, reach_store>;
+using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+                                          neighbourhood_warmer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
 using syntax_extractor_t = syntax_extractor<id_maker, definition_maker_t, syntax_replacer_t>;
 using record_extractor_t = record_extractor<record_replacer>;
 using cut_extractor_t = cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t,
                                       slack_finder_t, syntax_extractor_t, record_extractor_t, trace, trace>;
-using syntax_inliner_t = syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>;
+using syntax_inliner_t = syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+                                        neighbourhood_warmer_t>;
 using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter,
                                     trace, trace>;
 
@@ -71,6 +75,7 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     id_maker ids;
     reach_store reach;
     node_replacer_t nodes{reach, reach, reach};
+    neighbourhood_warmer_t warming{reach, reach, reach};
     node_indexer_t node_indexing{reach, reach, reach, reach, reach};
     node_unindexer_t node_unindexing{reach, reach, reach, reach, reach};
     model_indexer_t model_indexing{reach, node_indexing};
@@ -90,10 +95,10 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     row_reader_t rows{steps};
     cut_reader_t reader{regions, signatures, kept, evaluations, rows};
     candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
-    syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing};
+    syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing, warming};
     record_replacer record_replacing;
     cut_replacer_t replacer{syntax_replacing, record_replacing, steps, kept, kept};
-    syntax_inliner_t syntax_inlining{ids, nodes, node_indexing, node_unindexing};
+    syntax_inliner_t syntax_inlining{ids, nodes, node_indexing, node_unindexing, warming};
     record_inliner record_inlining;
     call_inliner_t inliner{syntax_inlining, kept, evaluations, record_inlining, steps, kept, kept};
     syntax_extractor_t syntax_extracting{ids, definitions, syntax_replacing};
@@ -188,6 +193,11 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
         EXPECT_EQ(kept_nodes, fresh_nodes);
         for (const auto& [e, id] : kept_nodes)
             EXPECT_EQ(reach.get_parent(id), fresh.get_parent(id)) << "node " << id;
+        // Heat is history, so it is not compared with a fresh listing; it only stays between the least and the most.
+        for (const auto& [e, id] : kept_nodes) {
+            EXPECT_GE(reach.get_heat(id), k_core_min_heat) << "node " << id;
+            EXPECT_LE(reach.get_heat(id), k_core_max_heat) << "node " << id;
+        }
         std::set<std::pair<expression*, node_id>> kept_calls;
         std::set<std::pair<expression*, node_id>> fresh_calls;
         for (size_t index = 0; index < reach.get_call_count(); ++index)

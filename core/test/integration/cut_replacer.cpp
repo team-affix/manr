@@ -16,6 +16,7 @@
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
+#include "infrastructure/neighbourhood_warmer.hpp"
 #include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/node_unindexer.hpp"
@@ -47,7 +48,9 @@ using node_replacer_t = node_replacer<reach_store, reach_store, reach_store>;
 using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>;
+using neighbourhood_warmer_t = neighbourhood_warmer<reach_store, reach_store, reach_store>;
+using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+                                          neighbourhood_warmer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
 
 // Reading a cut, fitting a candidate and writing the replacement, with every real component. Declared in dependency
@@ -58,6 +61,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     id_maker ids;
     reach_store reach;
     node_replacer_t nodes{reach, reach, reach};
+    neighbourhood_warmer_t warming{reach, reach, reach};
     node_indexer_t node_indexing{reach, reach, reach, reach, reach};
     node_unindexer_t node_unindexing{reach, reach, reach, reach, reach};
     model_indexer_t model_indexing{reach, node_indexing};
@@ -77,7 +81,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     row_reader_t rows{steps};
     cut_reader_t reader{regions, signatures, kept, evaluations, rows};
     candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
-    syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing};
+    syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing, warming};
     record_replacer record_replacing;
     cut_replacer_t sut{syntax_replacing, record_replacing, steps, kept, kept};
 
@@ -168,6 +172,11 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
         EXPECT_EQ(kept_nodes, fresh_nodes);
         for (const auto& [e, id] : kept_nodes)
             EXPECT_EQ(reach.get_parent(id), fresh.get_parent(id)) << "node " << id;
+        // Heat is history, so it is not compared with a fresh listing; it only stays between the least and the most.
+        for (const auto& [e, id] : kept_nodes) {
+            EXPECT_GE(reach.get_heat(id), k_core_min_heat) << "node " << id;
+            EXPECT_LE(reach.get_heat(id), k_core_max_heat) << "node " << id;
+        }
         std::set<std::pair<expression*, node_id>> kept_calls;
         std::set<std::pair<expression*, node_id>> fresh_calls;
         for (size_t index = 0; index < reach.get_call_count(); ++index)
@@ -744,6 +753,50 @@ TEST_F(CutReplacerIntegrationTest, ACandidateOneStepOverWhatATraceRecordsRowsFre
                                                         .frontier = {relayed_selector, relayed_value}}),
                                     candidate)
                      .has_value());
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(CutReplacerIntegrationTest, AWriteGivesTheNewCallAndSixLevelsAboveItTheMostHeatAndLeavesTheRestAtTheLeast) {
+    // model(x) = ((x ^ 1) ^ 1) ... ^ 1, nine xors deep; the innermost xor is cut, keeping x as an edge, and
+    // candidate(a, b) = a ^ 1 takes its place. Nine flips: the model is not x.
+    const expression_t e = make_expression(1);
+    const node_id x = param(*e, 0);
+    const node_id innermost = call(*e, exclusive_or, {x, call(*e, one, {})});
+    std::vector<node_id> above;
+    std::vector<node_id> ones_above;
+    node_id below = innermost;
+    for (size_t level = 0; level < 8; ++level) {
+        ones_above.push_back(call(*e, one, {}));
+        below = call(*e, exclusive_or, {below, ones_above.back()});
+        above.push_back(below);
+    }
+    e->roots = {below};
+    trace_model(e, {true});
+    for (size_t index = 0; index < reach.get_node_count(); ++index)
+        ASSERT_EQ(reach.get_heat(reach.get_node(index).second), k_core_min_heat);
+
+    const expression_t candidate_expression = make_expression(2);
+    candidate_expression->roots = {call(*candidate_expression, exclusive_or,
+                                        {param(*candidate_expression, 0), call(*candidate_expression, one, {})})};
+    const definition_t candidate = definitions.make_definition("candidate", candidate_expression);
+    const traced_cut traced = reader.read_cut(cut{.expression = e.get(), .root = innermost, .frontier = {x}});
+    std::optional<replacement> fitted = candidate_fitting.fit_candidate(traced, candidate);
+    ASSERT_TRUE(fitted.has_value());
+    sut.replace_cut(std::move(fitted.value()));
+
+    const node_id placed = std::get<node::call>(e->nodes.at(above.front()).content).children.front();
+    EXPECT_EQ(std::get<node::call>(e->nodes.at(placed).content).definition, candidate);
+    EXPECT_EQ(reach.get_heat(placed), k_core_max_heat);
+    for (size_t level = 0; level < 6; ++level)
+        EXPECT_EQ(reach.get_heat(above[level]), k_core_max_heat) << "level " << level + 1;
+    EXPECT_EQ(reach.get_heat(above[6]), k_core_min_heat);
+    EXPECT_EQ(reach.get_heat(above[7]), k_core_min_heat);
+    EXPECT_EQ(reach.get_heat(x), k_core_min_heat);
+    for (const node_id sibling : ones_above)
+        EXPECT_EQ(reach.get_heat(sibling), k_core_min_heat);
+    for (const node_id child : std::get<node::call>(e->nodes.at(placed).content).children)
+        EXPECT_EQ(reach.get_heat(child), k_core_min_heat);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }

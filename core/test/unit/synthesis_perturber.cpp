@@ -34,9 +34,12 @@ struct MockChooseCandidate {
 struct MockTryWriteCandidate {
     MOCK_METHOD(bool, try_write_candidate, (const traced_cut&, std::shared_ptr<const function_definition>));
 };
+struct MockCoolNode {
+    MOCK_METHOD(void, cool_node, (node_id));
+};
 
 // The cut made is rooted at 1. The cut read has one input and three rows, two of them alike; the
-// deduplicator keeps the first two. Two candidates are collected, and the chooser picks the first.
+// deduplicator keeps the first two. Two candidates are collected, the chooser picks the first, and it is written.
 struct SynthesisPerturberTest : public ::testing::Test {
     NiceMock<MockMakeCut> make_cut;
     NiceMock<MockReadCut> read_cut;
@@ -44,10 +47,11 @@ struct SynthesisPerturberTest : public ::testing::Test {
     NiceMock<MockCollectCandidates> collect_candidates;
     NiceMock<MockChooseCandidate> choose_candidate;
     NiceMock<MockTryWriteCandidate> try_write_candidate;
+    NiceMock<MockCoolNode> cool_node;
     synthesis_perturber<NiceMock<MockMakeCut>, NiceMock<MockReadCut>, NiceMock<MockDeduplicate>,
                         NiceMock<MockCollectCandidates>, NiceMock<MockChooseCandidate>,
-                        NiceMock<MockTryWriteCandidate>>
-        sut{make_cut, read_cut, deduplicate, collect_candidates, choose_candidate, try_write_candidate};
+                        NiceMock<MockTryWriteCandidate>, NiceMock<MockCoolNode>>
+        sut{make_cut, read_cut, deduplicate, collect_candidates, choose_candidate, try_write_candidate, cool_node};
 
     expression model{.parameter_count = 1, .roots = {1}, .nodes = {}};
     cut made{.expression = &model, .root = 1, .frontier = {}};
@@ -87,6 +91,7 @@ TEST_F(SynthesisPerturberTest, AModelWithNoCutIsLeftAloneAndNothingElseIsAsked) 
     EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(0);
     EXPECT_CALL(choose_candidate, choose_candidate(_, _)).Times(0);
     EXPECT_CALL(try_write_candidate, try_write_candidate(_, _)).Times(0);
+    EXPECT_CALL(cool_node, cool_node(_)).Times(0);
     EXPECT_FALSE(sut.perturb_synthesis(model));
 }
 
@@ -155,5 +160,56 @@ TEST_F(SynthesisPerturberTest, TheChooserIsHandedTheTracedCut) {
 TEST_F(SynthesisPerturberTest, KeepingTheCutAsItIsWritesNothingAndLeavesTheModelUnchanged) {
     ON_CALL(choose_candidate, choose_candidate(_, _)).WillByDefault(Return(nullptr));
     EXPECT_CALL(try_write_candidate, try_write_candidate(_, _)).Times(0);
+    EXPECT_FALSE(sut.perturb_synthesis(model));
+}
+
+TEST_F(SynthesisPerturberTest, ACutNoEvaluationSeesCoolsItsRoot) {
+    traced.rows.clear();
+    ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
+    EXPECT_CALL(cool_node, cool_node(1)).Times(1);
+    EXPECT_FALSE(sut.perturb_synthesis(model));
+}
+
+TEST_F(SynthesisPerturberTest, ACutNoEvaluationSeesAsksForNoDeduplicationOrChoice) {
+    traced.rows.clear();
+    ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
+    EXPECT_CALL(deduplicate, deduplicate(_)).Times(0);
+    EXPECT_CALL(choose_candidate, choose_candidate(_, _)).Times(0);
+    EXPECT_FALSE(sut.perturb_synthesis(model));
+}
+
+TEST_F(SynthesisPerturberTest, NoCandidateCoolsTheCutsRoot) {
+    ON_CALL(collect_candidates, collect_candidates(_, _)).WillByDefault(Return(definitions_t{}));
+    EXPECT_CALL(cool_node, cool_node(1)).Times(1);
+    EXPECT_FALSE(sut.perturb_synthesis(model));
+}
+
+TEST_F(SynthesisPerturberTest, KeepingTheCutAsItIsCoolsItsRoot) {
+    ON_CALL(choose_candidate, choose_candidate(_, _)).WillByDefault(Return(nullptr));
+    EXPECT_CALL(cool_node, cool_node(1)).Times(1);
+    EXPECT_FALSE(sut.perturb_synthesis(model));
+}
+
+TEST_F(SynthesisPerturberTest, ACandidateTheWriterRefusesCoolsTheCutsRootOnceTheWriteIsTried) {
+    ON_CALL(try_write_candidate, try_write_candidate(_, _)).WillByDefault(Return(false));
+    ::testing::InSequence order;
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, first_candidate));
+    EXPECT_CALL(cool_node, cool_node(1)).Times(1);
+    EXPECT_FALSE(sut.perturb_synthesis(model));
+}
+
+TEST_F(SynthesisPerturberTest, AWrittenCandidateCoolsNothing) {
+    EXPECT_CALL(cool_node, cool_node(_)).Times(0);
+    EXPECT_TRUE(sut.perturb_synthesis(model));
+}
+
+TEST_F(SynthesisPerturberTest, TheRootOfTheCutMadeIsTheOneCooled) {
+    const cut other{.expression = &model, .root = 2, .frontier = {4}};
+    traced.cut = other;
+    EXPECT_CALL(make_cut, make_cut(Ref(model))).WillOnce(Return(other));
+    ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
+    ON_CALL(choose_candidate, choose_candidate(_, _)).WillByDefault(Return(nullptr));
+    EXPECT_CALL(cool_node, cool_node(_)).Times(0);
+    EXPECT_CALL(cool_node, cool_node(2)).Times(1);
     EXPECT_FALSE(sut.perturb_synthesis(model));
 }

@@ -24,18 +24,22 @@ struct MockIndexNode {
 struct MockUnindexNode {
     MOCK_METHOD(void, unindex_node, (expression&, node_id));
 };
+struct MockWarmNeighbourhood {
+    MOCK_METHOD(void, warm_neighbourhood, (const expression&, node_id));
+};
 
 // An expression f(g(p0, h()), p1) over nodes: 1 = p0, 2 = h(), 3 = g(1, 2), 4 = p1, 5 = f(3, 4). New IDs start at
-// 100. The node replacer, indexer and unindexer are mocks, so the parent's slot is not changed here and nothing is
-// listed.
+// 100. The node replacer, indexer, unindexer and warmer are mocks, so the parent's slot is not changed here, nothing
+// is listed and nothing warmed.
 struct SyntaxReplacerTest : public ::testing::Test {
     NiceMock<MockMakeId> make_id;
     NiceMock<MockReplaceNode> replace_node;
     NiceMock<MockIndexNode> index_node;
     NiceMock<MockUnindexNode> unindex_node;
+    NiceMock<MockWarmNeighbourhood> warm_neighbourhood;
     syntax_replacer<NiceMock<MockMakeId>, NiceMock<MockReplaceNode>, NiceMock<MockIndexNode>,
-                    NiceMock<MockUnindexNode>>
-        sut{make_id, replace_node, index_node, unindex_node};
+                    NiceMock<MockUnindexNode>, NiceMock<MockWarmNeighbourhood>>
+        sut{make_id, replace_node, index_node, unindex_node, warm_neighbourhood};
     std::shared_ptr<const function_definition> named = make_definition("f");
     std::shared_ptr<const function_definition> candidate = make_definition("candidate");
     expression replaced_expression{.parameter_count = 2, .roots = {5}, .nodes = {}};
@@ -173,5 +177,35 @@ TEST_F(SyntaxReplacerTest, TheCallIsIndexedAndItsSlotReplacedBeforeAnyInteriorNo
     EXPECT_CALL(replace_node, replace_node(_, 3, 100));
     EXPECT_CALL(unindex_node, unindex_node(_, 3));
     EXPECT_CALL(unindex_node, unindex_node(_, 2));
+    sut.replace_syntax(replaced, region, candidate);
+}
+
+TEST_F(SyntaxReplacerTest, TheNewCallAloneIsWarmedOnce) {
+    const cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1}};
+    const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(_, _)).Times(0);
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(Ref(replaced_expression), 100)).Times(1);
+    sut.replace_syntax(replaced, region, candidate);
+}
+
+TEST_F(SyntaxReplacerTest, TheCallIsWarmedOnceItHasTakenTheCutRootsSlotAndBeforeAnyInteriorNodeIsUnindexed) {
+    const cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1}};
+    const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = false};
+    InSequence order;
+    EXPECT_CALL(index_node, index_node(_, 100));
+    EXPECT_CALL(replace_node, replace_node(_, 3, 100));
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(Ref(replaced_expression), 100)).WillOnce([this](const expression&, node_id) {
+        EXPECT_TRUE(replaced_expression.nodes.contains(100));
+        EXPECT_TRUE(replaced_expression.nodes.contains(3));
+    });
+    EXPECT_CALL(unindex_node, unindex_node(_, 3));
+    EXPECT_CALL(unindex_node, unindex_node(_, 2));
+    sut.replace_syntax(replaced, region, candidate);
+}
+
+TEST_F(SyntaxReplacerTest, ACutAtARootWarmsTheCallThatTakesItsPlace) {
+    const cut replaced{.expression = &replaced_expression, .root = 5, .frontier = {3}};
+    const cut_region region{.interior = {5, 4}, .edges = {3}, .reads_arguments = true};
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(Ref(replaced_expression), 100)).Times(1);
     sut.replace_syntax(replaced, region, candidate);
 }

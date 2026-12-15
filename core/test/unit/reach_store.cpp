@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
@@ -227,4 +228,74 @@ TEST_F(ReachStoreTest, ParentsAreKeptApartFromTheNodeList) {
     sut.erase_parent(1);
     sut.insert_node(&model, 1);
     EXPECT_FALSE(sut.get_parent(1).has_value());
+}
+
+TEST_F(ReachStoreTest, ANodeIsListedWithTheLeastHeat) {
+    sut.insert_node(&model, 1);
+    sut.insert_node(&other, 5);
+    EXPECT_EQ(sut.get_heat(1), k_core_min_heat);
+    EXPECT_EQ(sut.get_heat(5), k_core_min_heat);
+}
+
+TEST_F(ReachStoreTest, AHeatSetIsGivenBackForThatNodeAlone) {
+    sut.insert_node(&model, 1);
+    sut.insert_node(&model, 2);
+    sut.set_heat(2, 17);
+    EXPECT_EQ(sut.get_heat(2), 17u);
+    EXPECT_EQ(sut.get_heat(1), k_core_min_heat);
+}
+
+TEST_F(ReachStoreTest, SettingAHeatAgainReplacesIt) {
+    sut.insert_node(&model, 1);
+    sut.set_heat(1, k_core_max_heat);
+    sut.set_heat(1, 3);
+    EXPECT_EQ(sut.get_heat(1), 3u);
+}
+
+TEST_F(ReachStoreTest, TheLeastAndTheMostHeatCanBeSet) {
+    sut.insert_node(&model, 1);
+    sut.set_heat(1, k_core_max_heat);
+    EXPECT_EQ(sut.get_heat(1), k_core_max_heat);
+    sut.set_heat(1, k_core_min_heat);
+    EXPECT_EQ(sut.get_heat(1), k_core_min_heat);
+}
+
+TEST_F(ReachStoreTest, ANodeMovedByAnErasureKeepsItsHeat) {
+    sut.insert_node(&model, 1);
+    sut.insert_node(&model, 2);
+    sut.insert_node(&other, 5);
+    sut.set_heat(1, 4);
+    sut.set_heat(2, 8);
+    sut.set_heat(5, 16);
+    sut.erase_node(1);
+    EXPECT_EQ(listed_nodes(), (std::vector<listed_t>{{&other, 5}, {&model, 2}}));
+    EXPECT_EQ(sut.get_heat(5), 16u);
+    EXPECT_EQ(sut.get_heat(2), 8u);
+}
+
+TEST_F(ReachStoreTest, AnErasedNodeListedAgainHasTheLeastHeat) {
+    sut.insert_node(&model, 1);
+    sut.set_heat(1, k_core_max_heat);
+    sut.erase_node(1);
+    sut.insert_node(&model, 1);
+    EXPECT_EQ(sut.get_heat(1), k_core_min_heat);
+}
+
+TEST_F(ReachStoreTest, ANodeListedAfterAnErasureHasTheLeastHeat) {
+    sut.insert_node(&model, 1);
+    sut.insert_node(&model, 2);
+    sut.set_heat(1, 8);
+    sut.set_heat(2, 32);
+    sut.erase_node(2);
+    sut.insert_node(&model, 3);
+    EXPECT_EQ(sut.get_heat(1), 8u);
+    EXPECT_EQ(sut.get_heat(3), k_core_min_heat);
+}
+
+TEST_F(ReachStoreTest, AHeatBelowTheLeastOrAboveTheMostIsRefused) {
+    sut.insert_node(&model, 1);
+    sut.set_heat(1, 5);
+    EXPECT_THROW(sut.set_heat(1, k_core_min_heat - 1), std::logic_error);
+    EXPECT_THROW(sut.set_heat(1, k_core_max_heat + 1), std::logic_error);
+    EXPECT_EQ(sut.get_heat(1), 5u);
 }

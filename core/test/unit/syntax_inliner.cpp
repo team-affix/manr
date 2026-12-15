@@ -26,6 +26,9 @@ struct MockIndexNode {
 struct MockUnindexNode {
     MOCK_METHOD(void, unindex_node, (expression&, node_id));
 };
+struct MockWarmNeighbourhood {
+    MOCK_METHOD(void, warm_neighbourhood, (const expression&, node_id));
+};
 
 // The caller is f(c(g(p0), p1), p1) over nodes: 1 = p0, 2 = g(1), 3 = p1, 4 = c(2, 3), 5 = p1, 6 = f(4, 5), where c
 // is the callee and t a primitive taking nothing. Each test fills the callee's expression over nodes 50 and up. New IDs start at 100.
@@ -34,9 +37,10 @@ struct SyntaxInlinerTest : public ::testing::Test {
     NiceMock<MockReplaceNode> replace_node;
     NiceMock<MockIndexNode> index_node;
     NiceMock<MockUnindexNode> unindex_node;
+    NiceMock<MockWarmNeighbourhood> warm_neighbourhood;
     syntax_inliner<NiceMock<MockMakeId>, NiceMock<MockReplaceNode>, NiceMock<MockIndexNode>,
-                   NiceMock<MockUnindexNode>>
-        sut{make_id, replace_node, index_node, unindex_node};
+                   NiceMock<MockUnindexNode>, NiceMock<MockWarmNeighbourhood>>
+        sut{make_id, replace_node, index_node, unindex_node, warm_neighbourhood};
 
     std::shared_ptr<expression> callee_expression =
         std::make_shared<expression>(expression{.parameter_count = 2, .roots = {0}, .nodes = {}});
@@ -77,6 +81,7 @@ TEST_F(SyntaxInlinerTest, ACallToAPrimitiveIsRefusedAndNothingChanges) {
     EXPECT_CALL(index_node, index_node(_, _)).Times(0);
     EXPECT_CALL(unindex_node, unindex_node(_, _)).Times(0);
     EXPECT_CALL(replace_node, replace_node(_, _, _)).Times(0);
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(_, _)).Times(0);
     EXPECT_FALSE(sut.try_inline_syntax(caller, 2).has_value());
     EXPECT_EQ(caller, caller_before);
 }
@@ -212,6 +217,7 @@ TEST_F(SyntaxInlinerTest, AParamReadTwiceWhoseArgumentIsAComputationIsRefusedAnd
     EXPECT_CALL(replace_node, replace_node(_, _, _)).Times(0);
     EXPECT_CALL(index_node, index_node(_, _)).Times(0);
     EXPECT_CALL(unindex_node, unindex_node(_, _)).Times(0);
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(_, _)).Times(0);
     EXPECT_FALSE(sut.try_inline_syntax(caller, 4).has_value());
     EXPECT_EQ(caller, caller_before);
 }
@@ -290,4 +296,53 @@ TEST_F(SyntaxInlinerTest, ACalleeThatIsOnlyAParamIndexesNothingAndUnindexesTheCa
     EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 4)).Times(1);
     EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 3)).Times(1);
     ASSERT_TRUE(sut.try_inline_syntax(caller, 4).has_value());
+}
+
+TEST_F(SyntaxInlinerTest, TheInlinedRootAloneIsWarmedOnce) {
+    // c(a, b) = g(t(), g(a, b))
+    set_callee(54, {{50, node{.content = node::call{.definition = truth, .children = {}}}},
+                    {51, node{.content = node::param{.index = 0}}},
+                    {52, node{.content = node::param{.index = 1}}},
+                    {53, node{.content = node::call{.definition = named, .children = {51, 52}}}},
+                    {54, node{.content = node::call{.definition = named, .children = {50, 53}}}}});
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(_, _)).Times(0);
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(Ref(caller), 100)).Times(1);
+    ASSERT_TRUE(sut.try_inline_syntax(caller, 4).has_value());
+}
+
+TEST_F(SyntaxInlinerTest, TheInlinedRootIsWarmedOnceItHasTakenTheCallsSlotAndBeforeTheCallIsUnindexed) {
+    // c(a, b) = t(): the call, then the unread arguments g(p0) and p1.
+    set_callee(50, {{50, node{.content = node::call{.definition = truth, .children = {}}}}});
+    InSequence order;
+    EXPECT_CALL(index_node, index_node(Ref(caller), 100));
+    EXPECT_CALL(replace_node, replace_node(Ref(caller), 4, 100));
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(Ref(caller), 100)).WillOnce([this](const expression&, node_id) {
+        EXPECT_TRUE(caller.nodes.contains(100));
+        EXPECT_TRUE(caller.nodes.contains(4));
+    });
+    EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 4));
+    EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 2));
+    EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 1));
+    EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 3));
+    ASSERT_TRUE(sut.try_inline_syntax(caller, 4).has_value());
+}
+
+TEST_F(SyntaxInlinerTest, ACalleeThatIsOnlyAParamWarmsTheArgumentThatTakesTheCallsSlot) {
+    // c(a, b) = a
+    set_callee(50, {{50, node{.content = node::param{.index = 0}}}});
+    InSequence order;
+    EXPECT_CALL(replace_node, replace_node(Ref(caller), 4, 2));
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(Ref(caller), 2));
+    EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 4));
+    EXPECT_CALL(unindex_node, unindex_node(Ref(caller), 3));
+    ASSERT_TRUE(sut.try_inline_syntax(caller, 4).has_value());
+}
+
+TEST_F(SyntaxInlinerTest, ARefusedInliningWarmsNothing) {
+    // c(a, b) = g(a, a): a's argument is node 2, a call.
+    set_callee(52, {{50, node{.content = node::param{.index = 0}}},
+                    {51, node{.content = node::param{.index = 0}}},
+                    {52, node{.content = node::call{.definition = named, .children = {50, 51}}}}});
+    EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(_, _)).Times(0);
+    EXPECT_FALSE(sut.try_inline_syntax(caller, 4).has_value());
 }

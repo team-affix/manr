@@ -37,6 +37,8 @@
 #include "infrastructure/model_synthesizer.hpp"
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/name_maker.hpp"
+#include "infrastructure/neighbourhood_warmer.hpp"
+#include "infrastructure/node_cooler.hpp"
 #include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/node_unindexer.hpp"
@@ -106,6 +108,12 @@ struct richter_manifest {
     struct node_replacer_t : node_replacer<reach_store, reach_store, reach_store> {
         using node_replacer<reach_store, reach_store, reach_store>::node_replacer;
     };
+    struct neighbourhood_warmer_t : neighbourhood_warmer<reach_store, reach_store, reach_store> {
+        using neighbourhood_warmer<reach_store, reach_store, reach_store>::neighbourhood_warmer;
+    };
+    struct node_cooler_t : node_cooler<reach_store, reach_store> {
+        using node_cooler<reach_store, reach_store>::node_cooler;
+    };
     struct node_indexer_t : node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store> {
         using node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>::node_indexer;
     };
@@ -115,14 +123,18 @@ struct richter_manifest {
     struct model_indexer_t : model_indexer<reach_store, node_indexer_t> {
         using model_indexer<reach_store, node_indexer_t>::model_indexer;
     };
-    struct syntax_replacer_t : syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t> {
-        using syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>::syntax_replacer;
+    struct syntax_replacer_t
+        : syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t> {
+        using syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+                              neighbourhood_warmer_t>::syntax_replacer;
     };
     struct cut_replacer_t : cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace> {
         using cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>::cut_replacer;
     };
-    struct syntax_inliner_t : syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t> {
-        using syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t>::syntax_inliner;
+    struct syntax_inliner_t
+        : syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t> {
+        using syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+                             neighbourhood_warmer_t>::syntax_inliner;
     };
     struct call_inliner_t
         : call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter, trace, trace> {
@@ -180,14 +192,14 @@ struct richter_manifest {
     struct candidate_chooser_t : candidate_chooser<gain_finder_t, random_source> {
         using candidate_chooser<gain_finder_t, random_source>::candidate_chooser;
     };
-    struct random_cut_maker_t : random_cut_maker<reach_store, reach_store, random_source> {
-        using random_cut_maker<reach_store, reach_store, random_source>::random_cut_maker;
+    struct random_cut_maker_t : random_cut_maker<reach_store, reach_store, reach_store, random_source> {
+        using random_cut_maker<reach_store, reach_store, reach_store, random_source>::random_cut_maker;
     };
     struct synthesis_perturber_t
         : synthesis_perturber<random_cut_maker_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                              candidate_chooser_t, candidate_writer_t> {
+                              candidate_chooser_t, candidate_writer_t, node_cooler_t> {
         using synthesis_perturber<random_cut_maker_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                                  candidate_chooser_t, candidate_writer_t>::synthesis_perturber;
+                                  candidate_chooser_t, candidate_writer_t, node_cooler_t>::synthesis_perturber;
     };
     struct record_extractor_t : record_extractor<record_replacer> {
         using record_extractor<record_replacer>::record_extractor;
@@ -257,6 +269,8 @@ struct richter_manifest {
     candidate_fitter_t candidate_fitter_;
     reach_store reach_store_;
     node_replacer_t node_replacer_;
+    neighbourhood_warmer_t neighbourhood_warmer_;
+    node_cooler_t node_cooler_;
     node_indexer_t node_indexer_;
     node_unindexer_t node_unindexer_;
     model_indexer_t model_indexer_;

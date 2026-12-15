@@ -4,6 +4,7 @@
 
 reach_store::reach_store()
     : nodes_()
+    , heats_()
     , node_positions_()
     , parents_()
     , calls_()
@@ -24,13 +25,16 @@ void reach_store::insert_node(expression* e, node_id id) {
     DEBUG_ASSERT(!node_positions_.contains(id));
     node_positions_.emplace(id, nodes_.size());
     nodes_.emplace_back(e, id);
+    heats_.push_back(k_core_min_heat);
 }
 
 void reach_store::erase_node(node_id id) {
     const size_t position = node_positions_.at(id);
     nodes_[position] = nodes_.back();
+    heats_[position] = heats_.back();
     node_positions_[nodes_[position].second] = position;
     nodes_.pop_back();
+    heats_.pop_back();
     node_positions_.erase(id);
 }
 
@@ -46,6 +50,15 @@ void reach_store::set_parent(node_id id, node_id parent) {
 
 void reach_store::erase_parent(node_id id) {
     parents_.erase(id);
+}
+
+size_t reach_store::get_heat(node_id id) const {
+    return heats_[node_positions_.at(id)];
+}
+
+void reach_store::set_heat(node_id id, size_t heat) {
+    DEBUG_ASSERT(heat >= k_core_min_heat && heat <= k_core_max_heat);
+    heats_[node_positions_.at(id)] = heat;
 }
 
 size_t reach_store::get_call_count() const {

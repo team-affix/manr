@@ -47,7 +47,9 @@ short:
   them against a fresh evaluation. Prospective work never writes: what it makes is owned by whoever holds it, and is
   dropped or moved into the trace.
 - **Reach.** The `reach_store` lists every node the model reaches (its own and its helpers') with its parent, every
-  call of a helper, and how many calls reach each expression. The syntax writers keep it, indexing what they put in before unindexing
+  call of a helper, and how many calls reach each expression. Each listed node also has a heat (1 to 64) that weighs
+  how likely it is to root a cut: a node is listed cold, a write warms it and six levels above it, and a cut kept as
+  it is halves its root's heat. The syntax writers keep it, indexing what they put in before unindexing
   what they take out, so no move walks the model: size, helpers, gain, cut roots, law places and inlined calls are all
   read or drawn from it.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
