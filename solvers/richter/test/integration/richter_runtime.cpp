@@ -14,6 +14,7 @@ struct RichterRuntimeIntegrationTest : public ::testing::Test {
     const richter_settings seed{.seed = seed_value,
                                 .law_permille = k_core_default_law_permille,
                                 .growing_law_permille = k_core_default_growing_law_permille,
+                                .helper_permille = k_core_default_helper_permille,
                                 .temperature = 2.0,
                                 .max_enumerated = k_boolean_default_max_candidates,
                                 .max_enumerated_size = k_boolean_default_max_size,

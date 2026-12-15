@@ -141,6 +141,8 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
             .law_permille = static_cast<size_t>(read_setting("MANR_LAW_PERMILLE", k_core_default_law_permille)),
             .growing_law_permille =
                 static_cast<size_t>(read_setting("MANR_GROWING_PERMILLE", k_core_default_growing_law_permille)),
+            .helper_permille =
+                static_cast<size_t>(read_setting("MANR_HELPER_PERMILLE", k_core_default_helper_permille)),
             .temperature = read_setting("MANR_TEMPERATURE", 2.0),
             .max_enumerated = static_cast<size_t>(read_setting("MANR_ENUMERATED", k_boolean_default_max_candidates)),
             .max_enumerated_size = k_boolean_default_max_size,

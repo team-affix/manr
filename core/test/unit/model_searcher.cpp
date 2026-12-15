@@ -33,6 +33,9 @@ struct MockPerturbSynthesis {
 struct MockPerturbLaw {
     MOCK_METHOD(bool, perturb_law, (expression&));
 };
+struct MockPerturbHelpers {
+    MOCK_METHOD(bool, perturb_helpers, (expression&));
+};
 struct MockGetNodeCount {
     MOCK_METHOD(size_t, get_node_count, (), (const));
 };
@@ -51,11 +54,13 @@ struct MockDraw {
 
 using searcher_t =
     model_searcher<NiceMock<MockIndexModel>, NiceMock<MockSetDefinitions>, NiceMock<MockGetHelpers>,
-                   NiceMock<MockPerturbSynthesis>, NiceMock<MockPerturbLaw>, NiceMock<MockGetNodeCount>,
-                   NiceMock<MockPrintModel>, NiceMock<MockGetBestSize>, NiceMock<MockSetBest>, NiceMock<MockDraw>>;
+                   NiceMock<MockPerturbSynthesis>, NiceMock<MockPerturbLaw>, NiceMock<MockPerturbHelpers>,
+                   NiceMock<MockGetNodeCount>, NiceMock<MockPrintModel>, NiceMock<MockGetBestSize>,
+                   NiceMock<MockSetBest>, NiceMock<MockDraw>>;
 
 // The primitives are `not` and `and`; the store lists `helpers` (the one helper `helper`) and `size` nodes. Draws are
-// scripted in `draws`, in order (one per iteration: whether to apply a law). The best store is played by
+// scripted in `draws`, in order (one per iteration: whether to apply a law, make a helper move or replace a cut). By
+// default a law is applied below 100 and a helper move made below 150. The best store is played by
 // `best_size`, which `set_best` lowers; the model prints as "printed".
 struct ModelSearcherTest : public ::testing::Test {
     NiceMock<MockIndexModel> index_model;
@@ -63,6 +68,7 @@ struct ModelSearcherTest : public ::testing::Test {
     NiceMock<MockGetHelpers> get_helpers;
     NiceMock<MockPerturbSynthesis> perturb_synthesis;
     NiceMock<MockPerturbLaw> perturb_law;
+    NiceMock<MockPerturbHelpers> perturb_helpers;
     NiceMock<MockGetNodeCount> get_node_count;
     NiceMock<MockPrintModel> print_model;
     NiceMock<MockGetBestSize> get_best_size;
@@ -89,12 +95,13 @@ struct ModelSearcherTest : public ::testing::Test {
     size_t best_size;
     size_t size;
 
-    searcher_t sut = make_sut(k_core_default_law_permille);
+    searcher_t sut = make_sut(k_core_default_law_permille, k_core_default_helper_permille);
 
-    searcher_t make_sut(size_t law_permille) {
-        return searcher_t{index_model,    set_definitions, get_helpers, perturb_synthesis, perturb_law,
-                          get_node_count, print_model,     get_best_size, set_best,        draw,
-                          definitions_t{not_definition, and_definition}, law_permille};
+    searcher_t make_sut(size_t law_permille, size_t helper_permille) {
+        return searcher_t{index_model,     set_definitions, get_helpers,   perturb_synthesis, perturb_law,
+                          perturb_helpers, get_node_count,  print_model,   get_best_size,     set_best,
+                          draw,            definitions_t{not_definition, and_definition}, law_permille,
+                          helper_permille};
     }
 
     void SetUp() override {
@@ -154,10 +161,11 @@ TEST_F(ModelSearcherTest, ADrawUnderTheLawPermilleAppliesALaw) {
     sut.search_model(model, 1);
 }
 
-TEST_F(ModelSearcherTest, ADrawAtTheLawPermilleReplacesACutBySynthesis) {
+TEST_F(ModelSearcherTest, ADrawAtTheLawPermilleMakesAHelperMove) {
     draws = {100};
     EXPECT_CALL(perturb_law, perturb_law(_)).Times(0);
-    EXPECT_CALL(perturb_synthesis, perturb_synthesis(Ref(*syntax))).Times(1);
+    EXPECT_CALL(perturb_helpers, perturb_helpers(Ref(*syntax))).Times(1);
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(_)).Times(0);
     sut.search_model(model, 1);
 }
 
@@ -239,7 +247,7 @@ TEST_F(ModelSearcherTest, IterationsCountOnAcrossSearches) {
 }
 
 TEST_F(ModelSearcherTest, AChosenLawPermilleOverridesTheDefault) {
-    searcher_t chosen = make_sut(1000);
+    searcher_t chosen = make_sut(1000, k_core_default_helper_permille);
     draws = {999};
     EXPECT_CALL(perturb_law, perturb_law(Ref(*syntax))).Times(1);
     EXPECT_CALL(perturb_synthesis, perturb_synthesis(_)).Times(0);
@@ -247,7 +255,7 @@ TEST_F(ModelSearcherTest, AChosenLawPermilleOverridesTheDefault) {
 }
 
 TEST_F(ModelSearcherTest, ALawPermilleOfZeroNeverAppliesALaw) {
-    searcher_t chosen = make_sut(0);
+    searcher_t chosen = make_sut(0, 0);
     draws = {0};
     EXPECT_CALL(perturb_law, perturb_law(_)).Times(0);
     EXPECT_CALL(perturb_synthesis, perturb_synthesis(Ref(*syntax))).Times(1);
@@ -293,4 +301,57 @@ TEST_F(ModelSearcherTest, TheSizeRecordedIsTheStoresNodeCountAfterTheMove) {
     });
     EXPECT_CALL(set_best, set_best(4, 1, std::string("printed")));
     sut.search_model(model, 1);
+}
+
+TEST_F(ModelSearcherTest, TheDefaultHelperPermilleIsFifty) {
+    EXPECT_EQ(k_core_default_helper_permille, 50u);
+}
+
+TEST_F(ModelSearcherTest, ADrawUnderTheLawAndHelperPermillesTogetherMakesAHelperMove) {
+    draws = {149};
+    EXPECT_CALL(perturb_helpers, perturb_helpers(Ref(*syntax))).Times(1);
+    EXPECT_CALL(perturb_law, perturb_law(_)).Times(0);
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(_)).Times(0);
+    sut.search_model(model, 1);
+}
+
+TEST_F(ModelSearcherTest, ADrawAtTheLawAndHelperPermillesTogetherReplacesACutBySynthesis) {
+    draws = {150};
+    EXPECT_CALL(perturb_helpers, perturb_helpers(_)).Times(0);
+    EXPECT_CALL(perturb_law, perturb_law(_)).Times(0);
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(Ref(*syntax))).Times(1);
+    sut.search_model(model, 1);
+}
+
+TEST_F(ModelSearcherTest, ADrawUnderTheLawPermilleAppliesALawAndMakesNoHelperMove) {
+    draws = {0};
+    EXPECT_CALL(perturb_helpers, perturb_helpers(_)).Times(0);
+    EXPECT_CALL(perturb_law, perturb_law(Ref(*syntax))).Times(1);
+    sut.search_model(model, 1);
+}
+
+TEST_F(ModelSearcherTest, AHelperPermilleOfZeroNeverMakesAHelperMove) {
+    searcher_t chosen = make_sut(k_core_default_law_permille, 0);
+    draws = {100};
+    EXPECT_CALL(perturb_helpers, perturb_helpers(_)).Times(0);
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(Ref(*syntax))).Times(1);
+    chosen.search_model(model, 1);
+}
+
+TEST_F(ModelSearcherTest, AChosenHelperPermilleMakesHelperMovesFromTheLawPermilleOn) {
+    searcher_t chosen = make_sut(0, 1000);
+    draws = {0, 999};
+    EXPECT_CALL(perturb_helpers, perturb_helpers(Ref(*syntax))).Times(2);
+    EXPECT_CALL(perturb_law, perturb_law(_)).Times(0);
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(_)).Times(0);
+    chosen.search_model(model, 2);
+}
+
+TEST_F(ModelSearcherTest, EachIterationMakesExactlyOneOfTheThreeMovesAsItsDrawSays) {
+    draws = {120, 0, 999};
+    InSequence order;
+    EXPECT_CALL(perturb_helpers, perturb_helpers(_));
+    EXPECT_CALL(perturb_law, perturb_law(_));
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(_));
+    sut.search_model(model, 3);
 }

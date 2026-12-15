@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "infrastructure/cut_copier.hpp"
 #include "infrastructure/cut_extractor.hpp"
 #include "infrastructure/cut_reader.hpp"
 #include "infrastructure/cut_replacer.hpp"
@@ -58,7 +59,8 @@ using neighbourhood_warmer_t = neighbourhood_warmer<reach_store, reach_store, re
 using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
                                           neighbourhood_warmer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
-using syntax_extractor_t = syntax_extractor<id_maker, definition_maker_t, syntax_replacer_t>;
+using cut_copier_t = cut_copier<id_maker, definition_maker_t>;
+using syntax_extractor_t = syntax_extractor<cut_copier_t, syntax_replacer_t>;
 using record_extractor_t = record_extractor<record_replacer>;
 using cut_extractor_t = cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t,
                                       slack_finder_t, syntax_extractor_t, record_extractor_t, trace, trace>;
@@ -101,7 +103,8 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     syntax_inliner_t syntax_inlining{ids, nodes, node_indexing, node_unindexing, warming};
     record_inliner record_inlining;
     call_inliner_t inliner{syntax_inlining, kept, evaluations, record_inlining, steps, kept, kept};
-    syntax_extractor_t syntax_extracting{ids, definitions, syntax_replacing};
+    cut_copier_t cut_copying{ids, definitions};
+    syntax_extractor_t syntax_extracting{cut_copying, syntax_replacing};
     record_extractor_t record_extracting{record_replacing};
     cut_extractor_t sut{regions, signatures, kept, evaluations, rows, slacks, syntax_extracting, record_extracting, kept,
                           kept};

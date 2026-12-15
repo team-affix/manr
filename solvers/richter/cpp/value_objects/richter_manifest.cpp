@@ -74,23 +74,33 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , candidate_chooser_(gain_finder_, random_source_, settings.temperature)
     , random_cut_maker_(reach_store_, reach_store_, reach_store_, random_source_, settings.cut_max_root_weight,
                         settings.cut_whole_subtree_permille, settings.cut_child_permille, settings.cut_max_depth)
+    , flat_heat_store_()
+    , uniform_cut_maker_(reach_store_, reach_store_, flat_heat_store_, random_source_, settings.cut_max_root_weight,
+                         settings.cut_whole_subtree_permille, settings.cut_child_permille, settings.cut_max_depth)
     , synthesis_perturber_(random_cut_maker_, cut_reader_, example_deduplicator_, candidate_collector_,
                            candidate_chooser_, candidate_writer_, node_cooler_)
     , record_extractor_(record_replacer_)
-    , syntax_extractor_(id_maker_, definition_maker_, syntax_replacer_)
+    , cut_copier_(id_maker_, definition_maker_)
+    , syntax_extractor_(cut_copier_, syntax_replacer_)
     , cut_extractor_(region_finder_, signature_finder_, trace_, evaluation_finder_, row_reader_, slack_finder_,
                      syntax_extractor_, record_extractor_, trace_, trace_)
-    , extraction_perturber_(random_cut_maker_, cut_extractor_, name_maker_)
-    , inlining_perturber_(reach_store_, reach_store_, call_inliner_, random_source_)
+    , helper_creator_(uniform_cut_maker_, cut_reader_, region_finder_, signature_finder_, cut_copier_,
+                      candidate_fitter_, cut_extractor_, cut_replacer_, name_maker_)
+    , helper_reuser_(reach_store_, uniform_cut_maker_, cut_reader_, example_deduplicator_, helper_synthesizer_,
+                     gain_finder_, candidate_writer_)
+    , helper_perturber_(helper_reuser_, helper_creator_, random_source_)
+    , inlining_perturber_(reach_store_, reach_store_, reach_store_, call_inliner_, random_source_, false)
+    , shared_inlining_perturber_(reach_store_, reach_store_, reach_store_, call_inliner_, random_source_, true)
     , law_matcher_(subtree_reader_)
     , law_applier_(reach_store_, reach_store_, law_matcher_, cut_reader_, term_writer_, definition_maker_, name_maker_,
                    gain_finder_, candidate_writer_, random_source_)
     , law_maker_(and_definition_, or_definition_, not_definition_, true_definition_, false_definition_)
-    , law_perturber_(law_applier_, inlining_perturber_, extraction_perturber_, random_source_, law_maker_.make_laws(),
+    , law_perturber_(law_applier_, inlining_perturber_, shared_inlining_perturber_, random_source_,
+                     law_maker_.make_laws(),
                      settings.growing_law_permille)
     , model_printer_()
     , best_model_store_()
     , model_searcher_(model_indexer_, vocabulary_store_, reach_store_, synthesis_perturber_, law_perturber_,
-                      reach_store_, model_printer_, best_model_store_, best_model_store_, random_source_,
-                      primitives_, settings.law_permille)
+                      helper_perturber_, reach_store_, model_printer_, best_model_store_, best_model_store_,
+                      random_source_, primitives_, settings.law_permille, settings.helper_permille)
     , accuracy_measurer_() {}
