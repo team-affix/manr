@@ -1,4 +1,3 @@
-#include <any>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -12,9 +11,9 @@ namespace {
 struct EvaluationFinderTest : public ::testing::Test {
     evaluation_finder sut;
     std::shared_ptr<const expression> found =
-        std::make_shared<const expression>(expression{.parameter_types = {}, .root = 1, .nodes = {}});
+        std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {1}, .nodes = {}});
     std::shared_ptr<const expression> other =
-        std::make_shared<const expression>(expression{.parameter_types = {}, .root = 5, .nodes = {}});
+        std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {5}, .nodes = {}});
     record from{.output = {}, .steps = 0, .evaluations = {}};
 
     static record make_record() { return record{.output = {}, .steps = 0, .evaluations = {}}; }

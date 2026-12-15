@@ -1,8 +1,8 @@
 #ifndef STEP_CHARGER_HPP
 #define STEP_CHARGER_HPP
 
-#include <any>
 #include <cstddef>
+#include <vector>
 #include "value_objects/evaluation.hpp"
 #include "value_objects/function_definition.hpp"
 
@@ -16,7 +16,7 @@ inline constexpr size_t k_call_steps = 1;
 // (extracting a cut) writes its step itself.
 struct step_charger {
     step_charger(function_definition::callable_t wrapped);
-    std::any operator()(record& owner, size_t& remaining_steps, const std::any* arguments) const;
+    bool operator()(record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) const;
 private:
     function_definition::callable_t wrapped_;
 };

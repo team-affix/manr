@@ -1,31 +1,26 @@
-#include <any>
 #include <memory>
 #include <string>
-#include <typeindex>
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/tracing_evaluator.hpp"
 #include "value_objects/evaluation_failure.hpp"
-#include "value_objects/function_value.hpp"
-#include "value_objects/type.hpp"
 
 namespace {
 
 // Each definition takes one step from the counter and charges it to its record, and notes its name when run.
-// e(int, int): 0 = subtract(1, 3), 1 = negate(2), 2 = param 0, 3 = param 1.
+// e(x0, x1): 0 = and(1, 3), 1 = not(2), 2 = param 0, 3 = param 1.
 struct TracingEvaluatorTest : public ::testing::Test {
     tracing_evaluator sut;
 
     std::vector<std::string> order;
-    type int_type{.content = std::type_index(typeid(int))};
-    std::shared_ptr<const function_definition> make_definition(std::string name,
+    std::shared_ptr<const function_definition> make_definition(std::string name, size_t parameter_count,
                                                                function_definition::callable_t computed) {
         return std::make_shared<const function_definition>(function_definition{
             .name = name,
-            .function_type = nullptr,
+            .parameter_count = parameter_count,
             .callable =
-                [this, name, computed](record& owner, size_t& remaining_steps, const std::any* arguments) {
+                [this, name, computed](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
                     order.push_back(name);
                     remaining_steps -= 1;
                     owner.steps += 1;
@@ -33,49 +28,64 @@ struct TracingEvaluatorTest : public ::testing::Test {
                 },
             .expression = nullptr});
     }
-    std::shared_ptr<const function_definition> subtract =
-        make_definition("subtract", [](record&, size_t&, const std::any* arguments) {
-            return std::any(std::any_cast<int>(arguments[0]) - std::any_cast<int>(arguments[1]));
+    std::shared_ptr<const function_definition> conjunction =
+        make_definition("and", 2, [](record&, size_t&, const std::vector<bool>& arguments) {
+            return arguments[0] && arguments[1];
         });
-    std::shared_ptr<const function_definition> negate =
-        make_definition("negate", [](record&, size_t&, const std::any* arguments) {
-            return std::any(-std::any_cast<int>(arguments[0]));
-        });
+    std::shared_ptr<const function_definition> negation =
+        make_definition("not", 1, [](record&, size_t&, const std::vector<bool>& arguments) { return !arguments[0]; });
     std::shared_ptr<const expression> e = std::make_shared<const expression>(
-        expression{.parameter_types = {&int_type, &int_type},
-                   .root = 0,
-                   .nodes = {{0, node{.content = node::call{.definition = subtract, .children = {1, 3}}}},
-                             {1, node{.content = node::call{.definition = negate, .children = {2}}}},
+        expression{.parameter_count = 2,
+                   .roots = {0},
+                   .nodes = {{0, node{.content = node::call{.definition = conjunction, .children = {1, 3}}}},
+                             {1, node{.content = node::call{.definition = negation, .children = {2}}}},
                              {2, node{.content = node::param{.index = 0}}},
                              {3, node{.content = node::param{.index = 1}}}}});
     size_t remaining_steps = 10;
 
     std::unique_ptr<evaluation> evaluate_e() {
-        return sut.evaluate(e, {std::any(4), std::any(9)}, remaining_steps);
+        return sut.evaluate(e, {false, true}, remaining_steps);
     }
 };
 
 }
 
-TEST_F(TracingEvaluatorTest, TheRootsRecordHoldsTheExpressionsValue) {
+TEST_F(TracingEvaluatorTest, TheRootsRecordHoldsTheExpressionsBit) {
     const std::unique_ptr<evaluation> made = evaluate_e();
-    EXPECT_EQ(std::any_cast<int>(made->records.at(0).output), -13);
+    EXPECT_TRUE(made->records.at(0).output);
 }
 
 TEST_F(TracingEvaluatorTest, EveryNodeGetsARecord) {
     const std::unique_ptr<evaluation> made = evaluate_e();
     ASSERT_EQ(made->records.size(), 4u);
-    EXPECT_EQ(std::any_cast<int>(made->records.at(1).output), -4);
-    EXPECT_EQ(std::any_cast<int>(made->records.at(2).output), 4);
-    EXPECT_EQ(std::any_cast<int>(made->records.at(3).output), 9);
+    EXPECT_TRUE(made->records.at(1).output);
+    EXPECT_FALSE(made->records.at(2).output);
+    EXPECT_TRUE(made->records.at(3).output);
+}
+
+TEST_F(TracingEvaluatorTest, EveryRootIsEvaluatedInOrder) {
+    const std::shared_ptr<const expression> two_roots = std::make_shared<const expression>(
+        expression{.parameter_count = 2,
+                   .roots = {0, 4},
+                   .nodes = {{0, node{.content = node::call{.definition = conjunction, .children = {1, 3}}}},
+                             {1, node{.content = node::call{.definition = negation, .children = {2}}}},
+                             {2, node{.content = node::param{.index = 0}}},
+                             {3, node{.content = node::param{.index = 1}}},
+                             {4, node{.content = node::call{.definition = negation, .children = {5}}}},
+                             {5, node{.content = node::param{.index = 1}}}}});
+    const std::unique_ptr<evaluation> made = sut.evaluate(two_roots, {false, true}, remaining_steps);
+    ASSERT_EQ(made->records.size(), 6u);
+    EXPECT_TRUE(made->records.at(0).output);
+    EXPECT_FALSE(made->records.at(4).output);
+    EXPECT_TRUE(made->records.at(5).output);
+    EXPECT_EQ(order, (std::vector<std::string>{"not", "and", "not"}));
+    EXPECT_EQ(remaining_steps, 7u);
 }
 
 TEST_F(TracingEvaluatorTest, TheEvaluationKeepsItsExpressionAndArguments) {
     const std::unique_ptr<evaluation> made = evaluate_e();
     EXPECT_EQ(made->expression, e);
-    ASSERT_EQ(made->arguments.size(), 2u);
-    EXPECT_EQ(std::any_cast<int>(made->arguments[0]), 4);
-    EXPECT_EQ(std::any_cast<int>(made->arguments[1]), 9);
+    EXPECT_EQ(made->arguments, (std::vector<bool>{false, true}));
 }
 
 TEST_F(TracingEvaluatorTest, TheEvaluationKeepsItsExpressionAlive) {
@@ -83,7 +93,7 @@ TEST_F(TracingEvaluatorTest, TheEvaluationKeepsItsExpressionAlive) {
     const std::unique_ptr<evaluation> made = evaluate_e();
     e.reset();
     EXPECT_FALSE(watched.expired());
-    EXPECT_EQ(made->expression->root, 0u);
+    EXPECT_EQ(made->expression->roots, (std::vector<node_id>{0}));
 }
 
 TEST_F(TracingEvaluatorTest, AParamTakesNoStepAndMakesNoEvaluation) {
@@ -105,34 +115,38 @@ TEST_F(TracingEvaluatorTest, TheCallsSpendTheCounter) {
 
 TEST_F(TracingEvaluatorTest, ChildrenAreRunBeforeTheirCall) {
     evaluate_e();
-    EXPECT_EQ(order, (std::vector<std::string>{"negate", "subtract"}));
+    EXPECT_EQ(order, (std::vector<std::string>{"not", "and"}));
 }
 
 TEST_F(TracingEvaluatorTest, ChildrenAreRunLeftToRight) {
+    const std::shared_ptr<const function_definition> disjunction =
+        make_definition("or", 2, [](record&, size_t&, const std::vector<bool>& arguments) {
+            return arguments[0] || arguments[1];
+        });
     const std::shared_ptr<const expression> both = std::make_shared<const expression>(
-        expression{.parameter_types = {&int_type},
-                   .root = 0,
-                   .nodes = {{0, node{.content = node::call{.definition = subtract, .children = {1, 3}}}},
-                             {1, node{.content = node::call{.definition = negate, .children = {2}}}},
+        expression{.parameter_count = 1,
+                   .roots = {0},
+                   .nodes = {{0, node{.content = node::call{.definition = conjunction, .children = {1, 3}}}},
+                             {1, node{.content = node::call{.definition = negation, .children = {2}}}},
                              {2, node{.content = node::param{.index = 0}}},
-                             {3, node{.content = node::call{.definition = subtract, .children = {4, 5}}}},
+                             {3, node{.content = node::call{.definition = disjunction, .children = {4, 5}}}},
                              {4, node{.content = node::param{.index = 0}}},
                              {5, node{.content = node::param{.index = 0}}}}});
-    sut.evaluate(both, {std::any(1)}, remaining_steps);
-    EXPECT_EQ(order, (std::vector<std::string>{"negate", "subtract", "subtract"}));
+    sut.evaluate(both, {true}, remaining_steps);
+    EXPECT_EQ(order, (std::vector<std::string>{"not", "or", "and"}));
 }
 
 TEST_F(TracingEvaluatorTest, ACallIsHandedItsOwnRecordWhichKeepsTheEvaluationsMadeThere) {
     const std::shared_ptr<const function_definition> nesting =
-        make_definition("nesting", [](record& owner, size_t&, const std::any*) {
+        make_definition("nesting", 0, [](record& owner, size_t&, const std::vector<bool>&) {
             owner.evaluations.push_back(
                 std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}}));
-            return std::any(0);
+            return false;
         });
     const std::shared_ptr<const expression> nested = std::make_shared<const expression>(expression{
-        .parameter_types = {},
-        .root = 0,
-        .nodes = {{0, node{.content = node::call{.definition = negate, .children = {1}}}},
+        .parameter_count = 0,
+        .roots = {0},
+        .nodes = {{0, node{.content = node::call{.definition = negation, .children = {1}}}},
                   {1, node{.content = node::call{.definition = nesting, .children = {}}}}}});
     const std::unique_ptr<evaluation> made = sut.evaluate(nested, {}, remaining_steps);
     EXPECT_EQ(made->records.at(1).evaluations.size(), 1u);
@@ -140,51 +154,27 @@ TEST_F(TracingEvaluatorTest, ACallIsHandedItsOwnRecordWhichKeepsTheEvaluationsMa
 }
 
 TEST_F(TracingEvaluatorTest, ACallWithNoChildrenRunsOnNoArguments) {
-    const std::shared_ptr<const function_definition> seven =
-        make_definition("seven", [](record&, size_t&, const std::any*) { return std::any(7); });
-    const std::shared_ptr<const expression> constant = std::make_shared<const expression>(expression{
-        .parameter_types = {}, .root = 0, .nodes = {{0, node{.content = node::call{.definition = seven, .children = {}}}}}});
-    const std::unique_ptr<evaluation> made = sut.evaluate(constant, {}, remaining_steps);
-    EXPECT_EQ(std::any_cast<int>(made->records.at(0).output), 7);
-}
-
-TEST_F(TracingEvaluatorTest, AReferenceGivesItsDefinitionAsAFunctionValueWithNothingCaptured) {
-    const std::shared_ptr<const expression> referring = std::make_shared<const expression>(expression{
-        .parameter_types = {}, .root = 0, .nodes = {{0, node{.content = node::reference{.definition = negate}}}}});
-    const std::unique_ptr<evaluation> made = sut.evaluate(referring, {}, remaining_steps);
-    const function_value& output = std::any_cast<const function_value&>(made->records.at(0).output);
-    EXPECT_EQ(output.definition, negate);
-    EXPECT_TRUE(output.captured.empty());
-    EXPECT_EQ(made->records.at(0).steps, 0u);
-    EXPECT_EQ(remaining_steps, 10u);
-}
-
-TEST_F(TracingEvaluatorTest, AReferenceIsHandedToItsCallAsAFunctionValue) {
-    const std::shared_ptr<const function_definition> apply =
-        make_definition("apply", [](record& owner, size_t& steps, const std::any* arguments) {
-            const function_value& applied = std::any_cast<const function_value&>(arguments[0]);
-            return applied.definition->callable(owner, steps, &arguments[1]);
+    const std::shared_ptr<const function_definition> truth =
+        make_definition("true", 0, [](record&, size_t&, const std::vector<bool>& arguments) {
+            return arguments.empty();
         });
-    const std::shared_ptr<const expression> applying = std::make_shared<const expression>(
-        expression{.parameter_types = {&int_type},
-                   .root = 0,
-                   .nodes = {{0, node{.content = node::call{.definition = apply, .children = {1, 2}}}},
-                             {1, node{.content = node::reference{.definition = negate}}},
-                             {2, node{.content = node::param{.index = 0}}}}});
-    const std::unique_ptr<evaluation> made = sut.evaluate(applying, {std::any(3)}, remaining_steps);
-    EXPECT_EQ(std::any_cast<int>(made->records.at(0).output), -3);
-    EXPECT_EQ(made->records.at(0).steps, 2u);
+    const std::shared_ptr<const expression> constant = std::make_shared<const expression>(
+        expression{.parameter_count = 0,
+                   .roots = {0},
+                   .nodes = {{0, node{.content = node::call{.definition = truth, .children = {}}}}}});
+    const std::unique_ptr<evaluation> made = sut.evaluate(constant, {}, remaining_steps);
+    EXPECT_TRUE(made->records.at(0).output);
 }
 
 TEST_F(TracingEvaluatorTest, AFailingCallAbandonsTheEvaluation) {
     const std::shared_ptr<const function_definition> failing =
-        make_definition("failing", [](record&, size_t&, const std::any*) -> std::any {
+        make_definition("failing", 0, [](record&, size_t&, const std::vector<bool>&) -> bool {
             throw evaluation_failure{.reason = evaluation_failure::reason_t::size_limit_exceeded};
         });
     const std::shared_ptr<const expression> failed = std::make_shared<const expression>(expression{
-        .parameter_types = {},
-        .root = 0,
-        .nodes = {{0, node{.content = node::call{.definition = negate, .children = {1}}}},
+        .parameter_count = 0,
+        .roots = {0},
+        .nodes = {{0, node{.content = node::call{.definition = negation, .children = {1}}}},
                   {1, node{.content = node::call{.definition = failing, .children = {}}}}}});
     EXPECT_THROW(sut.evaluate(failed, {}, remaining_steps), evaluation_failure);
     EXPECT_EQ(order, (std::vector<std::string>{"failing"}));

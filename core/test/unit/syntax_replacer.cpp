@@ -27,12 +27,12 @@ struct SyntaxReplacerTest : public ::testing::Test {
     syntax_replacer<NiceMock<MockMakeId>, NiceMock<MockReplaceNode>> sut{make_id, replace_node};
     std::shared_ptr<const function_definition> named = make_definition("f");
     std::shared_ptr<const function_definition> candidate = make_definition("candidate");
-    expression replaced_expression{.parameter_types = {nullptr, nullptr}, .root = 5, .nodes = {}};
+    expression replaced_expression{.parameter_count = 2, .roots = {5}, .nodes = {}};
     node_id next_id = 100;
 
     static std::shared_ptr<const function_definition> make_definition(const char* name) {
         return std::make_shared<const function_definition>(
-            function_definition{.name = name, .function_type = nullptr, .callable = {}, .expression = nullptr});
+            function_definition{.name = name, .parameter_count = 0, .callable = {}, .expression = nullptr});
     }
     void SetUp() override {
         replaced_expression.nodes.emplace(1, node{.content = node::param{.index = 0}});
@@ -87,7 +87,7 @@ TEST_F(SyntaxReplacerTest, ACutReadingTheArgumentsGetsANewParamNodePerParameterA
 }
 
 TEST_F(SyntaxReplacerTest, ACutReadingTheArgumentsOfAnExpressionWithoutParametersGetsNoParamNodes) {
-    replaced_expression.parameter_types.clear();
+    replaced_expression.parameter_count = 0;
     const cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1}};
     const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
     EXPECT_EQ(sut.replace_syntax(replaced, region, candidate), (cut_call{.call_node = 100, .param_nodes = {}}));

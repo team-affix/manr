@@ -19,10 +19,7 @@ void expression_finder::visit_expression(expression& visited, const id_set_t& ig
     for (const auto& [id, inner] : visited.nodes) {
         if (ignored.contains(id)) continue;
         const node::call* call = std::get_if<node::call>(&inner.content);
-        const node::reference* reference = std::get_if<node::reference>(&inner.content);
-        const function_definition* named = call != nullptr ? call->definition.get() : nullptr;
-        if (reference != nullptr) named = reference->definition.get();
-        if (named == nullptr || named->expression == nullptr) continue;
-        visit_expression(*named->expression, ignored, seen, found);
+        if (call == nullptr || call->definition->expression == nullptr) continue;
+        visit_expression(*call->definition->expression, ignored, seen, found);
     }
 }

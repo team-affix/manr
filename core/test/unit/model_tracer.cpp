@@ -1,4 +1,3 @@
-#include <any>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -14,8 +13,8 @@ using ::testing::NiceMock;
 using ::testing::Ref;
 using ::testing::StrictMock;
 
-struct MockFitExample {
-    MOCK_METHOD(std::optional<record>, fit_example, (const function_definition&, const example&, size_t&), (const));
+struct MockFitSample {
+    MOCK_METHOD(std::optional<record>, fit_sample, (const function_definition&, const sample&, size_t&), (const));
 };
 struct MockSetBudget {
     MOCK_METHOD(void, set_budget, (size_t));
@@ -25,112 +24,117 @@ struct MockSetRecords {
 };
 
 struct ModelTracerTest : public ::testing::Test {
-    NiceMock<MockFitExample> fit_example;
+    NiceMock<MockFitSample> fit_sample;
     NiceMock<MockSetBudget> set_budget;
     NiceMock<MockSetRecords> set_records;
-    model_tracer<NiceMock<MockFitExample>, NiceMock<MockSetBudget>, NiceMock<MockSetRecords>> sut{
-        fit_example, set_budget, set_records};
+    model_tracer<NiceMock<MockFitSample>, NiceMock<MockSetBudget>, NiceMock<MockSetRecords>> sut{
+        fit_sample, set_budget, set_records};
 
-    function_definition model{.name = "model", .function_type = nullptr, .callable = {}, .expression = nullptr};
-    std::vector<example> examples{example{.inputs = {std::any(1)}, .output = std::any(2)},
-                                  example{.inputs = {std::any(5)}, .output = std::any(6)},
-                                  example{.inputs = {std::any(3)}, .output = std::any(4)}};
+    function_definition model{.name = "model", .parameter_count = 2, .callable = {}, .expression = nullptr};
+    // Each sample's inputs spell, as a binary number, how many steps fitting it spends: 1, 3 and 2.
+    std::vector<sample> samples{sample{.inputs = {false, true}, .outputs = {true}},
+                                sample{.inputs = {true, true}, .outputs = {false}},
+                                sample{.inputs = {true, false}, .outputs = {true}}};
 
-    // Fits every example, spending as many steps as its input; an example whose input is `refused` fails.
-    void fit_all_but(int refused) {
-        ON_CALL(fit_example, fit_example(_, _, _))
-            .WillByDefault([refused](const function_definition&, const example& seen, size_t& remaining_steps) {
-                const int input = std::any_cast<int>(seen.inputs[0]);
-                remaining_steps -= input;
-                if (input == refused) return std::optional<record>();
-                return std::optional<record>(record{.output = seen.output, .steps = size_t(input), .evaluations = {}});
+    static size_t find_cost(const sample& seen) {
+        return (seen.inputs[0] ? 2 : 0) + (seen.inputs[1] ? 1 : 0);
+    }
+
+    // Fits every sample, spending its cost; the sample costing `refused` fails.
+    void fit_all_but(size_t refused) {
+        ON_CALL(fit_sample, fit_sample(_, _, _))
+            .WillByDefault([refused](const function_definition&, const sample& seen, size_t& remaining_steps) {
+                const size_t cost = find_cost(seen);
+                remaining_steps -= cost;
+                if (cost == refused) return std::optional<record>();
+                return std::optional<record>(record{.output = seen.outputs[0], .steps = cost, .evaluations = {}});
             });
     }
 };
 
 }
 
-TEST_F(ModelTracerTest, EveryExampleIsFitOnTheModelInOrder) {
+TEST_F(ModelTracerTest, EverySampleIsFitOnTheModelInOrder) {
     fit_all_but(0);
     InSequence in_order;
-    for (const example& seen : examples)
-        EXPECT_CALL(fit_example, fit_example(Ref(model), Ref(seen), _));
-    sut.trace_model(model, examples, 50);
+    for (const sample& seen : samples)
+        EXPECT_CALL(fit_sample, fit_sample(Ref(model), Ref(seen), _));
+    sut.trace_model(model, samples, 50);
 }
 
-TEST_F(ModelTracerTest, EachExampleHasItsOwnFullBudget) {
+TEST_F(ModelTracerTest, EachSampleHasItsOwnFullBudget) {
     std::vector<size_t> budgets;
-    EXPECT_CALL(fit_example, fit_example(_, _, _))
+    EXPECT_CALL(fit_sample, fit_sample(_, _, _))
         .Times(3)
-        .WillRepeatedly([&budgets](const function_definition&, const example& seen, size_t& remaining_steps) {
+        .WillRepeatedly([&budgets](const function_definition&, const sample& seen, size_t& remaining_steps) {
             budgets.push_back(remaining_steps);
             remaining_steps = 0;
-            return std::optional<record>(record{.output = seen.output, .steps = 0, .evaluations = {}});
+            return std::optional<record>(record{.output = seen.outputs[0], .steps = 0, .evaluations = {}});
         });
-    sut.trace_model(model, examples, 50);
+    sut.trace_model(model, samples, 50);
     EXPECT_EQ(budgets, (std::vector<size_t>{50, 50, 50}));
 }
 
-TEST_F(ModelTracerTest, WithNoBudgetGivenEachExampleHasTheDefault) {
-    EXPECT_CALL(fit_example, fit_example(_, _, _))
+TEST_F(ModelTracerTest, WithNoBudgetGivenEachSampleHasTheDefault) {
+    EXPECT_CALL(fit_sample, fit_sample(_, _, _))
         .Times(3)
-        .WillRepeatedly([](const function_definition&, const example& seen, size_t& remaining_steps) {
+        .WillRepeatedly([](const function_definition&, const sample& seen, size_t& remaining_steps) {
             EXPECT_EQ(remaining_steps, k_core_default_budget);
-            return std::optional<record>(record{.output = seen.output, .steps = 0, .evaluations = {}});
+            return std::optional<record>(record{.output = seen.outputs[0], .steps = 0, .evaluations = {}});
         });
     EXPECT_CALL(set_budget, set_budget(k_core_default_budget));
-    EXPECT_TRUE(sut.trace_model(model, examples));
+    EXPECT_TRUE(sut.trace_model(model, samples));
 }
 
-TEST_F(ModelTracerTest, WhenEveryExampleFitsItSucceeds) {
+TEST_F(ModelTracerTest, WhenEverySampleFitsItSucceeds) {
     fit_all_but(0);
-    EXPECT_TRUE(sut.trace_model(model, examples, 50));
+    EXPECT_TRUE(sut.trace_model(model, samples, 50));
 }
 
-TEST_F(ModelTracerTest, WhenEveryExampleFitsTheBudgetIsSet) {
+TEST_F(ModelTracerTest, WhenEverySampleFitsTheBudgetIsSet) {
     fit_all_but(0);
     EXPECT_CALL(set_budget, set_budget(50));
-    sut.trace_model(model, examples, 50);
+    sut.trace_model(model, samples, 50);
 }
 
-TEST_F(ModelTracerTest, WhenEveryExampleFitsTheRecordsAreSetOnePerExampleInOrder) {
+TEST_F(ModelTracerTest, WhenEverySampleFitsTheRecordsAreSetOnePerSampleInOrder) {
     fit_all_but(0);
     EXPECT_CALL(set_records, set_records(_)).WillOnce([](std::vector<record> records) {
         ASSERT_EQ(records.size(), 3u);
-        EXPECT_EQ(std::any_cast<int>(records[0].output), 2);
+        EXPECT_TRUE(records[0].output);
         EXPECT_EQ(records[0].steps, 1u);
-        EXPECT_EQ(std::any_cast<int>(records[1].output), 6);
-        EXPECT_EQ(records[1].steps, 5u);
-        EXPECT_EQ(std::any_cast<int>(records[2].output), 4);
-        EXPECT_EQ(records[2].steps, 3u);
+        EXPECT_FALSE(records[1].output);
+        EXPECT_EQ(records[1].steps, 3u);
+        EXPECT_TRUE(records[2].output);
+        EXPECT_EQ(records[2].steps, 2u);
     });
-    sut.trace_model(model, examples, 50);
+    sut.trace_model(model, samples, 50);
 }
 
-TEST_F(ModelTracerTest, WhenAnExampleDoesNotFitItFails) {
-    fit_all_but(5);
-    EXPECT_FALSE(sut.trace_model(model, examples, 50));
+TEST_F(ModelTracerTest, WhenASampleDoesNotFitItFails) {
+    fit_all_but(3);
+    EXPECT_FALSE(sut.trace_model(model, samples, 50));
 }
 
-TEST_F(ModelTracerTest, WhenAnExampleDoesNotFitNothingIsKept) {
+TEST_F(ModelTracerTest, WhenASampleDoesNotFitNothingIsKept) {
     StrictMock<MockSetBudget> strict_budget;
     StrictMock<MockSetRecords> strict_records;
-    model_tracer<NiceMock<MockFitExample>, StrictMock<MockSetBudget>, StrictMock<MockSetRecords>> strict_sut{
-        fit_example, strict_budget, strict_records};
-    fit_all_but(3);
-    EXPECT_FALSE(strict_sut.trace_model(model, examples, 50));
+    model_tracer<NiceMock<MockFitSample>, StrictMock<MockSetBudget>, StrictMock<MockSetRecords>> strict_sut{
+        fit_sample, strict_budget, strict_records};
+    fit_all_but(2);
+    EXPECT_FALSE(strict_sut.trace_model(model, samples, 50));
 }
 
-TEST_F(ModelTracerTest, TheExamplesAfterOneThatDoesNotFitAreNotFit) {
+TEST_F(ModelTracerTest, TheSamplesAfterOneThatDoesNotFitAreNotFit) {
     fit_all_but(1);
-    EXPECT_CALL(fit_example, fit_example(_, Ref(examples[0]), _));
-    EXPECT_CALL(fit_example, fit_example(_, Ref(examples[1]), _)).Times(0);
-    EXPECT_CALL(fit_example, fit_example(_, Ref(examples[2]), _)).Times(0);
-    sut.trace_model(model, examples, 50);
+    EXPECT_CALL(fit_sample, fit_sample(_, Ref(samples[0]), _));
+    EXPECT_CALL(fit_sample, fit_sample(_, Ref(samples[1]), _)).Times(0);
+    EXPECT_CALL(fit_sample, fit_sample(_, Ref(samples[2]), _)).Times(0);
+    sut.trace_model(model, samples, 50);
 }
 
-TEST_F(ModelTracerTest, WithNoExamplesItSucceedsAndSetsNoRecords) {
-    EXPECT_CALL(fit_example, fit_example(_, _, _)).Times(0);
+TEST_F(ModelTracerTest, WithNoSamplesItSucceedsAndSetsNoRecords) {
+    EXPECT_CALL(fit_sample, fit_sample(_, _, _)).Times(0);
     EXPECT_CALL(set_budget, set_budget(50));
     EXPECT_CALL(set_records, set_records(_)).WillOnce([](std::vector<record> records) {
         EXPECT_TRUE(records.empty());

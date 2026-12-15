@@ -44,7 +44,7 @@ extracted_cut SYNTAX_EXTRACTOR::extract_syntax(const cut& extracted, const cut_r
                                                const function_signature& signature, std::string name) {
     const expression& source = *extracted.expression;
     const std::shared_ptr<expression> helper_expression = std::make_shared<expression>(
-        expression{.parameter_types = signature.parameter_types, .root = 0, .nodes = {}});
+        expression{.parameter_count = signature.parameter_count, .roots = {}, .nodes = {}});
     extracted_cut made{.helper = nullptr, .call = {}, .copied = {}, .edge_params = {}};
     // An edge becomes the helper's param of its place among the edges.
     std::unordered_map<node_id, node_id> copies;
@@ -68,7 +68,7 @@ extracted_cut SYNTAX_EXTRACTOR::extract_syntax(const cut& extracted, const cut_r
                 child = copies.at(child);
         helper_expression->nodes.emplace(copy, std::move(content));
     }
-    helper_expression->root = copies.at(extracted.root);
+    helper_expression->roots.push_back(copies.at(extracted.root));
     made.helper = make_definition_.make_definition(std::move(name), helper_expression);
     made.call = replace_syntax_.replace_syntax(extracted, region, made.helper);
     return made;

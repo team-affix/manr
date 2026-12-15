@@ -1,4 +1,3 @@
-#include <any>
 #include <memory>
 #include <vector>
 #include <gmock/gmock.h>
@@ -16,13 +15,13 @@ struct MockCountSteps {
     MOCK_METHOD(size_t, count_steps, (const record&), (const));
 };
 
-// A cut of node 3 over edges 1 and 2, inside an expression whose root is 5. Each evaluation gives node N the output
-// N * 10 + its own index and has two arguments; the step counter gives a record its own `steps`.
+// A cut of node 3 over edges 1 and 2, inside an expression whose root is 5. The evaluation at index I gives node N
+// the output "N + I is odd" and has the arguments (I is 0, I is 1); the step counter gives a record its own `steps`.
 struct RowReaderTest : public ::testing::Test {
     NiceMock<MockCountSteps> count_steps;
     row_reader<NiceMock<MockCountSteps>> sut{count_steps};
     std::shared_ptr<const expression> read_expression =
-        std::make_shared<const expression>(expression{.parameter_types = {}, .root = 5, .nodes = {}});
+        std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {5}, .nodes = {}});
     cut read{.expression = nullptr, .root = 3, .frontier = {1, 2}};
     record root{.output = {}, .steps = 0, .evaluations = {}};
     evaluation first = make_evaluation(0);
@@ -32,18 +31,10 @@ struct RowReaderTest : public ::testing::Test {
         ON_CALL(count_steps, count_steps(_)).WillByDefault([](const record& counted) { return counted.steps; });
     }
     evaluation make_evaluation(int index) const {
-        evaluation made{.expression = read_expression, .arguments = {std::any(100 + index), std::any(200 + index)},
-                        .records = {}};
+        evaluation made{.expression = read_expression, .arguments = {index == 0, index == 1}, .records = {}};
         for (const node_id id : {1, 2, 3, 4, 5})
-            made.records.emplace(id, record{.output = std::any(static_cast<int>(id) * 10 + index),
-                                            .steps = id, .evaluations = {}});
+            made.records.emplace(id, record{.output = (id + index) % 2 == 1, .steps = id, .evaluations = {}});
         return made;
-    }
-    static std::vector<int> inputs_of(const cut_row& row) {
-        std::vector<int> inputs;
-        for (const std::any& input : row.example.inputs)
-            inputs.push_back(std::any_cast<int>(input));
-        return inputs;
     }
 };
 
@@ -68,17 +59,17 @@ TEST_F(RowReaderTest, ARowSawTheEdgesOutputsAndGaveTheRootsOutput) {
     const cut_region region{.interior = {3}, .edges = {2, 1}, .reads_arguments = false};
     const std::vector<cut_row> rows = sut.read_rows(read, region, root, {&first, &second});
     ASSERT_EQ(rows.size(), 2u);
-    EXPECT_EQ(inputs_of(rows[0]), (std::vector<int>{20, 10}));
-    EXPECT_EQ(std::any_cast<int>(rows[0].example.output), 30);
-    EXPECT_EQ(inputs_of(rows[1]), (std::vector<int>{21, 11}));
-    EXPECT_EQ(std::any_cast<int>(rows[1].example.output), 31);
+    EXPECT_EQ(rows[0].example.inputs, (std::vector<bool>{false, true}));
+    EXPECT_TRUE(rows[0].example.output);
+    EXPECT_EQ(rows[1].example.inputs, (std::vector<bool>{true, false}));
+    EXPECT_FALSE(rows[1].example.output);
 }
 
 TEST_F(RowReaderTest, ACutReadingTheArgumentsSeesTheEvaluationsArgumentsAfterItsEdges) {
     const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
     const std::vector<cut_row> rows = sut.read_rows(read, region, root, {&second});
     ASSERT_EQ(rows.size(), 1u);
-    EXPECT_EQ(inputs_of(rows[0]), (std::vector<int>{11, 101, 201}));
+    EXPECT_EQ(rows[0].example.inputs, (std::vector<bool>{false, false, true}));
 }
 
 TEST_F(RowReaderTest, ACutWithNoInputsSeesNothing) {

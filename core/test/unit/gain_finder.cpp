@@ -32,8 +32,8 @@ struct GainFinderTest : public ::testing::Test {
     std::shared_ptr<const function_definition> g = make_definition("g", nullptr);
     std::shared_ptr<const function_definition> h = make_definition("h", nullptr);
     std::shared_ptr<const function_definition> zero = make_definition("zero", nullptr);
-    expression model{.parameter_types = {nullptr},
-                     .root = 10,
+    expression model{.parameter_count = 1,
+                     .roots = {10},
                      .nodes = {{10, make_call(f, {11, 12, 13})},
                                {11, make_call(g, {14})},
                                {12, make_param(0)},
@@ -41,15 +41,15 @@ struct GainFinderTest : public ::testing::Test {
                                {14, make_call(zero, {})}}};
     traced_cut traced{.cut = cut{.expression = &model, .root = 10, .frontier = {11, 12}},
                       .region = cut_region{.interior = {10, 13}, .edges = {11, 12}, .reads_arguments = true},
-                      .signature = function_signature{.parameter_types = {}, .return_type = nullptr},
+                      .signature = function_signature{.parameter_count = 3},
                       .rows = {}};
-    expression three_node_helper{.parameter_types = {},
-                                 .root = 30,
+    expression three_node_helper{.parameter_count = 0,
+                                 .roots = {30},
                                  .nodes = {{30, make_call(f, {31, 32})},
                                            {31, make_call(zero, {})},
                                            {32, make_call(zero, {})}}};
-    expression four_node_helper{.parameter_types = {},
-                                .root = 40,
+    expression four_node_helper{.parameter_count = 0,
+                                .roots = {40},
                                 .nodes = {{40, make_call(f, {41, 42, 43})},
                                           {41, make_call(zero, {})},
                                           {42, make_call(zero, {})},
@@ -62,7 +62,7 @@ struct GainFinderTest : public ::testing::Test {
     static std::shared_ptr<const function_definition> make_definition(const char* name,
                                                                       std::shared_ptr<expression> defined) {
         return std::make_shared<const function_definition>(
-            function_definition{.name = name, .function_type = nullptr, .callable = {}, .expression = defined});
+            function_definition{.name = name, .parameter_count = 0, .callable = {}, .expression = defined});
     }
     static node make_call(std::shared_ptr<const function_definition> called, std::vector<node_id> children) {
         return node{.content = node::call{.definition = std::move(called), .children = std::move(children)}};
@@ -80,8 +80,8 @@ struct GainFinderTest : public ::testing::Test {
         }
         nodes.emplace(100, make_call(h, children));
         return make_definition("candidate", std::make_shared<expression>(expression{
-                                                .parameter_types = {nullptr, nullptr, nullptr},
-                                                .root = 100,
+                                                .parameter_count = 3,
+                                                .roots = {100},
                                                 .nodes = std::move(nodes)}));
     }
 };

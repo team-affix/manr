@@ -53,7 +53,7 @@ std::optional<inlined_call> SYNTAX_INLINER::try_inline_syntax(expression& caller
     }
     inlined_call inlined{.copied = {}, .duplicated = {}, .erased = {}};
     std::vector<size_t> reads_left = reads;
-    const node_id root = copy_node(*callee, caller, callee->root, call.children, reads_left, inlined);
+    const node_id root = copy_node(*callee, caller, callee->roots.front(), call.children, reads_left, inlined);
     replace_node_.replace_node(caller, call_node, root);
     caller.nodes.erase(call_node);
     for (size_t index = 0; index < reads.size(); ++index)

@@ -24,14 +24,14 @@ struct CutFinderTest : public ::testing::Test {
     std::shared_ptr<const function_definition> f = make_definition("f");
     std::shared_ptr<const function_definition> g = make_definition("g");
     std::shared_ptr<const function_definition> h = make_definition("h");
-    expression model{.parameter_types = {nullptr},
-                     .root = 1,
+    expression model{.parameter_count = 1,
+                     .roots = {1},
                      .nodes = {{1, make_call(f, {2, 3})},
                                {2, make_call(g, {4})},
                                {3, node{.content = node::param{.index = 0}}},
                                {4, node{.content = node::param{.index = 0}}}}};
-    expression helper{.parameter_types = {nullptr},
-                      .root = 10,
+    expression helper{.parameter_count = 1,
+                      .roots = {10},
                       .nodes = {{10, make_call(h, {11})}, {11, node{.content = node::param{.index = 0}}}}};
 
     void SetUp() override {
@@ -39,7 +39,7 @@ struct CutFinderTest : public ::testing::Test {
     }
     static std::shared_ptr<const function_definition> make_definition(const char* name) {
         return std::make_shared<const function_definition>(
-            function_definition{.name = name, .function_type = nullptr, .callable = {}, .expression = nullptr});
+            function_definition{.name = name, .parameter_count = 0, .callable = {}, .expression = nullptr});
     }
     static node make_call(std::shared_ptr<const function_definition> called, std::vector<node_id> children) {
         return node{.content = node::call{.definition = std::move(called), .children = std::move(children)}};
@@ -98,10 +98,10 @@ TEST_F(CutFinderTest, CutsOfEveryReachedExpressionAreFoundInTheFindersOrder) {
 }
 
 TEST_F(CutFinderTest, LeavesRootNoCut) {
-    expression leaves{.parameter_types = {},
-                      .root = 20,
+    expression leaves{.parameter_count = 1,
+                      .roots = {20},
                       .nodes = {{20, make_call(f, {})},
-                                {21, node{.content = node::reference{.definition = g}}},
+                                {21, make_call(g, {})},
                                 {22, node{.content = node::param{.index = 0}}}}};
     ON_CALL(find_expressions, find_expressions(_, _)).WillByDefault(Return(std::vector<expression*>{&leaves}));
     EXPECT_TRUE(sut.find_cuts(leaves, 4, 16).empty());

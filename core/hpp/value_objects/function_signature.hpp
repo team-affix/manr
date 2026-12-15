@@ -2,14 +2,12 @@
 #define FUNCTION_SIGNATURE_HPP
 
 #include <compare>
-#include <vector>
+#include <cstddef>
 
-struct type;
-
-// The types a function takes and the type it returns. Types are interned, so they are named and compared by address.
+// What a function takes: how many bits. Every value is one bit, so a function takes bits and returns one bit, and
+// how many it takes is all that tells two functions' shapes apart.
 struct function_signature {
-    std::vector<const type*> parameter_types;
-    const type* return_type;
+    size_t parameter_count;
     auto operator<=>(const function_signature&) const = default;
 };
 

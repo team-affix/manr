@@ -41,7 +41,7 @@ std::optional<long long> GAIN_FINDER::find_gain(const traced_cut& traced, const 
     if (candidate.expression == nullptr) return std::nullopt;
     const expression& cut_expression = *traced.cut.expression;
     const std::vector<node_id>& edges = traced.region.edges;
-    std::vector<size_t> reads(candidate.expression->parameter_types.size(), 0);
+    std::vector<size_t> reads(candidate.expression->parameter_count, 0);
     long long added = 0;
     for (const auto& [id, inner] : candidate.expression->nodes) {
         const node::param* param = std::get_if<node::param>(&inner.content);

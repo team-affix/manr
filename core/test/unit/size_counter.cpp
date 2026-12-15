@@ -19,13 +19,13 @@ struct SizeCounterTest : public ::testing::Test {
     MockFindExpressions find_expressions;
     size_counter<MockFindExpressions> sut{find_expressions};
 
-    expression model{.parameter_types = {nullptr},
-                     .root = 1,
+    expression model{.parameter_count = 1,
+                     .roots = {1},
                      .nodes = {{1, node{.content = node::param{.index = 0}}},
                                {2, node{.content = node::param{.index = 0}}},
                                {3, node{.content = node::param{.index = 0}}}}};
-    expression helper{.parameter_types = {nullptr},
-                      .root = 10,
+    expression helper{.parameter_count = 1,
+                      .roots = {10},
                       .nodes = {{10, node{.content = node::param{.index = 0}}},
                                 {11, node{.content = node::param{.index = 0}}}}};
 };

@@ -8,22 +8,22 @@
 namespace {
 
 // `target` is the expression something is put into. Definitions are built with an expression of one node, which is
-// a param, a call to the given definitions, or a reference to one. Types and callables are never read.
+// a param or a call to the given definitions. Callables are never read.
 struct CycleDetectorTest : public ::testing::Test {
     cycle_detector sut;
     std::shared_ptr<expression> target =
-        std::make_shared<expression>(expression{.parameter_types = {}, .root = 1, .nodes = {}});
+        std::make_shared<expression>(expression{.parameter_count = 0, .roots = {1}, .nodes = {}});
     std::shared_ptr<const function_definition> primitive = std::make_shared<const function_definition>(
-        function_definition{.name = "primitive", .function_type = nullptr, .callable = {}, .expression = nullptr});
+        function_definition{.name = "primitive", .parameter_count = 0, .callable = {}, .expression = nullptr});
     std::shared_ptr<const function_definition> defined_by_target = std::make_shared<const function_definition>(
-        function_definition{.name = "target", .function_type = nullptr, .callable = {}, .expression = target});
+        function_definition{.name = "target", .parameter_count = 0, .callable = {}, .expression = target});
 
     static std::shared_ptr<function_definition> make_defined(node content) {
         std::shared_ptr<expression> defining =
-            std::make_shared<expression>(expression{.parameter_types = {}, .root = 1, .nodes = {}});
+            std::make_shared<expression>(expression{.parameter_count = 0, .roots = {1}, .nodes = {}});
         defining->nodes.emplace(1, std::move(content));
         return std::make_shared<function_definition>(
-            function_definition{.name = "defined", .function_type = nullptr, .callable = {}, .expression = defining});
+            function_definition{.name = "defined", .parameter_count = 0, .callable = {}, .expression = defining});
     }
     static node make_call(std::shared_ptr<const function_definition> called, std::vector<node_id> children) {
         return node{.content = node::call{.definition = std::move(called), .children = std::move(children)}};
@@ -55,22 +55,9 @@ TEST_F(CycleDetectorTest, ADefinitionCallingTheExpressionsDefinitionMakesACycle)
     EXPECT_TRUE(sut.detect_cycle(*placed, target.get()));
 }
 
-TEST_F(CycleDetectorTest, ADefinitionReferencingTheExpressionsDefinitionMakesACycle) {
-    const std::shared_ptr<function_definition> placed =
-        make_defined(node{.content = node::reference{.definition = defined_by_target}});
-    EXPECT_TRUE(sut.detect_cycle(*placed, target.get()));
-}
-
-TEST_F(CycleDetectorTest, ADefinitionReferencingAPrimitiveMakesNoCycle) {
-    const std::shared_ptr<function_definition> placed =
-        make_defined(node{.content = node::reference{.definition = primitive}});
-    EXPECT_FALSE(sut.detect_cycle(*placed, target.get()));
-}
-
 TEST_F(CycleDetectorTest, ACycleReachedSeveralDefinitionsDownIsDetected) {
     const std::shared_ptr<function_definition> lower = make_defined(make_call(defined_by_target, {}));
-    const std::shared_ptr<function_definition> middle =
-        make_defined(node{.content = node::reference{.definition = lower}});
+    const std::shared_ptr<function_definition> middle = make_defined(make_call(lower, {}));
     const std::shared_ptr<function_definition> placed = make_defined(make_call(middle, {}));
     EXPECT_TRUE(sut.detect_cycle(*placed, target.get()));
 }

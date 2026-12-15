@@ -34,10 +34,10 @@ struct ReducerTest : public ::testing::Test {
     reducer<NiceMock<MockFindStep>, NiceMock<MockReplaceCut>, NiceMock<MockTryInlineCall>> sut{
         find_step, replace_cut, try_inline_call};
 
-    expression model{.parameter_types = {}, .root = 1, .nodes = {}};
-    expression arm{.parameter_types = {}, .root = 2, .nodes = {}};
+    expression model{.parameter_count = 0, .roots = {1}, .nodes = {}};
+    expression arm{.parameter_count = 0, .roots = {2}, .nodes = {}};
     std::shared_ptr<const function_definition> candidate = std::make_shared<const function_definition>(
-        function_definition{.name = "candidate", .function_type = nullptr, .callable = {}, .expression = nullptr});
+        function_definition{.name = "candidate", .parameter_count = 0, .callable = {}, .expression = nullptr});
     size_t steps_left;
     size_t steps_given;
     std::vector<std::shared_ptr<const function_definition>> replaced_candidates;

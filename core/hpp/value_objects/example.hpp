@@ -1,14 +1,15 @@
 #ifndef EXAMPLE_HPP
 #define EXAMPLE_HPP
 
-#include <any>
+#include <compare>
 #include <vector>
 
-// One row of a data set: inputs, and the output they must give. A data set is a vector of these; it is all that
-// passes between reduction and synthesis. Values are opaque here, so it has no `operator<=>`.
+// One row a function of one bit must fit: input bits, and the bit they must give. A cut's rows and a synthesizer's
+// data are vectors of these.
 struct example {
-    std::vector<std::any> inputs;
-    std::any output;
+    std::vector<bool> inputs;
+    bool output;
+    auto operator<=>(const example&) const = default;
 };
 
 #endif

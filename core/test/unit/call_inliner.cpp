@@ -40,7 +40,7 @@ struct CallInlinerTest : public ::testing::Test {
                  NiceMock<MockInlineRecords>>
         sut{try_inline_syntax, get_records, find_evaluations, inline_records};
 
-    expression caller{.parameter_types = {}, .root = 4, .nodes = {}};
+    expression caller{.parameter_count = 0, .roots = {4}, .nodes = {}};
     std::shared_ptr<const expression> syntax = std::make_shared<const expression>(caller);
     std::vector<record> records = make_records();
     evaluation first{.expression = syntax, .arguments = {}, .records = {}};
@@ -52,8 +52,8 @@ struct CallInlinerTest : public ::testing::Test {
 
     static std::vector<record> make_records() {
         std::vector<record> made_records;
-        made_records.push_back(record{.output = {}, .steps = 0, .evaluations = {}});
-        made_records.push_back(record{.output = {}, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
         return made_records;
     }
     void SetUp() override {

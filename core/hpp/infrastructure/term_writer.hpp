@@ -1,6 +1,7 @@
 #ifndef TERM_WRITER_HPP
 #define TERM_WRITER_HPP
 
+#include <cstddef>
 #include <memory>
 #include <utility>
 #include <variant>
@@ -9,13 +10,13 @@
 #include "value_objects/node.hpp"
 #include "value_objects/node_id.hpp"
 #include "value_objects/term.hpp"
-#include "value_objects/type.hpp"
 
-// Writes a term as a new expression with the given parameter types, giving every node a new ID.
+// Writes terms as a new expression taking the given number of bits, one root per term in order, giving every node
+// a new ID.
 template<typename IMakeId>
 struct term_writer {
     term_writer(IMakeId& make_id);
-    std::shared_ptr<expression> write_term(std::vector<const type*> parameter_types, const term& written) const;
+    std::shared_ptr<expression> write_terms(size_t parameter_count, const std::vector<term>& written) const;
 private:
     node_id write_node(expression& e, const term& written) const;
 
@@ -30,11 +31,11 @@ TERM_WRITER::term_writer(IMakeId& make_id)
     : make_id_(make_id) {}
 
 TERM_WRITER_TEMPLATE
-std::shared_ptr<expression> TERM_WRITER::write_term(std::vector<const type*> parameter_types,
-                                                    const term& written) const {
+std::shared_ptr<expression> TERM_WRITER::write_terms(size_t parameter_count, const std::vector<term>& written) const {
     const std::shared_ptr<expression> e =
-        std::make_shared<expression>(expression{.parameter_types = std::move(parameter_types), .root = 0, .nodes = {}});
-    e->root = write_node(*e, written);
+        std::make_shared<expression>(expression{.parameter_count = parameter_count, .roots = {}, .nodes = {}});
+    for (const term& root : written)
+        e->roots.push_back(write_node(*e, root));
     return e;
 }
 
@@ -43,10 +44,6 @@ node_id TERM_WRITER::write_node(expression& e, const term& written) const {
     const node_id id = make_id_.make_id();
     if (const term::param* param = std::get_if<term::param>(&written.content)) {
         e.nodes.emplace(id, node{.content = node::param{.index = param->index}});
-        return id;
-    }
-    if (const term::reference* reference = std::get_if<term::reference>(&written.content)) {
-        e.nodes.emplace(id, node{.content = node::reference{.definition = reference->definition}});
         return id;
     }
     const term::call& call = std::get<term::call>(written.content);

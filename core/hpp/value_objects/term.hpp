@@ -8,7 +8,7 @@
 #include "value_objects/function_definition.hpp"
 
 // A tree of syntax not yet placed in an expression: what a synthesizer builds before it is written with node IDs.
-// The same three kinds as a node. Its subtrees are held by value, so it has no `operator<=>`.
+// The same two kinds as a node. Its subtrees are held by value, so it has no `operator<=>`.
 struct term {
     struct param {
         size_t index;
@@ -17,11 +17,8 @@ struct term {
         std::shared_ptr<const function_definition> definition;
         std::vector<term> children;
     };
-    struct reference {
-        std::shared_ptr<const function_definition> definition;
-    };
 
-    std::variant<param, call, reference> content;
+    std::variant<param, call> content;
 };
 
 #endif

@@ -6,7 +6,7 @@
 #include "value_objects/function_definition.hpp"
 
 // Detects whether putting a definition into an expression would make a cycle: whether the definition reaches the
-// expression, being defined by it, or calling or referencing a definition that does, and so on down.
+// expression, being defined by it, or calling a definition that does, and so on down.
 struct cycle_detector {
     bool detect_cycle(const function_definition& placed, const expression* target) const;
 private:

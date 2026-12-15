@@ -1,11 +1,8 @@
-#include <any>
 #include <memory>
-#include <typeindex>
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/cut_reader.hpp"
-#include "value_objects/type.hpp"
 
 namespace {
 
@@ -46,11 +43,10 @@ struct CutReaderTest : public ::testing::Test {
                NiceMock<MockFindEvaluations>, NiceMock<MockReadRows>>
         sut{find_region, find_signature, get_records, find_evaluations, read_rows};
 
-    type int_type{.content = std::type_index(typeid(int))};
-    expression read_expression{.parameter_types = {}, .root = 5, .nodes = {}};
+    expression read_expression{.parameter_count = 0, .roots = {5}, .nodes = {}};
     cut read{.expression = &read_expression, .root = 3, .frontier = {1}};
     cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
-    function_signature signature{.parameter_types = {&int_type}, .return_type = &int_type};
+    function_signature signature{.parameter_count = 1};
     std::vector<record> records;
     evaluation first{.expression = nullptr, .arguments = {}, .records = {}};
     evaluation second{.expression = nullptr, .arguments = {}, .records = {}};

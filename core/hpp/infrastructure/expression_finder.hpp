@@ -6,7 +6,7 @@
 #include "value_objects/expression.hpp"
 #include "value_objects/node_id.hpp"
 
-// Finds the expressions an expression reaches through calls and references, itself first, each once. The `ignored`
+// Finds the expressions an expression reaches through calls, itself first, each once. The `ignored`
 // nodes are passed over: what only they reach is not found, which tells what removing them would leave unreached.
 struct expression_finder {
     std::vector<expression*> find_expressions(expression& from, const std::vector<node_id>& ignored) const;

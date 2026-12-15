@@ -1,7 +1,6 @@
 #ifndef EXPRESSION_INVOKER_HPP
 #define EXPRESSION_INVOKER_HPP
 
-#include <any>
 #include <cstddef>
 #include <memory>
 #include <utility>
@@ -10,11 +9,11 @@
 #include "value_objects/expression.hpp"
 
 // The callable of an expression's definition: evaluates the expression, which it keeps alive, on the arguments, gives
-// the evaluation to the record being computed, and returns the value of the expression's root.
+// the evaluation to the record being computed, and returns the bit of the expression's first root.
 template<typename IEvaluate>
 struct expression_invoker {
     expression_invoker(IEvaluate& evaluate, std::shared_ptr<const expression> invoked);
-    std::any operator()(record& owner, size_t& remaining_steps, const std::any* arguments) const;
+    bool operator()(record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) const;
 private:
     IEvaluate& evaluate_;
     std::shared_ptr<const expression> invoked_;
@@ -29,11 +28,9 @@ EXPRESSION_INVOKER::expression_invoker(IEvaluate& evaluate, std::shared_ptr<cons
     , invoked_(std::move(invoked)) {}
 
 EXPRESSION_INVOKER_TEMPLATE
-std::any EXPRESSION_INVOKER::operator()(record& owner, size_t& remaining_steps, const std::any* arguments) const {
-    const size_t parameter_count = invoked_->parameter_types.size();
-    std::unique_ptr<evaluation> made =
-        evaluate_.evaluate(invoked_, std::vector<std::any>(arguments, arguments + parameter_count), remaining_steps);
-    std::any output = made->records.at(invoked_->root).output;
+bool EXPRESSION_INVOKER::operator()(record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) const {
+    std::unique_ptr<evaluation> made = evaluate_.evaluate(invoked_, arguments, remaining_steps);
+    const bool output = made->records.at(invoked_->roots.front()).output;
     owner.evaluations.push_back(std::move(made));
     return output;
 }

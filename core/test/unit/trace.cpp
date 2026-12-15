@@ -1,4 +1,3 @@
-#include <any>
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
@@ -11,8 +10,8 @@ struct TraceTest : public ::testing::Test {
 
     std::vector<record> make_records() {
         std::vector<record> records;
-        records.push_back(record{.output = std::any(1), .steps = 3, .evaluations = {}});
-        records.push_back(record{.output = std::any(2), .steps = 5, .evaluations = {}});
+        records.push_back(record{.output = true, .steps = 3, .evaluations = {}});
+        records.push_back(record{.output = false, .steps = 5, .evaluations = {}});
         return records;
     }
 };
@@ -41,19 +40,20 @@ TEST_F(TraceTest, SettingTheBudgetAgainReplacesIt) {
 TEST_F(TraceTest, SetRecordsAreGotInOrder) {
     sut.set_records(make_records());
     ASSERT_EQ(sut.get_records().size(), 2u);
-    EXPECT_EQ(std::any_cast<int>(sut.get_records()[0].output), 1);
+    EXPECT_TRUE(sut.get_records()[0].output);
     EXPECT_EQ(sut.get_records()[0].steps, 3u);
-    EXPECT_EQ(std::any_cast<int>(sut.get_records()[1].output), 2);
+    EXPECT_FALSE(sut.get_records()[1].output);
     EXPECT_EQ(sut.get_records()[1].steps, 5u);
 }
 
 TEST_F(TraceTest, SettingTheRecordsAgainReplacesThem) {
     sut.set_records(make_records());
     std::vector<record> replacing;
-    replacing.push_back(record{.output = std::any(9), .steps = 1, .evaluations = {}});
+    replacing.push_back(record{.output = false, .steps = 1, .evaluations = {}});
     sut.set_records(std::move(replacing));
     ASSERT_EQ(sut.get_records().size(), 1u);
-    EXPECT_EQ(std::any_cast<int>(sut.get_records()[0].output), 9);
+    EXPECT_FALSE(sut.get_records()[0].output);
+    EXPECT_EQ(sut.get_records()[0].steps, 1u);
 }
 
 TEST_F(TraceTest, TheRecordsGotAreTheStoredOnesAndCanBeChanged) {

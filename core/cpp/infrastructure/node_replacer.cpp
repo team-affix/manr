@@ -6,8 +6,9 @@
 
 void node_replacer::replace_node(expression& e, node_id replaced, node_id replacement) const {
     DEBUG_ASSERT(e.nodes.contains(replacement));
-    if (e.root == replaced) {
-        e.root = replacement;
+    const auto root = std::find(e.roots.begin(), e.roots.end(), replaced);
+    if (root != e.roots.end()) {
+        *root = replacement;
         return;
     }
     for (auto& [id, parent] : e.nodes) {

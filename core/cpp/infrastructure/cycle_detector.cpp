@@ -15,9 +15,7 @@ bool cycle_detector::visit_definition(const function_definition& visited, const 
     if (visited.expression.get() == target) return true;
     for (const auto& [id, inner] : visited.expression->nodes) {
         const node::call* call = std::get_if<node::call>(&inner.content);
-        const node::reference* reference = std::get_if<node::reference>(&inner.content);
         if (call != nullptr && visit_definition(*call->definition, target, seen)) return true;
-        if (reference != nullptr && visit_definition(*reference->definition, target, seen)) return true;
     }
     return false;
 }

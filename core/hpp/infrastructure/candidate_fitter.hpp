@@ -14,7 +14,6 @@
 #include "value_objects/function_signature.hpp"
 #include "value_objects/replacement.hpp"
 #include "value_objects/traced_cut.hpp"
-#include "value_objects/type.hpp"
 
 // Shows that a candidate can replace a cut, without touching the model: the candidate is called on what the cut saw
 // in every row and must give what the cut gave. Each trace record has one counter for all of its rows: its slack plus
@@ -23,7 +22,7 @@
 // evaluations hold the cut too, so the candidate is called on them as well, under the same counter, which first gets
 // back what their interiors took. That refund comes after the call that made them, so a candidate that only fits
 // once it is refunded is refused: the counter is conservative, never generous. Returns nothing if the candidate has
-// the wrong type, would make a cycle, disagrees anywhere, or runs out of steps.
+// the wrong number of inputs, would make a cycle, disagrees anywhere, or runs out of steps.
 template<typename IDetectCycle, typename IFindSlack, typename IFitExample, typename IFindEvaluations,
          typename IReadRows>
 struct candidate_fitter {
@@ -58,8 +57,8 @@ CANDIDATE_FITTER::candidate_fitter(IDetectCycle& detect_cycle, IFindSlack& find_
 CANDIDATE_FITTER_TEMPLATE
 std::optional<replacement> CANDIDATE_FITTER::fit_candidate(
     const traced_cut& traced, std::shared_ptr<const function_definition> candidate) const {
-    const bool typed = std::get<function_signature>(candidate->function_type->content) == traced.signature;
-    if (!typed) return std::nullopt;
+    const bool takes_the_inputs = candidate->parameter_count == traced.signature.parameter_count;
+    if (!takes_the_inputs) return std::nullopt;
     if (detect_cycle_.detect_cycle(*candidate, traced.cut.expression)) return std::nullopt;
     std::unordered_map<const record*, size_t> counters;
     for (const cut_row& row : traced.rows) {

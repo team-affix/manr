@@ -3,7 +3,6 @@
 
 #include <memory>
 #include <optional>
-#include <typeindex>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -13,7 +12,6 @@
 #include "value_objects/function_definition.hpp"
 #include "value_objects/step.hpp"
 #include "value_objects/traced_cut.hpp"
-#include "value_objects/type.hpp"
 
 // Finds the step that saves the most nodes: for every cut of the model, the candidates proposed from the inputs the
 // cut sees and the outputs it gives there, and the rewrites read from the cut's own syntax, each weighed by its gain
@@ -62,12 +60,11 @@ std::optional<step> STEP_FINDER::find_step(expression& model) const {
     std::optional<step> best;
     for (const cut& found : find_cuts_.find_cuts(model)) {
         const traced_cut traced = read_cut_.read_cut(found);
-        const bool gives_values = std::holds_alternative<std::type_index>(traced.signature.return_type->content);
-        if (traced.rows.empty() || !gives_values) continue;
+        if (traced.rows.empty()) continue;
         std::vector<example> rows;
         for (const cut_row& row : traced.rows)
             rows.push_back(row.example);
-        const std::vector<example> seen = deduplicate_.deduplicate(traced.signature, rows);
+        const std::vector<example> seen = deduplicate_.deduplicate(rows);
         std::vector<std::shared_ptr<const function_definition>> candidates = rewrite_cut_.rewrite_cut(traced);
         for (std::shared_ptr<const function_definition>& collected :
              collect_candidates_.collect_candidates(traced.signature, seen))

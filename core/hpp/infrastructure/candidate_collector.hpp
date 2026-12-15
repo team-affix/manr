@@ -2,39 +2,41 @@
 #define CANDIDATE_COLLECTOR_HPP
 
 #include <memory>
-#include <tuple>
+#include <utility>
 #include <vector>
 #include "value_objects/example.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
+#include "value_objects/registered_synthesizer.hpp"
 
-// Collects candidates for a data set from every synthesizer it is given, in order: each proposes at most one, and
-// one that has none is skipped. The synthesizers share one capability, so they are one pack.
-template<typename... ISynthesize>
+// Collects what every registered synthesizer proposes for a data set, in the order they were registered, dropping
+// those that propose nothing.
+template<typename IGetSynthesizers>
 struct candidate_collector {
-    candidate_collector(ISynthesize&... synthesizers);
+    candidate_collector(IGetSynthesizers& get_synthesizers);
     std::vector<std::shared_ptr<const function_definition>> collect_candidates(
         const function_signature& signature, const std::vector<example>& rows) const;
 private:
-    std::tuple<ISynthesize&...> synthesizers_;
+    IGetSynthesizers& get_synthesizers_;
 };
 
-#define CANDIDATE_COLLECTOR_TEMPLATE template<typename... ISynthesize>
-#define CANDIDATE_COLLECTOR candidate_collector<ISynthesize...>
+#define CANDIDATE_COLLECTOR_TEMPLATE template<typename IGetSynthesizers>
+#define CANDIDATE_COLLECTOR candidate_collector<IGetSynthesizers>
 
 CANDIDATE_COLLECTOR_TEMPLATE
-CANDIDATE_COLLECTOR::candidate_collector(ISynthesize&... synthesizers)
-    : synthesizers_(synthesizers...) {}
+CANDIDATE_COLLECTOR::candidate_collector(IGetSynthesizers& get_synthesizers)
+    : get_synthesizers_(get_synthesizers) {}
 
 CANDIDATE_COLLECTOR_TEMPLATE
 std::vector<std::shared_ptr<const function_definition>> CANDIDATE_COLLECTOR::collect_candidates(
     const function_signature& signature, const std::vector<example>& rows) const {
-    using proposals_t = std::vector<std::shared_ptr<const function_definition>>;
-    const proposals_t proposed = std::apply(
-        [&](auto&... synthesizer) { return proposals_t{synthesizer.synthesize(signature, rows)...}; }, synthesizers_);
     std::vector<std::shared_ptr<const function_definition>> candidates;
-    for (const std::shared_ptr<const function_definition>& made : proposed)
-        if (made != nullptr) candidates.push_back(made);
+    for (const registered_synthesizer& registered : get_synthesizers_.get_synthesizers()) {
+        std::shared_ptr<const function_definition> made =
+            registered.synthesize(registered.synthesizer, signature, rows);
+        if (made == nullptr) continue;
+        candidates.push_back(std::move(made));
+    }
     return candidates;
 }
 

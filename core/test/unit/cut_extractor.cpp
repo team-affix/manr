@@ -61,10 +61,10 @@ struct CutExtractorTest : public ::testing::Test {
             extract_records};
 
     std::shared_ptr<const expression> syntax =
-        std::make_shared<const expression>(expression{.parameter_types = {}, .root = 9, .nodes = {}});
+        std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {9}, .nodes = {}});
     std::shared_ptr<const function_definition> helper = std::make_shared<const function_definition>(
-        function_definition{.name = "helper", .function_type = nullptr, .callable = {}, .expression = nullptr});
-    expression source{.parameter_types = {}, .root = 9, .nodes = {}};
+        function_definition{.name = "helper", .parameter_count = 1, .callable = {}, .expression = nullptr});
+    expression source{.parameter_count = 0, .roots = {9}, .nodes = {}};
     std::vector<record> records = make_records();
     evaluation first{.expression = syntax, .arguments = {}, .records = {}};
     evaluation second{.expression = syntax, .arguments = {}, .records = {}};
@@ -73,7 +73,7 @@ struct CutExtractorTest : public ::testing::Test {
     std::vector<evaluation*> under_second{&third};
     cut extracted{.expression = &source, .root = 9, .frontier = {4}};
     cut_region region{.interior = {9}, .edges = {4}, .reads_arguments = true};
-    function_signature signature{.parameter_types = {nullptr}, .return_type = nullptr};
+    function_signature signature{.parameter_count = 1};
     extracted_cut made{.helper = helper,
                        .call = cut_call{.call_node = 200, .param_nodes = {}},
                        .copied = {{9, 100}},
@@ -81,8 +81,8 @@ struct CutExtractorTest : public ::testing::Test {
 
     static std::vector<record> make_records() {
         std::vector<record> made_records;
-        made_records.push_back(record{.output = {}, .steps = 0, .evaluations = {}});
-        made_records.push_back(record{.output = {}, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
         return made_records;
     }
     void SetUp() override {
@@ -97,7 +97,7 @@ struct CutExtractorTest : public ::testing::Test {
                 std::vector<cut_row> rows;
                 for (evaluation* const read : evaluations)
                     rows.push_back(cut_row{.evaluation = read, .trace_record = &root,
-                                           .example = example{.inputs = {}, .output = {}}, .interior_steps = 0});
+                                           .example = example{.inputs = {}, .output = false}, .interior_steps = 0});
                 return rows;
             });
         ON_CALL(find_slack, find_slack(_)).WillByDefault(Return(10));

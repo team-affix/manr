@@ -1,5 +1,5 @@
-#include <any>
 #include <cstddef>
+#include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/boolean_not_callable.hpp"
 
@@ -7,12 +7,11 @@ namespace {
 
 struct BooleanNotCallableTest : public ::testing::Test {
     boolean_not_callable sut;
-    record owner{.output = {}, .steps = 0, .evaluations = {}};
+    record owner{.output = false, .steps = 0, .evaluations = {}};
     size_t remaining_steps = 10;
 
     bool call(bool value) {
-        const std::any arguments[] = {std::any(value)};
-        return std::any_cast<bool>(sut(owner, remaining_steps, arguments));
+        return sut(owner, remaining_steps, std::vector<bool>{value});
     }
 };
 

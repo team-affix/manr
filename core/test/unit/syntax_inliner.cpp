@@ -21,18 +21,19 @@ struct MockReplaceNode {
 };
 
 // The caller is f(c(g(p0), p1), p1) over nodes: 1 = p0, 2 = g(1), 3 = p1, 4 = c(2, 3), 5 = p1, 6 = f(4, 5), where c
-// is the callee. Each test fills the callee's expression over nodes 50 and up. New IDs start at 100.
+// is the callee and t a primitive taking nothing. Each test fills the callee's expression over nodes 50 and up. New IDs start at 100.
 struct SyntaxInlinerTest : public ::testing::Test {
     NiceMock<MockMakeId> make_id;
     NiceMock<MockReplaceNode> replace_node;
     syntax_inliner<NiceMock<MockMakeId>, NiceMock<MockReplaceNode>> sut{make_id, replace_node};
 
     std::shared_ptr<expression> callee_expression =
-        std::make_shared<expression>(expression{.parameter_types = {nullptr, nullptr}, .root = 0, .nodes = {}});
+        std::make_shared<expression>(expression{.parameter_count = 2, .roots = {0}, .nodes = {}});
     std::shared_ptr<const function_definition> named = make_named("f", nullptr);
+    std::shared_ptr<const function_definition> truth = make_named("t", nullptr);
     std::shared_ptr<const function_definition> callee = make_named("c", callee_expression);
-    expression caller{.parameter_types = {nullptr, nullptr},
-                      .root = 6,
+    expression caller{.parameter_count = 2,
+                      .roots = {6},
                       .nodes = {{1, node{.content = node::param{.index = 0}}},
                                 {2, node{.content = node::call{.definition = named, .children = {1}}}},
                                 {3, node{.content = node::param{.index = 1}}},
@@ -44,13 +45,13 @@ struct SyntaxInlinerTest : public ::testing::Test {
 
     std::shared_ptr<const function_definition> make_named(const char* name, std::shared_ptr<expression> syntax) const {
         return std::make_shared<const function_definition>(
-            function_definition{.name = name, .function_type = nullptr, .callable = {}, .expression = syntax});
+            function_definition{.name = name, .parameter_count = 0, .callable = {}, .expression = syntax});
     }
     void SetUp() override {
         ON_CALL(make_id, make_id()).WillByDefault([this]() { return next_id++; });
     }
     void set_callee(node_id root, std::map<node_id, node> nodes) {
-        callee_expression->root = root;
+        callee_expression->roots = {root};
         callee_expression->nodes = std::move(nodes);
     }
     const std::vector<node_id>& children(node_id id) const {
@@ -92,9 +93,9 @@ TEST_F(SyntaxInlinerTest, TheCalleeIsLeftAsItIs) {
     EXPECT_EQ(*callee_expression, callee_before);
 }
 
-TEST_F(SyntaxInlinerTest, ReferencesAndNestedCallsAreCopiedParentsFirst) {
-    // c(a, b) = g(r, g(a, b))
-    set_callee(54, {{50, node{.content = node::reference{.definition = named}}},
+TEST_F(SyntaxInlinerTest, LeafCallsAndNestedCallsAreCopiedParentsFirst) {
+    // c(a, b) = g(t(), g(a, b))
+    set_callee(54, {{50, node{.content = node::call{.definition = truth, .children = {}}}},
                     {51, node{.content = node::param{.index = 0}}},
                     {52, node{.content = node::param{.index = 1}}},
                     {53, node{.content = node::call{.definition = named, .children = {51, 52}}}},
@@ -105,7 +106,7 @@ TEST_F(SyntaxInlinerTest, ReferencesAndNestedCallsAreCopiedParentsFirst) {
     EXPECT_EQ(inlined.value().copied, (std::vector<std::pair<node_id, node_id>>{{54, 100}, {50, 101}, {53, 102}}));
     EXPECT_EQ(children(100), (std::vector<node_id>{101, 102}));
     EXPECT_EQ(children(102), (std::vector<node_id>{2, 3}));
-    EXPECT_EQ(caller.nodes.at(101), (node{.content = node::reference{.definition = named}}));
+    EXPECT_EQ(caller.nodes.at(101), (node{.content = node::call{.definition = truth, .children = {}}}));
 }
 
 TEST_F(SyntaxInlinerTest, AnArgumentNoParamReadsIsErasedWholeParentsFirst) {
@@ -122,8 +123,8 @@ TEST_F(SyntaxInlinerTest, AnArgumentNoParamReadsIsErasedWholeParentsFirst) {
 }
 
 TEST_F(SyntaxInlinerTest, EveryUnreadArgumentIsErasedInTheArgumentsOrder) {
-    // c(a, b) = r
-    set_callee(50, {{50, node{.content = node::reference{.definition = named}}}});
+    // c(a, b) = t()
+    set_callee(50, {{50, node{.content = node::call{.definition = truth, .children = {}}}}});
     EXPECT_CALL(replace_node, replace_node(Ref(caller), 4, 100)).Times(1);
     const std::optional<inlined_call> inlined = sut.try_inline_syntax(caller, 4);
     ASSERT_TRUE(inlined.has_value());
@@ -146,10 +147,10 @@ TEST_F(SyntaxInlinerTest, ACalleeThatIsOnlyAParamInlinesToItsArgument) {
 }
 
 TEST_F(SyntaxInlinerTest, ACallWithNoArgumentsInlinesTheCalleeAlone) {
-    // The caller's node 8 is d(), with d() = r.
+    // The caller's node 8 is d(), with d() = t().
     const std::shared_ptr<expression> nullary =
-        std::make_shared<expression>(expression{.parameter_types = {}, .root = 60,
-                                                .nodes = {{60, node{.content = node::reference{.definition = named}}}}});
+        std::make_shared<expression>(expression{.parameter_count = 0, .roots = {60},
+                                                .nodes = {{60, node{.content = node::call{.definition = truth, .children = {}}}}}});
     caller.nodes.emplace(8, node{.content = node::call{.definition = make_named("d", nullary), .children = {}}});
     EXPECT_CALL(replace_node, replace_node(Ref(caller), 8, 100)).Times(1);
     const std::optional<inlined_call> inlined = sut.try_inline_syntax(caller, 8);
@@ -157,7 +158,7 @@ TEST_F(SyntaxInlinerTest, ACallWithNoArgumentsInlinesTheCalleeAlone) {
     EXPECT_EQ(inlined.value().copied, (std::vector<std::pair<node_id, node_id>>{{60, 100}}));
     EXPECT_TRUE(inlined.value().erased.empty());
     EXPECT_FALSE(caller.nodes.contains(8));
-    EXPECT_EQ(caller.nodes.at(100), (node{.content = node::reference{.definition = named}}));
+    EXPECT_EQ(caller.nodes.at(100), (node{.content = node::call{.definition = truth, .children = {}}}));
 }
 
 TEST_F(SyntaxInlinerTest, AParamReadTwiceGetsACopyOfAnArgumentThatIsAParamAndTheLastReadTakesTheArgument) {
@@ -200,12 +201,12 @@ TEST_F(SyntaxInlinerTest, AParamReadTwiceWhoseArgumentIsAComputationIsRefusedAnd
     EXPECT_EQ(caller, caller_before);
 }
 
-TEST_F(SyntaxInlinerTest, AParamReadTwiceWhoseArgumentIsAReferenceIsRefusedAndNothingChanges) {
-    // The caller's node 9 is c(r, p1), with c(a, b) = g(a, a).
+TEST_F(SyntaxInlinerTest, AParamReadTwiceWhoseArgumentIsALeafCallIsRefusedAndNothingChanges) {
+    // The caller's node 9 is c(t(), p1), with c(a, b) = g(a, a).
     set_callee(52, {{50, node{.content = node::param{.index = 0}}},
                     {51, node{.content = node::param{.index = 0}}},
                     {52, node{.content = node::call{.definition = named, .children = {50, 51}}}}});
-    caller.nodes.emplace(8, node{.content = node::reference{.definition = named}});
+    caller.nodes.emplace(8, node{.content = node::call{.definition = truth, .children = {}}});
     caller.nodes.emplace(9, node{.content = node::call{.definition = callee, .children = {8, 5}}});
     const expression extended = caller;
     EXPECT_CALL(replace_node, replace_node(_, _, _)).Times(0);

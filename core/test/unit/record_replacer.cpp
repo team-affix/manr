@@ -1,4 +1,3 @@
-#include <any>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -7,24 +6,25 @@
 
 namespace {
 
-// An evaluation of two arguments, 7 and 8, with a record for nodes 1 to 5; node N's output is N and it took N steps.
+// An evaluation of two arguments, false and true, with a record for nodes 1 to 5; node N's output is whether N is odd
+// and it took N steps. The call's record gives false.
 // Node 3's record owns an evaluation. The cut is 3 over 2 (interior 3, 1), its syntax replaced by call node 100
 // and, when it reads them, param nodes 101 and 102.
 struct RecordReplacerTest : public ::testing::Test {
     record_replacer sut;
-    evaluation replaced{.expression = nullptr, .arguments = {std::any(7), std::any(8)}, .records = {}};
+    evaluation replaced{.expression = nullptr, .arguments = {false, true}, .records = {}};
     cut_region region{.interior = {3, 1}, .edges = {2}, .reads_arguments = true};
     evaluation* owned_by_three = nullptr;
 
     void SetUp() override {
         for (const node_id id : {1, 2, 3, 4, 5})
-            replaced.records.emplace(id, record{.output = std::any(static_cast<int>(id)), .steps = id,
+            replaced.records.emplace(id, record{.output = id % 2 == 1, .steps = id,
                                                 .evaluations = {}});
         replaced.records.at(3).evaluations.push_back(
             std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}}));
         owned_by_three = replaced.records.at(3).evaluations[0].get();
     }
-    static record make_call_record() { return record{.output = std::any(42), .steps = 1, .evaluations = {}}; }
+    static record make_call_record() { return record{.output = false, .steps = 1, .evaluations = {}}; }
 };
 
 }
@@ -33,9 +33,10 @@ TEST_F(RecordReplacerTest, TheInteriorsRecordsAreTakenOutAndReturnedInTheInterio
     const std::vector<record> taken = sut.replace_records(
         replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}}, make_call_record());
     ASSERT_EQ(taken.size(), 2u);
-    EXPECT_EQ(std::any_cast<int>(taken[0].output), 3);
+    EXPECT_TRUE(taken[0].output);
     EXPECT_EQ(taken[0].steps, 3u);
-    EXPECT_EQ(std::any_cast<int>(taken[1].output), 1);
+    EXPECT_TRUE(taken[1].output);
+    EXPECT_EQ(taken[1].steps, 1u);
     EXPECT_FALSE(replaced.records.contains(3));
     EXPECT_FALSE(replaced.records.contains(1));
 }
@@ -55,7 +56,7 @@ TEST_F(RecordReplacerTest, TheCallNodeGetsTheCallsRecord) {
     sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
                         std::move(call_record));
     const record& placed = replaced.records.at(100);
-    EXPECT_EQ(std::any_cast<int>(placed.output), 42);
+    EXPECT_FALSE(placed.output);
     EXPECT_EQ(placed.steps, 1u);
     ASSERT_EQ(placed.evaluations.size(), 1u);
     EXPECT_EQ(placed.evaluations[0].get(), owned_by_call);
@@ -64,10 +65,10 @@ TEST_F(RecordReplacerTest, TheCallNodeGetsTheCallsRecord) {
 TEST_F(RecordReplacerTest, EachNewParamNodeGetsItsArgumentAndNoSteps) {
     sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
                         make_call_record());
-    EXPECT_EQ(std::any_cast<int>(replaced.records.at(101).output), 7);
+    EXPECT_FALSE(replaced.records.at(101).output);
     EXPECT_EQ(replaced.records.at(101).steps, 0u);
     EXPECT_TRUE(replaced.records.at(101).evaluations.empty());
-    EXPECT_EQ(std::any_cast<int>(replaced.records.at(102).output), 8);
+    EXPECT_TRUE(replaced.records.at(102).output);
     EXPECT_EQ(replaced.records.at(102).steps, 0u);
 }
 
@@ -81,8 +82,10 @@ TEST_F(RecordReplacerTest, ACallWithoutParamNodesAddsOnlyTheCallsRecord) {
 TEST_F(RecordReplacerTest, RecordsOutsideTheInteriorAreLeftAsTheyWere) {
     sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
                         make_call_record());
-    EXPECT_EQ(std::any_cast<int>(replaced.records.at(2).output), 2);
+    EXPECT_FALSE(replaced.records.at(2).output);
+    EXPECT_EQ(replaced.records.at(2).steps, 2u);
     EXPECT_EQ(replaced.records.at(4).steps, 4u);
-    EXPECT_EQ(std::any_cast<int>(replaced.records.at(5).output), 5);
+    EXPECT_TRUE(replaced.records.at(5).output);
+    EXPECT_EQ(replaced.records.at(5).steps, 5u);
     EXPECT_EQ(replaced.records.size(), 6u);
 }

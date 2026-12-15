@@ -6,12 +6,12 @@
 
 namespace {
 
-// An expression f(g(p0, h()), p1, r) over nodes: 1 = p0, 2 = h(), 3 = g(1, 2), 4 = p1, 6 = a reference, 5 = f(3, 4, 6).
+// An expression f(g(p0, h()), p1, k()) over nodes: 1 = p0, 2 = h(), 3 = g(1, 2), 4 = p1, 6 = k(), 5 = f(3, 4, 6).
 struct RegionFinderTest : public ::testing::Test {
     region_finder sut;
     std::shared_ptr<const function_definition> named = std::make_shared<const function_definition>(
-        function_definition{.name = "f", .function_type = nullptr, .callable = {}, .expression = nullptr});
-    expression searched_expression{.parameter_types = {nullptr, nullptr}, .root = 5, .nodes = {}};
+        function_definition{.name = "f", .parameter_count = 0, .callable = {}, .expression = nullptr});
+    expression searched_expression{.parameter_count = 2, .roots = {5}, .nodes = {}};
 
     void SetUp() override {
         searched_expression.nodes.emplace(1, node{.content = node::param{.index = 0}});
@@ -20,7 +20,7 @@ struct RegionFinderTest : public ::testing::Test {
         searched_expression.nodes.emplace(4, node{.content = node::param{.index = 1}});
         searched_expression.nodes.emplace(5,
                                           node{.content = node::call{.definition = named, .children = {3, 4, 6}}});
-        searched_expression.nodes.emplace(6, node{.content = node::reference{.definition = named}});
+        searched_expression.nodes.emplace(6, node{.content = node::call{.definition = named, .children = {}}});
     }
     cut make_cut(node_id root, std::vector<node_id> frontier) {
         return cut{.expression = &searched_expression, .root = root, .frontier = frontier};
@@ -50,11 +50,6 @@ TEST_F(RegionFinderTest, AParamInsideMakesTheCutReadTheArguments) {
 TEST_F(RegionFinderTest, ACallWithNoChildrenInsideMakesTheCutReadTheArguments) {
     EXPECT_EQ(sut.find_region(make_cut(3, {1})),
               (cut_region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true}));
-}
-
-TEST_F(RegionFinderTest, AReferenceInsideMakesTheCutReadTheArguments) {
-    EXPECT_EQ(sut.find_region(make_cut(5, {3, 4})),
-              (cut_region{.interior = {5, 6}, .edges = {3, 4}, .reads_arguments = true}));
 }
 
 TEST_F(RegionFinderTest, ACutOfOneLeafReadsTheArgumentsAndHasNoEdges) {

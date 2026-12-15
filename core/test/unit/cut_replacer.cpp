@@ -1,4 +1,3 @@
-#include <any>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -22,37 +21,37 @@ struct MockReplaceRecords {
                 (const));
 };
 
-// A replacement with two rows; each row's call record has the row's name as its output. The syntax replacer
-// answers call node 100 with param node 101. The record replacer keeps the name of each call record it is handed.
+// A replacement with two rows; the first row's call record gives true and the second's false. The syntax replacer
+// answers call node 100 with param node 101. The record replacer keeps the output of each call record it is handed.
 struct CutReplacerTest : public ::testing::Test {
     NiceMock<MockReplaceSyntax> replace_syntax;
     NiceMock<MockReplaceRecords> replace_records;
     cut_replacer<NiceMock<MockReplaceSyntax>, NiceMock<MockReplaceRecords>> sut{replace_syntax, replace_records};
 
     std::shared_ptr<const function_definition> candidate = std::make_shared<const function_definition>(
-        function_definition{.name = "candidate", .function_type = nullptr, .callable = {}, .expression = nullptr});
-    expression replaced_expression{.parameter_types = {nullptr}, .root = 5, .nodes = {}};
+        function_definition{.name = "candidate", .parameter_count = 1, .callable = {}, .expression = nullptr});
+    expression replaced_expression{.parameter_count = 1, .roots = {5}, .nodes = {}};
     cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1}};
     cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
     cut_call call{.call_node = 100, .param_nodes = {101}};
     evaluation first{.expression = nullptr, .arguments = {}, .records = {}};
     evaluation second{.expression = nullptr, .arguments = {}, .records = {}};
-    std::vector<int> placed_names;
+    std::vector<bool> placed_outputs;
 
     void SetUp() override {
         ON_CALL(replace_syntax, replace_syntax(_, _, _)).WillByDefault(Return(call));
         ON_CALL(replace_records, replace_records(_, _, _, _))
             .WillByDefault([this](evaluation&, const cut_region&, const cut_call&, record call_record) {
-                placed_names.push_back(std::any_cast<int>(call_record.output));
+                placed_outputs.push_back(call_record.output);
                 return std::vector<record>{};
             });
     }
     replacement make_replacement() {
         replacement written{.cut = replaced, .region = region, .candidate = candidate, .rows = {}};
         written.rows.push_back(replacement_row{.evaluation = &first,
-                                               .call = record{.output = std::any(1), .steps = 1, .evaluations = {}}});
+                                               .call = record{.output = true, .steps = 1, .evaluations = {}}});
         written.rows.push_back(replacement_row{.evaluation = &second,
-                                               .call = record{.output = std::any(2), .steps = 1, .evaluations = {}}});
+                                               .call = record{.output = false, .steps = 1, .evaluations = {}}});
         return written;
     }
 };
@@ -74,7 +73,7 @@ TEST_F(CutReplacerTest, EveryRowsRecordsAreReplacedWithTheCallAfterTheSyntax) {
 
 TEST_F(CutReplacerTest, EachRowIsHandedItsOwnCallRecordInTheReplacementsOrder) {
     sut.replace_cut(make_replacement());
-    EXPECT_EQ(placed_names, (std::vector<int>{1, 2}));
+    EXPECT_EQ(placed_outputs, (std::vector<bool>{true, false}));
 }
 
 TEST_F(CutReplacerTest, AReplacementWithNoRowsOnlyReplacesTheSyntax) {

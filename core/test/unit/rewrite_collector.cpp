@@ -1,13 +1,11 @@
 #include <memory>
 #include <string>
-#include <typeindex>
 #include <utility>
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/rewrite_collector.hpp"
 #include "value_objects/expression.hpp"
-#include "value_objects/type.hpp"
 
 namespace {
 
@@ -26,11 +24,10 @@ struct RewriteCollectorTest : public ::testing::Test {
     NiceMock<MockRewriteCut> second_rewriter;
     rewrite_collector<NiceMock<MockRewriteCut>, NiceMock<MockRewriteCut>> sut{first_rewriter, second_rewriter};
 
-    type int_type{.content = std::type_index(typeid(int))};
-    expression model{.parameter_types = {&int_type}, .root = 1, .nodes = {}};
+    expression model{.parameter_count = 1, .roots = {1}, .nodes = {}};
     traced_cut traced{.cut = cut{.expression = &model, .root = 1, .frontier = {}},
                       .region = cut_region{.interior = {1}, .edges = {}, .reads_arguments = true},
-                      .signature = function_signature{.parameter_types = {&int_type}, .return_type = &int_type},
+                      .signature = function_signature{.parameter_count = 1},
                       .rows = {}};
 
     void SetUp() override {
@@ -39,7 +36,7 @@ struct RewriteCollectorTest : public ::testing::Test {
     }
     static std::shared_ptr<const function_definition> make_named(std::string name) {
         return std::make_shared<const function_definition>(function_definition{
-            .name = std::move(name), .function_type = nullptr, .callable = {}, .expression = nullptr});
+            .name = std::move(name), .parameter_count = 0, .callable = {}, .expression = nullptr});
     }
 };
 

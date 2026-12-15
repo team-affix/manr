@@ -1,10 +1,8 @@
-#include <any>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <string>
-#include <typeindex>
 #include <utility>
 #include <vector>
 #include <gmock/gmock.h>
@@ -26,7 +24,7 @@ struct MockReadCut {
     MOCK_METHOD(traced_cut, read_cut, (const cut&), (const));
 };
 struct MockDeduplicate {
-    MOCK_METHOD(std::vector<example>, deduplicate, (const function_signature&, const std::vector<example>&), (const));
+    MOCK_METHOD(std::vector<example>, deduplicate, (const std::vector<example>&), (const));
 };
 struct MockCollectCandidates {
     MOCK_METHOD(std::vector<std::shared_ptr<const function_definition>>, collect_candidates,
@@ -47,8 +45,8 @@ struct MockStopSearch {
     MOCK_METHOD(bool, stop_search, (), (const));
 };
 
-// The model has two cuts, rooted at 1 and 2. The cut reader gives each an int -> int signature and two rows whose
-// examples have the cut's root and the row's place as inputs. The deduplicator keeps only the first row. Each cut
+// The model has two cuts, rooted at 1 and 2. The cut reader gives each a two-input signature and two rows whose
+// examples have, as inputs, whether the cut is rooted at 2 and the row's place. The deduplicator keeps only the first row. Each cut
 // proposes its candidates from `proposed` (by root); a candidate's gain is looked up by name in `gains` (none when
 // absent), and the fitter fits every candidate not named in `refused`. The stopper never stops. The rewriter proposes
 // nothing unless a test says so.
@@ -66,10 +64,8 @@ struct StepFinderTest : public ::testing::Test {
                 NiceMock<MockFitCandidate>, NiceMock<MockStopSearch>>
         sut{find_cuts, read_cut, deduplicate, collect_candidates, rewrite_cut, find_gain, fit_candidate, stop_search};
 
-    type int_type{.content = std::type_index(typeid(int))};
-    type function_type{.content = function_signature{.parameter_types = {&int_type}, .return_type = &int_type}};
-    function_signature signature{.parameter_types = {&int_type}, .return_type = &int_type};
-    expression model{.parameter_types = {&int_type}, .root = 1, .nodes = {}};
+    function_signature signature{.parameter_count = 2};
+    expression model{.parameter_count = 1, .roots = {1}, .nodes = {}};
     cut first_cut{.expression = &model, .root = 1, .frontier = {}};
     cut second_cut{.expression = &model, .root = 2, .frontier = {}};
     std::map<node_id, std::vector<std::shared_ptr<const function_definition>>> proposed;
@@ -84,23 +80,22 @@ struct StepFinderTest : public ::testing::Test {
                               .region = cut_region{.interior = {read.root}, .edges = {}, .reads_arguments = true},
                               .signature = signature,
                               .rows = {}};
-            for (int place = 0; place < 2; ++place)
-                traced.rows.push_back(cut_row{
-                    .evaluation = nullptr,
-                    .trace_record = nullptr,
-                    .example = example{.inputs = {std::any(static_cast<int>(read.root)), std::any(place)},
-                                       .output = std::any(0)},
-                    .interior_steps = 0});
+            for (const bool place : {false, true})
+                traced.rows.push_back(cut_row{.evaluation = nullptr,
+                                              .trace_record = nullptr,
+                                              .example = example{.inputs = {read.root == 2, place}, .output = false},
+                                              .interior_steps = 0});
             return traced;
         });
-        ON_CALL(deduplicate, deduplicate(_, _))
-            .WillByDefault([](const function_signature&, const std::vector<example>& rows) {
+        ON_CALL(deduplicate, deduplicate(_))
+            .WillByDefault([](const std::vector<example>& rows) {
                 return std::vector<example>{rows.front()};
             });
         ON_CALL(collect_candidates, collect_candidates(_, _))
             .WillByDefault([this](const function_signature&, const std::vector<example>& rows) {
                 collected_rows.push_back(rows);
-                return proposed[static_cast<node_id>(std::any_cast<int>(rows.front().inputs[0]))];
+                const node_id root = rows.front().inputs[0] ? 2 : 1;
+                return proposed[root];
             });
         ON_CALL(find_gain, find_gain(_, _, _))
             .WillByDefault([this](const traced_cut&, const function_definition& candidate, expression&) {
@@ -117,7 +112,7 @@ struct StepFinderTest : public ::testing::Test {
     }
     std::shared_ptr<const function_definition> make_candidate(std::string name) {
         return std::make_shared<const function_definition>(function_definition{
-            .name = std::move(name), .function_type = &function_type, .callable = {}, .expression = nullptr});
+            .name = std::move(name), .parameter_count = 2, .callable = {}, .expression = nullptr});
     }
 };
 
@@ -141,38 +136,20 @@ TEST_F(StepFinderTest, ACutWithNoRowsIsSkipped) {
                           .signature = signature,
                           .rows = {}};
     });
-    EXPECT_CALL(deduplicate, deduplicate(_, _)).Times(1);
+    EXPECT_CALL(deduplicate, deduplicate(_)).Times(1);
     EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(1);
     sut.find_step(model);
     ASSERT_EQ(collected_rows.size(), 1u);
-    EXPECT_EQ(std::any_cast<int>(collected_rows[0][0].inputs[0]), 2);
+    EXPECT_TRUE(collected_rows[0][0].inputs[0]);
 }
 
-TEST_F(StepFinderTest, ACutThatGivesAFunctionIsSkipped) {
-    const function_signature gives_function{.parameter_types = {&int_type}, .return_type = &function_type};
-    ON_CALL(read_cut, read_cut(_)).WillByDefault([&gives_function](const cut& read) {
-        traced_cut traced{.cut = read,
-                          .region = cut_region{.interior = {read.root}, .edges = {}, .reads_arguments = true},
-                          .signature = gives_function,
-                          .rows = {}};
-        traced.rows.push_back(cut_row{.evaluation = nullptr,
-                                      .trace_record = nullptr,
-                                      .example = example{.inputs = {std::any(1)}, .output = std::any(0)},
-                                      .interior_steps = 0});
-        return traced;
-    });
-    EXPECT_CALL(deduplicate, deduplicate(_, _)).Times(0);
-    EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(0);
-    EXPECT_FALSE(sut.find_step(model).has_value());
-}
-
-TEST_F(StepFinderTest, TheRowsExamplesAreDeduplicatedUnderTheCutsSignature) {
-    EXPECT_CALL(deduplicate, deduplicate(signature, _))
+TEST_F(StepFinderTest, TheRowsExamplesAreDeduplicated) {
+    EXPECT_CALL(deduplicate, deduplicate(_))
         .Times(2)
-        .WillRepeatedly([](const function_signature&, const std::vector<example>& rows) {
+        .WillRepeatedly([](const std::vector<example>& rows) {
             EXPECT_EQ(rows.size(), 2u);
-            EXPECT_EQ(std::any_cast<int>(rows[0].inputs[1]), 0);
-            EXPECT_EQ(std::any_cast<int>(rows[1].inputs[1]), 1);
+            EXPECT_FALSE(rows[0].inputs[1]);
+            EXPECT_TRUE(rows[1].inputs[1]);
             return std::vector<example>{rows.front()};
         });
     sut.find_step(model);

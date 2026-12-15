@@ -6,37 +6,37 @@
 
 namespace {
 
-// The model calls `left` and refers to `right`; both call `shared`, which calls the primitive `add`. Node IDs:
+// The model calls `left` and `right`; both call `shared`, which calls the primitive `and`. Node IDs:
 // model 1-3, left 10-11, right 20-21, shared 30.
 struct ExpressionFinderTest : public ::testing::Test {
     expression_finder sut;
 
-    std::shared_ptr<const function_definition> add = make_definition("add", nullptr);
+    std::shared_ptr<const function_definition> and_definition = make_definition("and", nullptr);
     std::shared_ptr<expression> shared_expression = std::make_shared<expression>(expression{
-        .parameter_types = {}, .root = 30, .nodes = {{30, node{.content = node::call{.definition = add, .children = {}}}}}});
+        .parameter_count = 0, .roots = {30}, .nodes = {{30, node{.content = node::call{.definition = and_definition, .children = {}}}}}});
     std::shared_ptr<const function_definition> shared = make_definition("shared", shared_expression);
     std::shared_ptr<expression> left_expression = std::make_shared<expression>(expression{
-        .parameter_types = {nullptr},
-        .root = 10,
+        .parameter_count = 1,
+        .roots = {10},
         .nodes = {{10, node{.content = node::call{.definition = shared, .children = {}}}},
                   {11, node{.content = node::param{.index = 0}}}}});
     std::shared_ptr<const function_definition> left = make_definition("left", left_expression);
     std::shared_ptr<expression> right_expression = std::make_shared<expression>(expression{
-        .parameter_types = {},
-        .root = 20,
-        .nodes = {{20, node{.content = node::call{.definition = add, .children = {21}}}},
+        .parameter_count = 0,
+        .roots = {20},
+        .nodes = {{20, node{.content = node::call{.definition = and_definition, .children = {21}}}},
                   {21, node{.content = node::call{.definition = shared, .children = {}}}}}});
     std::shared_ptr<const function_definition> right = make_definition("right", right_expression);
-    expression model{.parameter_types = {nullptr},
-                     .root = 1,
-                     .nodes = {{1, node{.content = node::call{.definition = add, .children = {2, 3}}}},
+    expression model{.parameter_count = 1,
+                     .roots = {1},
+                     .nodes = {{1, node{.content = node::call{.definition = and_definition, .children = {2, 3}}}},
                                {2, node{.content = node::call{.definition = left, .children = {}}}},
-                               {3, node{.content = node::reference{.definition = right}}}}};
+                               {3, node{.content = node::call{.definition = right, .children = {}}}}}};
 
     static std::shared_ptr<const function_definition> make_definition(const char* name,
                                                                       std::shared_ptr<expression> defined) {
         return std::make_shared<const function_definition>(
-            function_definition{.name = name, .function_type = nullptr, .callable = {}, .expression = defined});
+            function_definition{.name = name, .parameter_count = 0, .callable = {}, .expression = defined});
     }
 };
 
@@ -50,7 +50,7 @@ TEST_F(ExpressionFinderTest, TheStartingExpressionComesFirst) {
     EXPECT_EQ(sut.find_expressions(model, {}).front(), &model);
 }
 
-TEST_F(ExpressionFinderTest, ExpressionsAreFoundThroughCallsAndReferences) {
+TEST_F(ExpressionFinderTest, ExpressionsAreFoundThroughCalls) {
     const std::vector<expression*> found = sut.find_expressions(model, {});
     EXPECT_NE(std::find(found.begin(), found.end(), left_expression.get()), found.end());
     EXPECT_NE(std::find(found.begin(), found.end(), right_expression.get()), found.end());
@@ -74,10 +74,10 @@ TEST_F(ExpressionFinderTest, ExpressionsAreFoundDepthFirstInNodeOrder) {
 }
 
 TEST_F(ExpressionFinderTest, PrimitivesReachNoExpression) {
-    expression primitive_only{.parameter_types = {},
-                              .root = 40,
-                              .nodes = {{40, node{.content = node::call{.definition = add, .children = {41}}}},
-                                        {41, node{.content = node::reference{.definition = add}}}}};
+    expression primitive_only{.parameter_count = 0,
+                              .roots = {40},
+                              .nodes = {{40, node{.content = node::call{.definition = and_definition, .children = {41}}}},
+                                        {41, node{.content = node::call{.definition = and_definition, .children = {}}}}}};
     EXPECT_EQ(sut.find_expressions(primitive_only, {}), (std::vector<expression*>{&primitive_only}));
 }
 

@@ -39,7 +39,7 @@ cut_call SYNTAX_REPLACER::replace_syntax(const cut& replaced, const cut_region& 
                                          std::shared_ptr<const function_definition> definition) {
     expression& e = *replaced.expression;
     cut_call call{.call_node = make_id_.make_id(), .param_nodes = {}};
-    const size_t argument_count = region.reads_arguments ? e.parameter_types.size() : 0;
+    const size_t argument_count = region.reads_arguments ? e.parameter_count : 0;
     for (size_t index = 0; index < argument_count; ++index) {
         const node_id param_node = make_id_.make_id();
         e.nodes.emplace(param_node, node{.content = node::param{.index = index}});
