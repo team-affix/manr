@@ -44,17 +44,21 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , term_reader_(subtree_reader_)
     , vocabulary_store_()
     , random_term_maker_(vocabulary_store_, random_source_)
+    , bdd_synthesizer_(term_writer_, definition_maker_, name_maker_, and_definition_, or_definition_, not_definition_,
+                       true_definition_, false_definition_)
     , dnf_synthesizer_(term_writer_, definition_maker_, name_maker_, and_definition_, or_definition_, not_definition_,
                        true_definition_, false_definition_)
     , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_,
                                settings.max_enumerated, settings.max_enumerated_size, settings.max_fits)
     , helper_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_, settings.max_wirings)
     , random_synthesizer_(random_term_maker_, term_writer_, definition_maker_, name_maker_, settings.random_terms)
+    , bdd_eraser_()
     , dnf_eraser_()
     , enumerating_eraser_()
     , helper_eraser_()
     , random_eraser_()
-    , synthesizer_registry_({dnf_eraser_.erase_synthesizer(dnf_synthesizer_),
+    , synthesizer_registry_({bdd_eraser_.erase_synthesizer(bdd_synthesizer_),
+                             dnf_eraser_.erase_synthesizer(dnf_synthesizer_),
                              enumerating_eraser_.erase_synthesizer(enumerating_synthesizer_),
                              helper_eraser_.erase_synthesizer(helper_synthesizer_),
                              random_eraser_.erase_synthesizer(random_synthesizer_)})

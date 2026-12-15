@@ -66,6 +66,7 @@
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/vocabulary_store.hpp"
 #include "rules/boolean_law_maker.hpp"
+#include "synthesizers/boolean_bdd_synthesizer.hpp"
 #include "synthesizers/boolean_dnf_synthesizer.hpp"
 #include "synthesizers/boolean_enumerating_synthesizer.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
@@ -74,8 +75,9 @@
 
 // The Richter solver over bits: the core's cut replacement and random search over one model, with `and`, `or`, `not`,
 // `true` and `false` as the primitives and the laws of Boolean algebra. The start model is the smallest that the
-// registered synthesizers propose for each output bit; the synthesizers are the DNF, the enumerator, the helper
-// reuser and the random one, and every cut asks the same ones. Constituents are declared in dependency order.
+// registered synthesizers propose for each output bit; the synthesizers are the decision tree (first, so it wins a
+// tie), the DNF, the enumerator, the helper reuser and the random one, and every cut asks the same ones. Constituents
+// are declared in dependency order.
 struct richter_manifest {
     using definition_t = std::shared_ptr<const function_definition>;
 
@@ -128,6 +130,9 @@ struct richter_manifest {
     };
     struct random_term_maker_t : random_term_maker<vocabulary_store, random_source> {
         using random_term_maker<vocabulary_store, random_source>::random_term_maker;
+    };
+    struct bdd_synthesizer_t : boolean_bdd_synthesizer<term_writer_t, definition_maker_t, name_maker> {
+        using boolean_bdd_synthesizer<term_writer_t, definition_maker_t, name_maker>::boolean_bdd_synthesizer;
     };
     struct dnf_synthesizer_t : boolean_dnf_synthesizer<term_writer_t, definition_maker_t, name_maker> {
         using boolean_dnf_synthesizer<term_writer_t, definition_maker_t, name_maker>::boolean_dnf_synthesizer;
@@ -255,10 +260,12 @@ struct richter_manifest {
     term_reader_t term_reader_;
     vocabulary_store vocabulary_store_;
     random_term_maker_t random_term_maker_;
+    bdd_synthesizer_t bdd_synthesizer_;
     dnf_synthesizer_t dnf_synthesizer_;
     enumerating_synthesizer_t enumerating_synthesizer_;
     helper_synthesizer_t helper_synthesizer_;
     random_synthesizer_t random_synthesizer_;
+    synthesizer_eraser<bdd_synthesizer_t> bdd_eraser_;
     synthesizer_eraser<dnf_synthesizer_t> dnf_eraser_;
     synthesizer_eraser<enumerating_synthesizer_t> enumerating_eraser_;
     synthesizer_eraser<helper_synthesizer_t> helper_eraser_;
