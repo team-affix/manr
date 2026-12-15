@@ -54,12 +54,13 @@ richter_manifest::richter_manifest(uint64_t seed)
     , example_deduplicator_()
     , rewrite_collector_()
     , exhaustive_stopper_()
-    , step_finder_(cut_finder_, cut_reader_, example_deduplicator_, candidate_collector_, rewrite_collector_,
+    , random_source_(seed)
+    , cut_sampler_(cut_finder_, random_source_)
+    , step_finder_(cut_sampler_, cut_reader_, example_deduplicator_, candidate_collector_, rewrite_collector_,
                    gain_finder_, candidate_fitter_, exhaustive_stopper_)
     , reducer_(step_finder_, cut_replacer_, call_inliner_)
     , model_synthesizer_(example_deduplicator_, candidate_collector_, example_fitter_, size_counter_, term_reader_,
                          term_writer_, definition_maker_)
-    , random_source_(seed)
     , random_term_maker_(vocabulary_store_, random_source_)
     , move_acceptor_(random_source_)
     , candidate_writer_(gain_finder_, move_acceptor_, candidate_fitter_, cut_replacer_, call_inliner_)

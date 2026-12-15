@@ -17,6 +17,7 @@
 #include "infrastructure/cut_extractor.hpp"
 #include "infrastructure/cut_finder.hpp"
 #include "infrastructure/cut_reader.hpp"
+#include "infrastructure/cut_sampler.hpp"
 #include "infrastructure/cut_replacer.hpp"
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/definition_maker.hpp"
@@ -139,9 +140,12 @@ struct richter_manifest {
     struct rewrite_collector_t : rewrite_collector<> {
         using rewrite_collector<>::rewrite_collector;
     };
-    struct step_finder_t : step_finder<cut_finder_t, cut_reader_t, example_deduplicator, candidate_collector_t,
+    struct cut_sampler_t : cut_sampler<cut_finder_t, random_source> {
+        using cut_sampler<cut_finder_t, random_source>::cut_sampler;
+    };
+    struct step_finder_t : step_finder<cut_sampler_t, cut_reader_t, example_deduplicator, candidate_collector_t,
                                        rewrite_collector_t, gain_finder_t, candidate_fitter_t, exhaustive_stopper> {
-        using step_finder<cut_finder_t, cut_reader_t, example_deduplicator, candidate_collector_t,
+        using step_finder<cut_sampler_t, cut_reader_t, example_deduplicator, candidate_collector_t,
                           rewrite_collector_t, gain_finder_t, candidate_fitter_t, exhaustive_stopper>::step_finder;
     };
     struct reducer_t : reducer<step_finder_t, cut_replacer_t, call_inliner_t> {
@@ -253,10 +257,11 @@ struct richter_manifest {
     example_deduplicator example_deduplicator_;
     rewrite_collector_t rewrite_collector_;
     exhaustive_stopper exhaustive_stopper_;
+    random_source random_source_;
+    cut_sampler_t cut_sampler_;
     step_finder_t step_finder_;
     reducer_t reducer_;
     model_synthesizer_t model_synthesizer_;
-    random_source random_source_;
     random_term_maker_t random_term_maker_;
     move_acceptor_t move_acceptor_;
     candidate_writer_t candidate_writer_;

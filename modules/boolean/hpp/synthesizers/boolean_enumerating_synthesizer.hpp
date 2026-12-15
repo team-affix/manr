@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -44,7 +45,7 @@ private:
         std::vector<level_t> levels;
         std::set<std::vector<bool>> seen;
         size_t tries;
-        const tried* found;
+        std::optional<term> found;
     };
 
     void build_calls(search& state, const std::shared_ptr<const function_definition>& definition, size_t size_left,
@@ -80,7 +81,7 @@ BOOLEAN_ENUMERATING_SYNTHESIZER::boolean_enumerating_synthesizer(IGetDefinitions
 BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
 std::shared_ptr<const function_definition> BOOLEAN_ENUMERATING_SYNTHESIZER::synthesize(
     const function_signature& signature, const std::vector<example>& rows) {
-    search state{.rows = rows, .target = {}, .levels = {}, .seen = {}, .tries = 0, .found = nullptr};
+    search state{.rows = rows, .target = {}, .levels = {}, .seen = {}, .tries = 0, .found = std::nullopt};
     for (const example& row : rows)
         state.target.push_back(row.output);
     state.levels.reserve(max_size_ + 1);
@@ -93,7 +94,7 @@ std::shared_ptr<const function_definition> BOOLEAN_ENUMERATING_SYNTHESIZER::synt
         try_tree(state, term{.content = term::param{.index = index}}, std::move(outputs));
     }
     std::vector<const tried*> children;
-    for (size_t size = 1; size <= max_size_ && state.found == nullptr && state.tries < max_candidates_; ++size) {
+    for (size_t size = 1; size <= max_size_ && !state.found.has_value() && state.tries < max_candidates_; ++size) {
         if (size > 1) state.levels.emplace_back();
         for (const std::shared_ptr<const function_definition>& definition : get_definitions_.get_definitions()) {
             const bool fits_size = definition->parameter_count < size;
@@ -101,9 +102,9 @@ std::shared_ptr<const function_definition> BOOLEAN_ENUMERATING_SYNTHESIZER::synt
             build_calls(state, definition, size - 1, children);
         }
     }
-    if (state.found == nullptr) return nullptr;
+    if (!state.found.has_value()) return nullptr;
     return make_definition_.make_definition(make_name_.make_name(),
-                                            write_terms_.write_terms(signature.parameter_count, {state.found->built}));
+                                            write_terms_.write_terms(signature.parameter_count, {state.found.value()}));
 }
 
 // Chooses the definition's next child among kept trees whose sizes leave room for the rest, then, with every child
@@ -112,7 +113,7 @@ BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
 void BOOLEAN_ENUMERATING_SYNTHESIZER::build_calls(search& state,
                                                   const std::shared_ptr<const function_definition>& definition,
                                                   size_t size_left, std::vector<const tried*>& children) {
-    if (state.found != nullptr || state.tries >= max_candidates_) return;
+    if (state.found.has_value() || state.tries >= max_candidates_) return;
     const size_t children_left = definition->parameter_count - children.size();
     if (children_left == 0) {
         if (size_left != 0) return;
@@ -152,10 +153,9 @@ void BOOLEAN_ENUMERATING_SYNTHESIZER::build_calls(search& state,
 BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
 void BOOLEAN_ENUMERATING_SYNTHESIZER::try_tree(search& state, term built, std::vector<bool> outputs) {
     ++state.tries;
-    if (!state.seen.insert(outputs).second) return;
-    const bool fits = outputs == state.target;
+    if (state.found.has_value() || !state.seen.insert(outputs).second) return;
+    if (outputs == state.target) state.found = built;
     state.levels.back().push_back(tried{.built = std::move(built), .outputs = std::move(outputs)});
-    if (fits) state.found = &state.levels.back().back();
 }
 
 #undef BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
