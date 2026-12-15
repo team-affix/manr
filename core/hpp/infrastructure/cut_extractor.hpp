@@ -19,14 +19,16 @@
 // Extracts a cut into a helper, with no evaluation: a law, the mirror image of inlining a call. The cut's syntax
 // moves into a new expression and a call to it takes its place; in every evaluation of the cut's expression, none
 // excepted since nothing is removed, the interior's records move into an evaluation of the helper. Each row then
-// spends one call more. Returns the helper's definition, or null, changing nothing, when a trace record does not have
-// a step left for each of its rows.
+// spends one call more, and its trace record that many steps more. Returns the helper's definition, or null, changing
+// nothing, when a trace record does not have a step left for each of its rows.
 template<typename IFindRegion, typename IFindSignature, typename IGetRecords, typename IFindEvaluations,
-         typename IReadRows, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords>
+         typename IReadRows, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords,
+         typename IGetSteps, typename ISetSteps>
 struct cut_extractor {
     cut_extractor(IFindRegion& find_region, IFindSignature& find_signature, IGetRecords& get_records,
                   IFindEvaluations& find_evaluations, IReadRows& read_rows, IFindSlack& find_slack,
-                  IExtractSyntax& extract_syntax, IExtractRecords& extract_records);
+                  IExtractSyntax& extract_syntax, IExtractRecords& extract_records, IGetSteps& get_steps,
+                  ISetSteps& set_steps);
     std::shared_ptr<const function_definition> try_extract_cut(const cut& extracted, std::string name);
 private:
     IFindRegion& find_region_;
@@ -37,19 +39,23 @@ private:
     IFindSlack& find_slack_;
     IExtractSyntax& extract_syntax_;
     IExtractRecords& extract_records_;
+    IGetSteps& get_steps_;
+    ISetSteps& set_steps_;
 };
 
 #define CUT_EXTRACTOR_TEMPLATE                                                                                   \
     template<typename IFindRegion, typename IFindSignature, typename IGetRecords, typename IFindEvaluations,    \
-             typename IReadRows, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords>
+             typename IReadRows, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords,   \
+             typename IGetSteps, typename ISetSteps>
 #define CUT_EXTRACTOR                                                                                            \
     cut_extractor<IFindRegion, IFindSignature, IGetRecords, IFindEvaluations, IReadRows, IFindSlack,            \
-                  IExtractSyntax, IExtractRecords>
+                  IExtractSyntax, IExtractRecords, IGetSteps, ISetSteps>
 
 CUT_EXTRACTOR_TEMPLATE
 CUT_EXTRACTOR::cut_extractor(IFindRegion& find_region, IFindSignature& find_signature, IGetRecords& get_records,
                              IFindEvaluations& find_evaluations, IReadRows& read_rows, IFindSlack& find_slack,
-                             IExtractSyntax& extract_syntax, IExtractRecords& extract_records)
+                             IExtractSyntax& extract_syntax, IExtractRecords& extract_records,
+                             IGetSteps& get_steps, ISetSteps& set_steps)
     : find_region_(find_region)
     , find_signature_(find_signature)
     , get_records_(get_records)
@@ -57,7 +63,9 @@ CUT_EXTRACTOR::cut_extractor(IFindRegion& find_region, IFindSignature& find_sign
     , read_rows_(read_rows)
     , find_slack_(find_slack)
     , extract_syntax_(extract_syntax)
-    , extract_records_(extract_records) {}
+    , extract_records_(extract_records)
+    , get_steps_(get_steps)
+    , set_steps_(set_steps) {}
 
 CUT_EXTRACTOR_TEMPLATE
 std::shared_ptr<const function_definition> CUT_EXTRACTOR::try_extract_cut(const cut& extracted, std::string name) {
@@ -77,6 +85,8 @@ std::shared_ptr<const function_definition> CUT_EXTRACTOR::try_extract_cut(const 
     const extracted_cut made = extract_syntax_.extract_syntax(extracted, region, signature, std::move(name));
     for (const cut_row& row : rows)
         extract_records_.extract_records(row, region, made);
+    for (const auto& [root, steps] : added_steps)
+        set_steps_.set_steps(*root, get_steps_.get_steps(*root) + steps);
     return made.helper;
 }
 

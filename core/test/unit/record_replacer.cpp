@@ -1,4 +1,5 @@
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
@@ -8,11 +9,11 @@ namespace {
 
 // An evaluation of two arguments, false and true, with a record for nodes 1 to 5; node N's output is whether N is odd
 // and it took N steps. The call's record gives false.
-// Node 3's record owns an evaluation. The cut is 3 over 2 (interior 3, 1), its syntax replaced by call node 100
+// Node 3's record owns an evaluation, so 3 is the evaluation's one owner. The cut is 3 over 2 (interior 3, 1), its syntax replaced by call node 100
 // and, when it reads them, param nodes 101 and 102.
 struct RecordReplacerTest : public ::testing::Test {
     record_replacer sut;
-    evaluation replaced{.expression = nullptr, .arguments = {false, true}, .records = {}};
+    evaluation replaced{.expression = nullptr, .arguments = {false, true}, .records = {}, .owners = {}};
     cut_region region{.interior = {3, 1}, .edges = {2}, .reads_arguments = true};
     evaluation* owned_by_three = nullptr;
 
@@ -21,8 +22,9 @@ struct RecordReplacerTest : public ::testing::Test {
             replaced.records.emplace(id, record{.output = id % 2 == 1, .steps = id,
                                                 .evaluations = {}});
         replaced.records.at(3).evaluations.push_back(
-            std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}}));
+            std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
         owned_by_three = replaced.records.at(3).evaluations[0].get();
+        replaced.owners.insert(3);
     }
     static record make_call_record() { return record{.output = false, .steps = 1, .evaluations = {}}; }
 };
@@ -51,7 +53,7 @@ TEST_F(RecordReplacerTest, ATakenRecordKeepsTheEvaluationsItOwns) {
 TEST_F(RecordReplacerTest, TheCallNodeGetsTheCallsRecord) {
     record call_record = make_call_record();
     call_record.evaluations.push_back(
-        std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}}));
+        std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
     evaluation* const owned_by_call = call_record.evaluations[0].get();
     sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
                         std::move(call_record));
@@ -88,4 +90,28 @@ TEST_F(RecordReplacerTest, RecordsOutsideTheInteriorAreLeftAsTheyWere) {
     EXPECT_TRUE(replaced.records.at(5).output);
     EXPECT_EQ(replaced.records.at(5).steps, 5u);
     EXPECT_EQ(replaced.records.size(), 6u);
+}
+
+TEST_F(RecordReplacerTest, AnInteriorOwnerIsNoLongerAnOwnerAndACallOwningNoEvaluationIsNone) {
+    sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
+                        make_call_record());
+    EXPECT_TRUE(replaced.owners.empty());
+}
+
+TEST_F(RecordReplacerTest, ACallRecordOwningAnEvaluationMakesTheCallNodeAnOwner) {
+    record call_record = make_call_record();
+    call_record.evaluations.push_back(
+        std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
+    sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
+                        std::move(call_record));
+    EXPECT_EQ(replaced.owners, (std::set<node_id>{100}));
+}
+
+TEST_F(RecordReplacerTest, AnOwnerOutsideTheInteriorStaysAnOwner) {
+    replaced.records.at(5).evaluations.push_back(
+        std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
+    replaced.owners.insert(5);
+    sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
+                        make_call_record());
+    EXPECT_EQ(replaced.owners, (std::set<node_id>{5}));
 }

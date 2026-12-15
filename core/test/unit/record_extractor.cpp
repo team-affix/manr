@@ -1,4 +1,5 @@
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 #include <gmock/gmock.h>
@@ -28,7 +29,7 @@ struct RecordExtractorTest : public ::testing::Test {
         std::make_shared<expression>(expression{.parameter_count = 4, .roots = {100}, .nodes = {}});
     std::shared_ptr<const function_definition> helper = std::make_shared<const function_definition>(function_definition{
         .name = "helper", .parameter_count = 4, .callable = {}, .expression = helper_expression});
-    evaluation extracted_from{.expression = syntax, .arguments = {false, true}, .records = {}};
+    evaluation extracted_from{.expression = syntax, .arguments = {false, true}, .records = {}, .owners = {}};
     record trace_record{.output = false, .steps = 0, .evaluations = {}};
     evaluation* deep = nullptr;
     cut_region region{.interior = {10, 11}, .edges = {12, 13}, .reads_arguments = true};
@@ -43,7 +44,7 @@ struct RecordExtractorTest : public ::testing::Test {
 
     void SetUp() override {
         std::unique_ptr<evaluation> made_deep =
-            std::make_unique<evaluation>(evaluation{.expression = syntax, .arguments = {}, .records = {}});
+            std::make_unique<evaluation>(evaluation{.expression = syntax, .arguments = {}, .records = {}, .owners = {}});
         deep = made_deep.get();
         extracted_from.records.emplace(10, record{.output = true, .steps = 3, .evaluations = {}});
         extracted_from.records.emplace(11, record{.output = false, .steps = 4, .evaluations = {}});
@@ -118,4 +119,10 @@ TEST_F(RecordExtractorTest, ACutWithNoEdgesGivesTheHelpersEvaluationTheInteriors
     sut.extract_records(edgeless_row, edgeless, edgeless_made);
     EXPECT_EQ(helper_evaluation().records.size(), 2u);
     EXPECT_EQ(helper_evaluation().arguments.size(), 2u);
+}
+
+TEST_F(RecordExtractorTest, TheCallNodeOwnsTheHelpersEvaluationWhoseOwnersAreTheCopiesOfOwners) {
+    sut.extract_records(row, region, made);
+    EXPECT_TRUE(extracted_from.owners.contains(200));
+    EXPECT_EQ(helper_evaluation().owners, (std::set<node_id>{101}));
 }

@@ -15,7 +15,7 @@ struct ExampleFitterTest : public ::testing::Test {
         remaining_steps -= 4;
         owner.steps += 4;
         owner.evaluations.push_back(
-            std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}}));
+            std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
     }
     function_definition conjunction{
         .name = "and",

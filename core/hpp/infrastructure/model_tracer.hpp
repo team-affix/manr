@@ -13,8 +13,8 @@
 inline constexpr size_t k_core_default_budget = 100000;
 
 // Runs a model, an expression's definition, on a data set: each sample under its own budget. If every sample gives
-// its outputs within its budget, the budget and the records of the model's calls become the trace. Otherwise nothing
-// is kept.
+// its outputs within its budget, the budget, the records of the model's calls and the steps each took become the
+// trace. Otherwise nothing is kept.
 template<typename IFitSample, typename ISetBudget, typename ISetRecords>
 struct model_tracer {
     model_tracer(IFitSample& fit_sample, ISetBudget& set_budget, ISetRecords& set_records);
@@ -39,14 +39,16 @@ MODEL_TRACER_TEMPLATE
 bool MODEL_TRACER::trace_model(const function_definition& model, const std::vector<sample>& samples,
                                size_t budget) {
     std::vector<record> calls;
+    std::vector<size_t> steps;
     for (const sample& seen : samples) {
         size_t remaining_steps = budget;
         std::optional<record> call = fit_sample_.fit_sample(model, seen, remaining_steps);
         if (!call.has_value()) return false;
         calls.push_back(std::move(call.value()));
+        steps.push_back(budget - remaining_steps);
     }
     set_budget_.set_budget(budget);
-    set_records_.set_records(std::move(calls));
+    set_records_.set_records(std::move(calls), std::move(steps));
     return true;
 }
 

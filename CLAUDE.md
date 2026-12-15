@@ -41,9 +41,15 @@ short:
   application), and no expression reaches itself. Function values are not canonical and never compared.
 - **Trace.** Running an expression makes an **evaluation**: one **record** per node (output, the steps charged at
   that node, the evaluations made there, which it owns). The **trace** is the record of the model's call on each
-  example, and the budget each has. A **step** is one call of a definition; totals and **slack** are counted, never
-  stored. An expression's evaluations are found by walking the trace. Prospective work never writes: what it makes is
-  owned by whoever holds it, and is dropped or moved into the trace.
+  example, and the budget each has. A **step** is one call of a definition. For speed, the trace keeps each example's
+  step total (slack is the budget less it) and each evaluation lists which of its records own evaluations, so an
+  expression's evaluations are found by walking only those; every writer keeps both, and the integration tests check
+  them against a fresh evaluation. Prospective work never writes: what it makes is owned by whoever holds it, and is
+  dropped or moved into the trace.
+- **Reach.** The `reach_store` lists every node the model reaches (its own and its helpers'), every call of a helper,
+  and how many calls reach each expression. The syntax writers keep it, indexing what they put in before unindexing
+  what they take out, so no move walks the model: size, helpers, gain, cut roots, law places and inlined calls are all
+  read or drawn from it.
 - **Reduction and synthesis are decoupled**: their seam is a small data set (input rows and the outputs they must give).
 - **The core is domain-free, and it holds no synthesizer**: the representation of types and definitions (it predefines
   none), syntax, evaluation and the trace, the step budget, cuts, the rule, the laws between contexts, the search.
@@ -96,10 +102,11 @@ docs/                                     design notes
 A synthesizer's one public function is `synthesize(signature, rows)`: a function definition with an expression (so its
 call can be inlined), or null. The search's strategy is the injected stopper (`eager_stopper`, `exhaustive_stopper`).
 
-- `expression`, `evaluation` and `record` are plain value objects: no stored links (a parent, an owner, a total) that
-  could fall out of step; what can be found is found. Expressions are not contracted.
-- Every integration test ends by comparing the kept trace with a fresh evaluation (`expect_trace_is_fresh`): keep
-  that for anything that writes.
+- `expression` and `record` are plain value objects: no stored links (a parent, an owner, a total) that could fall
+  out of step; what can be found is found. The exceptions, kept for speed, are an evaluation's owner list, the trace's
+  per-example step totals and the reach store (above). Expressions are not contracted.
+- Every integration test ends by comparing the kept trace with a fresh evaluation (`expect_trace_is_fresh`), and the
+  kept reach store with a fresh index: keep that for anything that writes.
 - Integers are `integer` (`modules/integer/hpp/value_objects/integer.hpp`, Boost's `cpp_int`), defined by the
   integer domain, not the core: exact, never overflows. Don't use built-in integer types for literal values.
 - **No named variables**: a param is an index into its expression's arguments (`0 … n−1`). Don't add a named variable,

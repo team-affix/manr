@@ -14,27 +14,35 @@
 // Inlines a call in the caller's syntax: copies of the callee's nodes, with new IDs, take the call node's slot, each
 // param replaced by its argument's node, and the arguments no param reads are erased. The callee is left as it is.
 // Refuses, changing nothing, when the callee is a primitive, or when a param occurs more than once and its argument
-// is not a param itself: a computation is never duplicated, a read of an argument can be.
-template<typename IMakeId, typename IReplaceNode>
+// is not a param itself: a computation is never duplicated, a read of an argument can be. Every node put in is
+// indexed, then every node taken out unindexed, so what the model reaches stays known without walking it.
+template<typename IMakeId, typename IReplaceNode, typename IIndexNode, typename IUnindexNode>
 struct syntax_inliner {
-    syntax_inliner(IMakeId& make_id, IReplaceNode& replace_node);
+    syntax_inliner(IMakeId& make_id, IReplaceNode& replace_node, IIndexNode& index_node,
+                   IUnindexNode& unindex_node);
     std::optional<inlined_call> try_inline_syntax(expression& caller, node_id call_node);
 private:
     node_id copy_node(const expression& callee, expression& caller, node_id id, const std::vector<node_id>& arguments,
                       std::vector<size_t>& reads, inlined_call& inlined);
-    void erase_subtree(expression& caller, node_id id, inlined_call& inlined) const;
+    void erase_subtree(expression& caller, node_id id, inlined_call& inlined);
 
     IMakeId& make_id_;
     IReplaceNode& replace_node_;
+    IIndexNode& index_node_;
+    IUnindexNode& unindex_node_;
 };
 
-#define SYNTAX_INLINER_TEMPLATE template<typename IMakeId, typename IReplaceNode>
-#define SYNTAX_INLINER syntax_inliner<IMakeId, IReplaceNode>
+#define SYNTAX_INLINER_TEMPLATE \
+    template<typename IMakeId, typename IReplaceNode, typename IIndexNode, typename IUnindexNode>
+#define SYNTAX_INLINER syntax_inliner<IMakeId, IReplaceNode, IIndexNode, IUnindexNode>
 
 SYNTAX_INLINER_TEMPLATE
-SYNTAX_INLINER::syntax_inliner(IMakeId& make_id, IReplaceNode& replace_node)
+SYNTAX_INLINER::syntax_inliner(IMakeId& make_id, IReplaceNode& replace_node, IIndexNode& index_node,
+                               IUnindexNode& unindex_node)
     : make_id_(make_id)
-    , replace_node_(replace_node) {}
+    , replace_node_(replace_node)
+    , index_node_(index_node)
+    , unindex_node_(unindex_node) {}
 
 SYNTAX_INLINER_TEMPLATE
 std::optional<inlined_call> SYNTAX_INLINER::try_inline_syntax(expression& caller, node_id call_node) {
@@ -55,6 +63,7 @@ std::optional<inlined_call> SYNTAX_INLINER::try_inline_syntax(expression& caller
     std::vector<size_t> reads_left = reads;
     const node_id root = copy_node(*callee, caller, callee->roots.front(), call.children, reads_left, inlined);
     replace_node_.replace_node(caller, call_node, root);
+    unindex_node_.unindex_node(caller, call_node);
     caller.nodes.erase(call_node);
     for (size_t index = 0; index < reads.size(); ++index)
         if (reads[index] == 0) erase_subtree(caller, call.children[index], inlined);
@@ -74,6 +83,7 @@ node_id SYNTAX_INLINER::copy_node(const expression& callee, expression& caller, 
         if (reads[param->index] == 0) return argument;
         const node_id duplicate = make_id_.make_id();
         caller.nodes.emplace(duplicate, caller.nodes.at(argument));
+        index_node_.index_node(caller, duplicate);
         inlined.duplicated.emplace_back(argument, duplicate);
         return duplicate;
     }
@@ -82,6 +92,7 @@ node_id SYNTAX_INLINER::copy_node(const expression& callee, expression& caller, 
     const node::call* call = std::get_if<node::call>(&copied.content);
     if (call == nullptr) {
         caller.nodes.emplace(copy, copied);
+        index_node_.index_node(caller, copy);
         return copy;
     }
     std::vector<node_id> children;
@@ -90,13 +101,15 @@ node_id SYNTAX_INLINER::copy_node(const expression& callee, expression& caller, 
         children.push_back(copy_node(callee, caller, child, arguments, reads, inlined));
     caller.nodes.emplace(copy,
                          node{.content = node::call{.definition = call->definition, .children = std::move(children)}});
+    index_node_.index_node(caller, copy);
     return copy;
 }
 
 SYNTAX_INLINER_TEMPLATE
-void SYNTAX_INLINER::erase_subtree(expression& caller, node_id id, inlined_call& inlined) const {
+void SYNTAX_INLINER::erase_subtree(expression& caller, node_id id, inlined_call& inlined) {
     const node::call* call = std::get_if<node::call>(&caller.nodes.at(id).content);
     const std::vector<node_id> children = call == nullptr ? std::vector<node_id>() : call->children;
+    unindex_node_.unindex_node(caller, id);
     caller.nodes.erase(id);
     inlined.erased.push_back(id);
     for (const node_id child : children)

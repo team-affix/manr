@@ -1,10 +1,8 @@
 #ifndef RANDOM_CUT_MAKER_HPP
 #define RANDOM_CUT_MAKER_HPP
 
-#include <algorithm>
 #include <cstddef>
 #include <optional>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -12,26 +10,29 @@
 #include "value_objects/expression.hpp"
 #include "value_objects/node.hpp"
 #include "value_objects/node_id.hpp"
+#include "debug_assert.hpp"
 
 // Makes a random cut of the model or one of its helpers, without listing any, as likely as picking one from a list of
 // every cut: its root is a node drawn with chance in proportion to the size of its subtree, up to a cap, since a node
 // high in a tree roots many more cuts than one near the bottom, and a leaf roots only itself (it may still be swapped
-// for another that agrees where it is seen, or grown). The cut grows down from the root. At each node it takes in, it
+// for another that agrees where it is seen, or grown). A node is drawn from the list of what the model reaches, every
+// one as likely, and kept with chance its capped size over the cap, else another is drawn: no move walks the model. The cut grows down from the root. At each node it takes in, it
 // takes the node's whole subtree with one chance (in thousandths); otherwise it takes each child with another chance
 // and goes on from there, and severs the child, an input of the cut, if not. A child as deep below the root as the
 // depth limit is always severed; a whole subtree knows no limit. Any connected region below any node can be made: a
 // few nodes, a whole subtree, or a few nodes with whole subtrees hanging from them. Nothing when the model has no
 // nodes.
-template<typename IFindExpressions, typename IDraw>
+template<typename IGetNodeCount, typename IGetNode, typename IDraw>
 struct random_cut_maker {
-    random_cut_maker(IFindExpressions& find_expressions, IDraw& draw, size_t max_root_weight,
+    random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IDraw& draw, size_t max_root_weight,
                      size_t whole_subtree_permille, size_t child_permille, size_t max_depth);
     std::optional<cut> make_cut(expression& model);
 private:
-    static size_t count_subtree(const expression& e, node_id id, std::unordered_map<node_id, size_t>& counted);
+    static size_t count_subtree(const expression& e, node_id id, size_t limit);
     void grow_cut(const expression& e, node_id id, size_t depth, std::vector<node_id>& frontier);
 
-    IFindExpressions& find_expressions_;
+    IGetNodeCount& get_node_count_;
+    IGetNode& get_node_;
     IDraw& draw_;
     size_t max_root_weight_;
     size_t whole_subtree_permille_;
@@ -39,13 +40,15 @@ private:
     size_t max_depth_;
 };
 
-#define RANDOM_CUT_MAKER_TEMPLATE template<typename IFindExpressions, typename IDraw>
-#define RANDOM_CUT_MAKER random_cut_maker<IFindExpressions, IDraw>
+#define RANDOM_CUT_MAKER_TEMPLATE template<typename IGetNodeCount, typename IGetNode, typename IDraw>
+#define RANDOM_CUT_MAKER random_cut_maker<IGetNodeCount, IGetNode, IDraw>
 
 RANDOM_CUT_MAKER_TEMPLATE
-RANDOM_CUT_MAKER::random_cut_maker(IFindExpressions& find_expressions, IDraw& draw, size_t max_root_weight,
+RANDOM_CUT_MAKER::random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IDraw& draw,
+                                   size_t max_root_weight,
                                    size_t whole_subtree_permille, size_t child_permille, size_t max_depth)
-    : find_expressions_(find_expressions)
+    : get_node_count_(get_node_count)
+    , get_node_(get_node)
     , draw_(draw)
     , max_root_weight_(max_root_weight)
     , whole_subtree_permille_(whole_subtree_permille)
@@ -53,38 +56,30 @@ RANDOM_CUT_MAKER::random_cut_maker(IFindExpressions& find_expressions, IDraw& dr
     , max_depth_(max_depth) {}
 
 RANDOM_CUT_MAKER_TEMPLATE
-std::optional<cut> RANDOM_CUT_MAKER::make_cut(expression& model) {
-    std::vector<std::pair<expression*, node_id>> nodes;
-    std::vector<size_t> weight_ends;
-    size_t total_weight = 0;
-    for (expression* const searched : find_expressions_.find_expressions(model, {})) {
-        std::unordered_map<node_id, size_t> counted;
-        for (const auto& [id, found] : searched->nodes) {
-            total_weight += std::min(count_subtree(*searched, id, counted), max_root_weight_);
-            nodes.emplace_back(searched, id);
-            weight_ends.push_back(total_weight);
-        }
+std::optional<cut> RANDOM_CUT_MAKER::make_cut(expression&) {
+    DEBUG_ASSERT(max_root_weight_ > 0);
+    const size_t node_count = get_node_count_.get_node_count();
+    if (node_count == 0) return std::nullopt;
+    while (true) {
+        const auto [e, root] = get_node_.get_node(draw_.draw(node_count));
+        const size_t weight = count_subtree(*e, root, max_root_weight_);
+        if (draw_.draw(max_root_weight_) >= weight) continue;
+        cut made{.expression = e, .root = root, .frontier = {}};
+        grow_cut(*e, root, 0, made.frontier);
+        return made;
     }
-    if (nodes.empty()) return std::nullopt;
-    const size_t drawn = draw_.draw(total_weight);
-    const size_t index = std::upper_bound(weight_ends.begin(), weight_ends.end(), drawn) - weight_ends.begin();
-    const std::pair<expression*, node_id> root = nodes[index];
-    cut made{.expression = root.first, .root = root.second, .frontier = {}};
-    grow_cut(*root.first, root.second, 0, made.frontier);
-    return made;
 }
 
-// The number of nodes in a node's subtree, each counted once in `counted`. Recursive.
+// The number of nodes in a node's subtree, counting no further than the limit. Recursive.
 RANDOM_CUT_MAKER_TEMPLATE
-size_t RANDOM_CUT_MAKER::count_subtree(const expression& e, node_id id, std::unordered_map<node_id, size_t>& counted) {
-    const auto found = counted.find(id);
-    if (found != counted.end()) return found->second;
+size_t RANDOM_CUT_MAKER::count_subtree(const expression& e, node_id id, size_t limit) {
     size_t size = 1;
     const node::call* const call = std::get_if<node::call>(&e.nodes.at(id).content);
-    if (call != nullptr)
-        for (const node_id child : call->children)
-            size += count_subtree(e, child, counted);
-    counted.emplace(id, size);
+    if (call == nullptr) return size;
+    for (const node_id child : call->children) {
+        if (size >= limit) break;
+        size += count_subtree(e, child, limit - size);
+    }
     return size;
 }
 

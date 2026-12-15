@@ -2,6 +2,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 #include <gmock/gmock.h>
@@ -11,14 +12,16 @@
 namespace {
 
 using ::testing::_;
-using ::testing::Eq;
 using ::testing::InSequence;
 using ::testing::NiceMock;
 using ::testing::Ref;
 using ::testing::Return;
 
-struct MockFindExpressions {
-    MOCK_METHOD(std::vector<expression*>, find_expressions, (expression&, const std::vector<node_id>&), (const));
+struct MockGetNodeCount {
+    MOCK_METHOD(size_t, get_node_count, (), (const));
+};
+struct MockGetNode {
+    MOCK_METHOD((std::pair<expression*, node_id>), get_node, (size_t), (const));
 };
 struct MockMatchLaw {
     MOCK_METHOD(std::optional<law_match>, match_law, (expression&, node_id, const law&), (const));
@@ -44,11 +47,18 @@ struct MockDraw {
     MOCK_METHOD(size_t, draw, (size_t));
 };
 
-// The model holds nodes 1 and 2 and calls a helper holding nodes 5 and 6. The law matches at the nodes in `matching`
-// (2 and 5 by default), each match a cut rooted at its node whose rewrite is the param numbered as the node. The cut
+using law_applier_t =
+    law_applier<NiceMock<MockGetNodeCount>, NiceMock<MockGetNode>, NiceMock<MockMatchLaw>, NiceMock<MockReadCut>,
+                NiceMock<MockWriteTerms>, NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>,
+                NiceMock<MockTryWriteCandidate>, NiceMock<MockDraw>>;
+
+// The model holds nodes 1 and 2 and calls a helper holding nodes 5 and 6; the store lists them in `listed`, in that
+// order, so a draw out of 4 picks one. The law matches at the nodes in `matching` (2 and 5 by default), each match a
+// cut rooted at its node whose rewrite is the param numbered as the node. By default the draws pick node 2. The cut
 // read takes two bits; the rewrite is written to `written`, made into `rewritten`, named "r0".
 struct LawApplierTest : public ::testing::Test {
-    NiceMock<MockFindExpressions> find_expressions;
+    NiceMock<MockGetNodeCount> get_node_count;
+    NiceMock<MockGetNode> get_node;
     NiceMock<MockMatchLaw> match_law;
     NiceMock<MockReadCut> read_cut;
     NiceMock<MockWriteTerms> write_terms;
@@ -56,10 +66,8 @@ struct LawApplierTest : public ::testing::Test {
     NiceMock<MockMakeName> make_name;
     NiceMock<MockTryWriteCandidate> try_write_candidate;
     NiceMock<MockDraw> draw;
-    law_applier<NiceMock<MockFindExpressions>, NiceMock<MockMatchLaw>, NiceMock<MockReadCut>,
-                NiceMock<MockWriteTerms>, NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>,
-                NiceMock<MockTryWriteCandidate>, NiceMock<MockDraw>>
-        sut{find_expressions, match_law, read_cut, write_terms, make_definition, make_name, try_write_candidate, draw};
+    law_applier_t sut{get_node_count,  get_node,  match_law,           read_cut, write_terms,
+                      make_definition, make_name, try_write_candidate, draw};
 
     std::shared_ptr<const function_definition> not_definition = std::make_shared<const function_definition>(
         function_definition{.name = "not", .parameter_count = 1, .callable = {}, .expression = nullptr});
@@ -72,6 +80,7 @@ struct LawApplierTest : public ::testing::Test {
                       .nodes = {{5, node{.content = node::param{.index = 0}}},
                                 {6, node{.content = node::call{.definition = not_definition, .children = {5}}}}}};
     law applied{.pattern = term{.content = term::param{.index = 0}}, .rewrite = term{.content = term::param{.index = 0}}};
+    std::vector<std::pair<expression*, node_id>> listed{{&model, 1}, {&model, 2}, {&helper, 5}, {&helper, 6}};
     std::set<node_id> matching{2, 5};
     std::shared_ptr<expression> written =
         std::make_shared<expression>(expression{.parameter_count = 2, .roots = {}, .nodes = {}});
@@ -79,8 +88,8 @@ struct LawApplierTest : public ::testing::Test {
         function_definition{.name = "r0", .parameter_count = 2, .callable = {}, .expression = written});
 
     void SetUp() override {
-        ON_CALL(find_expressions, find_expressions(_, _))
-            .WillByDefault(Return(std::vector<expression*>{&model, &helper}));
+        ON_CALL(get_node_count, get_node_count()).WillByDefault([this]() { return listed.size(); });
+        ON_CALL(get_node, get_node(_)).WillByDefault([this](size_t index) { return listed.at(index); });
         ON_CALL(match_law, match_law(_, _, _))
             .WillByDefault([this](expression& e, node_id id, const law&) -> std::optional<law_match> {
                 if (!matching.contains(id)) return std::nullopt;
@@ -93,7 +102,7 @@ struct LawApplierTest : public ::testing::Test {
                               .signature = function_signature{.parameter_count = 2},
                               .rows = {}};
         });
-        ON_CALL(draw, draw(_)).WillByDefault(Return(0));
+        ON_CALL(draw, draw(_)).WillByDefault(Return(1));
         ON_CALL(write_terms, write_terms(_, _)).WillByDefault(Return(written));
         ON_CALL(make_name, make_name()).WillByDefault(Return("r0"));
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(rewritten));
@@ -103,23 +112,49 @@ struct LawApplierTest : public ::testing::Test {
 
 }
 
-TEST_F(LawApplierTest, TheExpressionsSearchedAreTheModelAndEveryHelperWithNothingIgnored) {
-    EXPECT_CALL(find_expressions, find_expressions(Ref(model), Eq(std::vector<node_id>{})))
-        .WillOnce(Return(std::vector<expression*>{&model, &helper}));
-    sut.try_apply_law(model, applied);
+TEST_F(LawApplierTest, TheDefaultMaxTriesIsTwoHundredFiftySix) {
+    EXPECT_EQ(k_core_default_max_law_tries, 256u);
 }
 
-TEST_F(LawApplierTest, TheLawIsMatchedAtEveryNodeOfEveryExpression) {
-    EXPECT_CALL(match_law, match_law(Ref(model), 1, Ref(applied))).Times(1);
-    EXPECT_CALL(match_law, match_law(Ref(model), 2, Ref(applied))).Times(1);
-    EXPECT_CALL(match_law, match_law(Ref(helper), 5, Ref(applied))).Times(1);
-    EXPECT_CALL(match_law, match_law(Ref(helper), 6, Ref(applied))).Times(1);
-    sut.try_apply_law(model, applied);
-}
-
-TEST_F(LawApplierTest, NoMatchReturnsFalseAndWritesNothing) {
-    matching.clear();
+TEST_F(LawApplierTest, AnEmptyStoreReturnsFalseAndDrawsNothing) {
+    listed.clear();
     EXPECT_CALL(draw, draw(_)).Times(0);
+    EXPECT_CALL(get_node, get_node(_)).Times(0);
+    EXPECT_CALL(match_law, match_law(_, _, _)).Times(0);
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).Times(0);
+    EXPECT_FALSE(sut.try_apply_law(model, applied));
+}
+
+TEST_F(LawApplierTest, ANodeIsDrawnUniformlyOutOfEveryListedNode) {
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(2));
+    EXPECT_CALL(get_node, get_node(2)).WillOnce(Return(std::pair<expression*, node_id>{&helper, 5}));
+    EXPECT_CALL(read_cut, read_cut(cut{.expression = &helper, .root = 5, .frontier = {}}));
+    sut.try_apply_law(model, applied);
+}
+
+TEST_F(LawApplierTest, TheLawIsMatchedAtTheDrawnNodeInItsExpression) {
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(3)).WillOnce(Return(1));
+    EXPECT_CALL(match_law, match_law(Ref(helper), 6, Ref(applied))).Times(1);
+    EXPECT_CALL(match_law, match_law(Ref(model), 2, Ref(applied))).Times(1);
+    sut.try_apply_law(model, applied);
+}
+
+TEST_F(LawApplierTest, NodesAreDrawnAgainUntilTheLawMatches) {
+    InSequence order;
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(0));
+    EXPECT_CALL(match_law, match_law(Ref(model), 1, _));
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(3));
+    EXPECT_CALL(match_law, match_law(Ref(helper), 6, _));
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(2));
+    EXPECT_CALL(match_law, match_law(Ref(helper), 5, _));
+    EXPECT_CALL(read_cut, read_cut(cut{.expression = &helper, .root = 5, .frontier = {}}));
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).WillOnce(Return(true));
+    EXPECT_TRUE(sut.try_apply_law(model, applied));
+}
+
+TEST_F(LawApplierTest, NoMatchInTheTriesReturnsFalseAfterExactlyMaxTriesDrawsAndWritesNothing) {
+    matching.clear();
+    EXPECT_CALL(draw, draw(4)).Times(256).WillRepeatedly(Return(0));
     EXPECT_CALL(read_cut, read_cut(_)).Times(0);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
     EXPECT_CALL(make_definition, make_definition(_, _)).Times(0);
@@ -127,21 +162,31 @@ TEST_F(LawApplierTest, NoMatchReturnsFalseAndWritesNothing) {
     EXPECT_FALSE(sut.try_apply_law(model, applied));
 }
 
-TEST_F(LawApplierTest, OneMatchIsDrawnUniformlyAmongEveryMatch) {
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
-    EXPECT_CALL(read_cut, read_cut(cut{.expression = &helper, .root = 5, .frontier = {}}));
-    sut.try_apply_law(model, applied);
+TEST_F(LawApplierTest, AChosenMaxTriesBoundsTheDraws) {
+    law_applier_t limited{get_node_count, get_node,  match_law,           read_cut, write_terms,
+                          make_definition, make_name, try_write_candidate, draw,     3};
+    InSequence order;
+    EXPECT_CALL(draw, draw(4)).Times(3).WillRepeatedly(Return(0));
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).Times(0);
+    EXPECT_FALSE(limited.try_apply_law(model, applied));
 }
 
-TEST_F(LawApplierTest, MatchesAreDrawnFromInTheOrderTheyWereFound) {
-    matching = {1, 2, 6};
-    EXPECT_CALL(draw, draw(3)).WillOnce(Return(0));
-    EXPECT_CALL(read_cut, read_cut(cut{.expression = &model, .root = 1, .frontier = {}}));
-    sut.try_apply_law(model, applied);
+TEST_F(LawApplierTest, AMatchOnTheLastTryIsWritten) {
+    law_applier_t limited{get_node_count, get_node,  match_law,           read_cut, write_terms,
+                          make_definition, make_name, try_write_candidate, draw,     3};
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(0)).WillOnce(Return(3)).WillOnce(Return(1));
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).WillOnce(Return(true));
+    EXPECT_TRUE(limited.try_apply_law(model, applied));
+}
+
+TEST_F(LawApplierTest, TheFirstMatchIsTheOneWrittenAndNoMoreNodesAreDrawn) {
+    EXPECT_CALL(draw, draw(4)).Times(1).WillOnce(Return(1));
+    EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).Times(1).WillOnce(Return(false));
+    EXPECT_FALSE(sut.try_apply_law(model, applied));
 }
 
 TEST_F(LawApplierTest, TheChosenRewriteIsWrittenOverTheCutsParameterCount) {
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(2));
     EXPECT_CALL(write_terms, write_terms(2, _)).WillOnce([this](size_t, const std::vector<term>& terms) {
         EXPECT_EQ(terms.size(), 1u);
         EXPECT_EQ(std::get<term::param>(terms[0].content).index, 5u);
@@ -157,7 +202,7 @@ TEST_F(LawApplierTest, TheWrittenRewriteIsMadeADefinitionNamedByTheNameMaker) {
 }
 
 TEST_F(LawApplierTest, TheDefinitionIsTriedInTheReadCutsPlaceInTheModel) {
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(2));
     EXPECT_CALL(try_write_candidate, try_write_candidate(_, rewritten, Ref(model)))
         .WillOnce([this](const traced_cut& tried, std::shared_ptr<const function_definition>, expression&) {
             EXPECT_EQ(tried.cut, (cut{.expression = &helper, .root = 5, .frontier = {}}));
@@ -174,7 +219,7 @@ TEST_F(LawApplierTest, ARewriteTheWriterRefusesReturnsFalse) {
 
 TEST_F(LawApplierTest, TheMatchIsReadThenWrittenThenMadeThenTried) {
     InSequence order;
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(4)).WillOnce(Return(1));
     EXPECT_CALL(read_cut, read_cut(_));
     EXPECT_CALL(write_terms, write_terms(_, _)).WillOnce(Return(written));
     EXPECT_CALL(make_definition, make_definition(_, _)).WillOnce(Return(rewritten));

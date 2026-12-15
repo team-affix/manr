@@ -1,4 +1,5 @@
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -9,7 +10,7 @@ namespace {
 
 // The caller's evaluation has records at the call 4 (false), at its read argument 3 (true) and at its unread arguments
 // 2 (false) and 1 (true). The call's record owns the callee's evaluation, with records at the callee's nodes 50 (a
-// param) and 52, which owns `deep`.
+// param) and 52, which owns `deep`. The owners are 4 in the caller's evaluation and 52 in the callee's.
 struct RecordInlinerTest : public ::testing::Test {
     record_inliner sut;
 
@@ -17,16 +18,16 @@ struct RecordInlinerTest : public ::testing::Test {
         std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {4}, .nodes = {}});
     std::shared_ptr<const expression> callee =
         std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {52}, .nodes = {}});
-    evaluation inlined_into{.expression = syntax, .arguments = {}, .records = {}};
+    evaluation inlined_into{.expression = syntax, .arguments = {}, .records = {}, .owners = {}};
     evaluation* callee_evaluation = nullptr;
     evaluation* deep = nullptr;
     inlined_call inlined{.copied = {{52, 100}}, .duplicated = {{3, 101}}, .erased = {2, 1}};
 
     void SetUp() override {
         std::unique_ptr<evaluation> made =
-            std::make_unique<evaluation>(evaluation{.expression = callee, .arguments = {}, .records = {}});
+            std::make_unique<evaluation>(evaluation{.expression = callee, .arguments = {}, .records = {}, .owners = {}});
         std::unique_ptr<evaluation> made_deep =
-            std::make_unique<evaluation>(evaluation{.expression = callee, .arguments = {}, .records = {}});
+            std::make_unique<evaluation>(evaluation{.expression = callee, .arguments = {}, .records = {}, .owners = {}});
         callee_evaluation = made.get();
         deep = made_deep.get();
         made->records.emplace(50, record{.output = true, .steps = 0, .evaluations = {}});
@@ -36,7 +37,9 @@ struct RecordInlinerTest : public ::testing::Test {
         inlined_into.records.emplace(2, record{.output = false, .steps = 4, .evaluations = {}});
         inlined_into.records.emplace(3, record{.output = true, .steps = 0, .evaluations = {}});
         inlined_into.records.emplace(4, record{.output = false, .steps = 1, .evaluations = {}});
+        made->owners.insert(52);
         inlined_into.records.at(4).evaluations.push_back(std::move(made));
+        inlined_into.owners.insert(4);
     }
 };
 
@@ -108,6 +111,20 @@ TEST_F(RecordInlinerTest, ACallRecordThatOwnsNoEvaluationThrowsInDebug) {
 
 TEST_F(RecordInlinerTest, ACallRecordThatOwnsTwoEvaluationsThrowsInDebug) {
     inlined_into.records.at(4).evaluations.push_back(
-        std::make_unique<evaluation>(evaluation{.expression = callee, .arguments = {}, .records = {}}));
+        std::make_unique<evaluation>(evaluation{.expression = callee, .arguments = {}, .records = {}, .owners = {}}));
     EXPECT_THROW(sut.inline_records(inlined_into, 4, inlined), std::logic_error);
+}
+
+TEST_F(RecordInlinerTest, TheCallIsNoLongerAnOwnerAndACopyOfAnOwnerIsOne) {
+    const std::vector<record> taken = sut.inline_records(inlined_into, 4, inlined);
+    EXPECT_EQ(inlined_into.owners, (std::set<node_id>{100}));
+}
+
+TEST_F(RecordInlinerTest, AnUnreadArgumentThatOwnedAnEvaluationIsNoLongerAnOwner) {
+    inlined_into.records.at(2).evaluations.push_back(
+        std::make_unique<evaluation>(evaluation{.expression = callee, .arguments = {}, .records = {}, .owners = {}}));
+    inlined_into.owners.insert(2);
+    const inlined_call plain_copy{.copied = {{50, 100}}, .duplicated = {}, .erased = {2, 1}};
+    const std::vector<record> taken = sut.inline_records(inlined_into, 4, plain_copy);
+    EXPECT_TRUE(inlined_into.owners.empty());
 }

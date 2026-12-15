@@ -14,14 +14,18 @@ using ::testing::InSequence;
 using ::testing::NiceMock;
 using ::testing::Ref;
 using ::testing::Return;
+using ::testing::ReturnRef;
 
 using definitions_t = std::vector<std::shared_ptr<const function_definition>>;
 
+struct MockIndexModel {
+    MOCK_METHOD(void, index_model, (expression&));
+};
 struct MockSetDefinitions {
     MOCK_METHOD(void, set_definitions, (definitions_t));
 };
-struct MockFindHelpers {
-    MOCK_METHOD(definitions_t, find_helpers, (const expression&), (const));
+struct MockGetHelpers {
+    MOCK_METHOD(const definitions_t&, get_helpers, (), (const));
 };
 struct MockPerturbSynthesis {
     MOCK_METHOD(bool, perturb_synthesis, (expression&));
@@ -29,8 +33,8 @@ struct MockPerturbSynthesis {
 struct MockPerturbLaw {
     MOCK_METHOD(bool, perturb_law, (expression&));
 };
-struct MockCountSize {
-    MOCK_METHOD(size_t, count_size, (expression&));
+struct MockGetNodeCount {
+    MOCK_METHOD(size_t, get_node_count, (), (const));
 };
 struct MockPrintModel {
     MOCK_METHOD(std::string, print_model, (const function_definition&));
@@ -46,19 +50,20 @@ struct MockDraw {
 };
 
 using searcher_t =
-    model_searcher<NiceMock<MockSetDefinitions>, NiceMock<MockFindHelpers>, NiceMock<MockPerturbSynthesis>,
-                   NiceMock<MockPerturbLaw>, NiceMock<MockCountSize>, NiceMock<MockPrintModel>,
-                   NiceMock<MockGetBestSize>, NiceMock<MockSetBest>, NiceMock<MockDraw>>;
+    model_searcher<NiceMock<MockIndexModel>, NiceMock<MockSetDefinitions>, NiceMock<MockGetHelpers>,
+                   NiceMock<MockPerturbSynthesis>, NiceMock<MockPerturbLaw>, NiceMock<MockGetNodeCount>,
+                   NiceMock<MockPrintModel>, NiceMock<MockGetBestSize>, NiceMock<MockSetBest>, NiceMock<MockDraw>>;
 
-// The primitives are `not` and `and`; the model calls the one helper `helper`. Draws are scripted in `draws`, in
-// order (one per iteration: whether to apply a law). The best store is played by `best_size`, which `set_best`
-// lowers; the model prints as "printed" and its size is `size`.
+// The primitives are `not` and `and`; the store lists `helpers` (the one helper `helper`) and `size` nodes. Draws are
+// scripted in `draws`, in order (one per iteration: whether to apply a law). The best store is played by
+// `best_size`, which `set_best` lowers; the model prints as "printed".
 struct ModelSearcherTest : public ::testing::Test {
+    NiceMock<MockIndexModel> index_model;
     NiceMock<MockSetDefinitions> set_definitions;
-    NiceMock<MockFindHelpers> find_helpers;
+    NiceMock<MockGetHelpers> get_helpers;
     NiceMock<MockPerturbSynthesis> perturb_synthesis;
     NiceMock<MockPerturbLaw> perturb_law;
-    NiceMock<MockCountSize> count_size;
+    NiceMock<MockGetNodeCount> get_node_count;
     NiceMock<MockPrintModel> print_model;
     NiceMock<MockGetBestSize> get_best_size;
     NiceMock<MockSetBest> set_best;
@@ -78,6 +83,7 @@ struct ModelSearcherTest : public ::testing::Test {
         std::make_shared<expression>(expression{.parameter_count = 2, .roots = {1}, .nodes = {}});
     function_definition model{.name = "model", .parameter_count = 2, .callable = {}, .expression = syntax};
 
+    definitions_t helpers{helper};
     std::vector<size_t> draws;
     size_t next_draw;
     size_t best_size;
@@ -86,8 +92,8 @@ struct ModelSearcherTest : public ::testing::Test {
     searcher_t sut = make_sut(k_core_default_law_permille);
 
     searcher_t make_sut(size_t law_permille) {
-        return searcher_t{set_definitions, find_helpers, perturb_synthesis, perturb_law, count_size, print_model,
-                          get_best_size,   set_best,     draw,
+        return searcher_t{index_model,    set_definitions, get_helpers, perturb_synthesis, perturb_law,
+                          get_node_count, print_model,     get_best_size, set_best,        draw,
                           definitions_t{not_definition, and_definition}, law_permille};
     }
 
@@ -95,9 +101,9 @@ struct ModelSearcherTest : public ::testing::Test {
         next_draw = 0;
         best_size = std::numeric_limits<size_t>::max();
         size = 10;
-        ON_CALL(find_helpers, find_helpers(_)).WillByDefault(Return(definitions_t{helper}));
+        ON_CALL(get_helpers, get_helpers()).WillByDefault(ReturnRef(helpers));
         ON_CALL(draw, draw(_)).WillByDefault([this](size_t) { return draws.at(next_draw++); });
-        ON_CALL(count_size, count_size(_)).WillByDefault([this](expression&) { return size; });
+        ON_CALL(get_node_count, get_node_count()).WillByDefault([this]() { return size; });
         ON_CALL(print_model, print_model(_)).WillByDefault(Return("printed"));
         ON_CALL(get_best_size, get_size()).WillByDefault([this]() { return best_size; });
         ON_CALL(set_best, set_best(_, _, _)).WillByDefault([this](size_t recorded, size_t, std::string) {
@@ -114,7 +120,7 @@ TEST_F(ModelSearcherTest, TheDefaultLawPermilleIsAHundred) {
 
 TEST_F(ModelSearcherTest, TheFirstSearchRecordsTheStartModelBeforeAnyMove) {
     InSequence order;
-    EXPECT_CALL(count_size, count_size(Ref(*syntax))).WillOnce(Return(7));
+    EXPECT_CALL(get_node_count, get_node_count()).WillOnce(Return(7));
     EXPECT_CALL(print_model, print_model(Ref(model))).WillOnce(Return("start"));
     EXPECT_CALL(set_best, set_best(7, 0, std::string("start")));
     EXPECT_CALL(draw, draw(_)).Times(0);
@@ -124,14 +130,14 @@ TEST_F(ModelSearcherTest, TheFirstSearchRecordsTheStartModelBeforeAnyMove) {
 }
 
 TEST_F(ModelSearcherTest, TheStartModelIsRecordedOnceAcrossSearches) {
-    EXPECT_CALL(count_size, count_size(_)).Times(1);
+    EXPECT_CALL(get_node_count, get_node_count()).Times(1);
     sut.search_model(model, 0);
     sut.search_model(model, 0);
 }
 
 TEST_F(ModelSearcherTest, TheFirstSearchRecordsTheStartModelThenOnceAfterEveryMove) {
     draws = {999, 999};
-    EXPECT_CALL(count_size, count_size(Ref(*syntax))).Times(3);
+    EXPECT_CALL(get_node_count, get_node_count()).Times(3);
     sut.search_model(model, 2);
 }
 
@@ -173,7 +179,7 @@ TEST_F(ModelSearcherTest, EachIterationMakesExactlyOneMoveAsItsDrawSays) {
 TEST_F(ModelSearcherTest, TheVocabularyIsThePrimitivesThenTheHelpersSetBeforeTheDrawAndMove) {
     draws = {999};
     InSequence order;
-    EXPECT_CALL(find_helpers, find_helpers(Ref(*syntax))).WillOnce(Return(definitions_t{helper}));
+    EXPECT_CALL(get_helpers, get_helpers()).WillOnce(ReturnRef(helpers));
     EXPECT_CALL(set_definitions, set_definitions(definitions_t{not_definition, and_definition, helper}));
     EXPECT_CALL(draw, draw(1000)).WillOnce(Return(999));
     EXPECT_CALL(perturb_synthesis, perturb_synthesis(_));
@@ -182,14 +188,14 @@ TEST_F(ModelSearcherTest, TheVocabularyIsThePrimitivesThenTheHelpersSetBeforeThe
 
 TEST_F(ModelSearcherTest, TheVocabularyIsRefreshedEveryIteration) {
     draws = {999, 0, 999};
-    EXPECT_CALL(find_helpers, find_helpers(Ref(*syntax))).Times(3).WillRepeatedly(Return(definitions_t{helper}));
+    EXPECT_CALL(get_helpers, get_helpers()).Times(3);
     EXPECT_CALL(set_definitions, set_definitions(_)).Times(3);
     sut.search_model(model, 3);
 }
 
 TEST_F(ModelSearcherTest, AModelWithNoHelperHasThePrimitivesAloneForVocabulary) {
     draws = {999};
-    ON_CALL(find_helpers, find_helpers(_)).WillByDefault(Return(definitions_t{}));
+    helpers.clear();
     EXPECT_CALL(set_definitions, set_definitions(definitions_t{not_definition, and_definition}));
     sut.search_model(model, 1);
 }
@@ -246,4 +252,45 @@ TEST_F(ModelSearcherTest, ALawPermilleOfZeroNeverAppliesALaw) {
     EXPECT_CALL(perturb_law, perturb_law(_)).Times(0);
     EXPECT_CALL(perturb_synthesis, perturb_synthesis(Ref(*syntax))).Times(1);
     chosen.search_model(model, 1);
+}
+
+TEST_F(ModelSearcherTest, TheFirstSearchIndexesTheModelBeforeRecordingIt) {
+    InSequence order;
+    EXPECT_CALL(index_model, index_model(Ref(*syntax)));
+    EXPECT_CALL(get_node_count, get_node_count());
+    EXPECT_CALL(set_best, set_best(_, _, _));
+    sut.search_model(model, 0);
+}
+
+TEST_F(ModelSearcherTest, TheModelIsIndexedOnceAcrossSearches) {
+    draws = {999, 0, 999};
+    EXPECT_CALL(index_model, index_model(_)).Times(1);
+    sut.search_model(model, 1);
+    sut.search_model(model, 2);
+}
+
+TEST_F(ModelSearcherTest, TheHelpersAreReadAfreshEveryIteration) {
+    draws = {999, 999};
+    const std::shared_ptr<const function_definition> other = std::make_shared<const function_definition>(
+        function_definition{.name = "other", .parameter_count = 0, .callable = {}, .expression = nullptr});
+    InSequence order;
+    EXPECT_CALL(set_definitions, set_definitions(definitions_t{not_definition, and_definition, helper}));
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(_)).WillOnce([this, other](expression&) {
+        helpers = {other, helper};
+        return true;
+    });
+    EXPECT_CALL(set_definitions, set_definitions(definitions_t{not_definition, and_definition, other, helper}));
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(_));
+    sut.search_model(model, 2);
+}
+
+TEST_F(ModelSearcherTest, TheSizeRecordedIsTheStoresNodeCountAfterTheMove) {
+    draws = {999};
+    sut.search_model(model, 0);
+    EXPECT_CALL(perturb_synthesis, perturb_synthesis(_)).WillOnce([this](expression&) {
+        size = 4;
+        return true;
+    });
+    EXPECT_CALL(set_best, set_best(4, 1, std::string("printed")));
+    sut.search_model(model, 1);
 }

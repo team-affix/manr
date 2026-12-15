@@ -1,0 +1,43 @@
+#ifndef REACH_STORE_HPP
+#define REACH_STORE_HPP
+
+#include <cstddef>
+#include <memory>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+#include "value_objects/expression.hpp"
+#include "value_objects/function_definition.hpp"
+#include "value_objects/node_id.hpp"
+
+// What the model reaches, kept as its syntax changes so that no move walks the model: every node of every expression
+// it reaches, in one list to draw from; every call of a helper among them; and for each expression how many of those
+// calls reach it (its callers), with the helpers listed in the order they came. An expression with no callers has none
+// of its nodes listed. Listing is in no order but arrival, and a node leaves by the last one taking its place.
+struct reach_store {
+    reach_store();
+    size_t get_node_count() const;
+    std::pair<expression*, node_id> get_node(size_t index) const;
+    void insert_node(expression* e, node_id id);
+    void erase_node(node_id id);
+    size_t get_call_count() const;
+    std::pair<expression*, node_id> get_call(size_t index) const;
+    void insert_call(expression* e, node_id id);
+    void erase_call(node_id id);
+    size_t get_callers(const expression* e) const;
+    void set_callers(const expression* e, size_t callers, std::shared_ptr<const function_definition> definition);
+    const std::vector<std::shared_ptr<const function_definition>>& get_helpers() const;
+private:
+    using list_t = std::vector<std::pair<expression*, node_id>>;
+    using positions_t = std::unordered_map<node_id, size_t>;
+
+    list_t nodes_;
+    positions_t node_positions_;
+    list_t calls_;
+    positions_t call_positions_;
+    std::unordered_map<const expression*, size_t> callers_;
+    std::vector<std::shared_ptr<const function_definition>> helpers_;
+    std::unordered_map<const expression*, size_t> helper_positions_;
+};
+
+#endif

@@ -20,7 +20,7 @@ struct MockSetBudget {
     MOCK_METHOD(void, set_budget, (size_t));
 };
 struct MockSetRecords {
-    MOCK_METHOD(void, set_records, (std::vector<record>));
+    MOCK_METHOD(void, set_records, (std::vector<record>, std::vector<size_t>));
 };
 
 struct ModelTracerTest : public ::testing::Test {
@@ -99,7 +99,7 @@ TEST_F(ModelTracerTest, WhenEverySampleFitsTheBudgetIsSet) {
 
 TEST_F(ModelTracerTest, WhenEverySampleFitsTheRecordsAreSetOnePerSampleInOrder) {
     fit_all_but(0);
-    EXPECT_CALL(set_records, set_records(_)).WillOnce([](std::vector<record> records) {
+    EXPECT_CALL(set_records, set_records(_, _)).WillOnce([](std::vector<record> records, std::vector<size_t>) {
         ASSERT_EQ(records.size(), 3u);
         EXPECT_TRUE(records[0].output);
         EXPECT_EQ(records[0].steps, 1u);
@@ -136,8 +136,19 @@ TEST_F(ModelTracerTest, TheSamplesAfterOneThatDoesNotFitAreNotFit) {
 TEST_F(ModelTracerTest, WithNoSamplesItSucceedsAndSetsNoRecords) {
     EXPECT_CALL(fit_sample, fit_sample(_, _, _)).Times(0);
     EXPECT_CALL(set_budget, set_budget(50));
-    EXPECT_CALL(set_records, set_records(_)).WillOnce([](std::vector<record> records) {
+    EXPECT_CALL(set_records, set_records(_, _)).WillOnce([](std::vector<record> records, std::vector<size_t>) {
         EXPECT_TRUE(records.empty());
     });
+    EXPECT_TRUE(sut.trace_model(model, {}, 50));
+}
+
+TEST_F(ModelTracerTest, WhenEverySampleFitsTheStepsEachTookAreSetWithTheRecordsInOrder) {
+    fit_all_but(0);
+    EXPECT_CALL(set_records, set_records(_, std::vector<size_t>{1, 3, 2}));
+    sut.trace_model(model, samples, 50);
+}
+
+TEST_F(ModelTracerTest, WithNoSamplesNoStepsAreSet) {
+    EXPECT_CALL(set_records, set_records(_, std::vector<size_t>{}));
     EXPECT_TRUE(sut.trace_model(model, {}, 50));
 }

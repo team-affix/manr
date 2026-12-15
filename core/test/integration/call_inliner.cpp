@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -14,9 +15,13 @@
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/example_fitter.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
+#include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
+#include "infrastructure/node_unindexer.hpp"
 #include "infrastructure/primitive_maker.hpp"
+#include "infrastructure/reach_store.hpp"
 #include "infrastructure/record_inliner.hpp"
 #include "infrastructure/record_replacer.hpp"
 #include "infrastructure/region_finder.hpp"
@@ -36,15 +41,19 @@ using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
 using model_tracer_t = model_tracer<sample_fitter, trace, trace>;
-using slack_finder_t = slack_finder<trace, step_counter>;
+using slack_finder_t = slack_finder<trace, trace, step_counter>;
 using row_reader_t = row_reader<step_counter>;
 using cut_reader_t = cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>;
 using candidate_fitter_t =
     candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer>;
-using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer>;
-using syntax_inliner_t = syntax_inliner<id_maker, node_replacer>;
-using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner>;
+using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store>;
+using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store>;
+using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
+using syntax_replacer_t = syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t>;
+using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
+using syntax_inliner_t = syntax_inliner<id_maker, node_replacer, node_indexer_t, node_unindexer_t>;
+using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter,
+                                    trace, trace>;
 
 // Inlining a call with every real component, alone and after a replacement. Declared in dependency order.
 struct CallInlinerIntegrationTest : public ::testing::Test {
@@ -52,6 +61,10 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
 
     id_maker ids;
     node_replacer nodes;
+    reach_store reach;
+    node_indexer_t node_indexing{reach, reach, reach, reach};
+    node_unindexer_t node_unindexing{reach, reach, reach, reach};
+    model_indexer_t model_indexing{reach, node_indexing};
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
@@ -60,7 +73,7 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
     trace kept;
     model_tracer_t tracer{sample_fitting, kept, kept};
     step_counter steps;
-    slack_finder_t slacks{kept, steps};
+    slack_finder_t slacks{kept, kept, steps};
     evaluation_finder evaluations;
     cycle_detector cycles;
     region_finder regions;
@@ -68,12 +81,12 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
     row_reader_t rows{steps};
     cut_reader_t reader{regions, signatures, kept, evaluations, rows};
     candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
-    syntax_replacer_t syntax_replacing{ids, nodes};
+    syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing};
     record_replacer record_replacing;
-    cut_replacer_t replacer{syntax_replacing, record_replacing};
-    syntax_inliner_t syntax_inlining{ids, nodes};
+    cut_replacer_t replacer{syntax_replacing, record_replacing, steps, kept, kept};
+    syntax_inliner_t syntax_inlining{ids, nodes, node_indexing, node_unindexing};
     record_inliner record_inlining;
-    call_inliner_t sut{syntax_inlining, kept, evaluations, record_inlining};
+    call_inliner_t sut{syntax_inlining, kept, evaluations, record_inlining, steps, kept, kept};
 
     definition_t one = primitives.make_primitive(
         "one", 0, [](record&, size_t&, const std::vector<bool>&) { return true; });
@@ -130,6 +143,7 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
                 seen.outputs.push_back(seen.inputs[0] != flipped);
         }
         ASSERT_TRUE(tracer.trace_model(*model, samples, step_budget));
+        if (reach.get_callers(e.get()) == 0) model_indexing.index_model(*e);
     }
     size_t slack_sum() {
         size_t sum = 0;
@@ -143,13 +157,58 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
             count += evaluations.find_evaluations(root, e.get(), {}).size();
         return count;
     }
+    // What the store lists must be what listing the model afresh gives: the same nodes and calls, each expression
+    // reached with as many callers, and the same helpers, in any order and each once.
+    void expect_reach_is_fresh() {
+        reach_store fresh;
+        node_indexer_t fresh_node_indexing{fresh, fresh, fresh, fresh};
+        model_indexer_t fresh_model_indexing{fresh, fresh_node_indexing};
+        fresh_model_indexing.index_model(*model->expression);
+        std::set<std::pair<expression*, node_id>> kept_nodes;
+        std::set<std::pair<expression*, node_id>> fresh_nodes;
+        for (size_t index = 0; index < reach.get_node_count(); ++index)
+            kept_nodes.insert(reach.get_node(index));
+        for (size_t index = 0; index < fresh.get_node_count(); ++index)
+            fresh_nodes.insert(fresh.get_node(index));
+        EXPECT_EQ(kept_nodes.size(), reach.get_node_count());
+        EXPECT_EQ(kept_nodes, fresh_nodes);
+        std::set<std::pair<expression*, node_id>> kept_calls;
+        std::set<std::pair<expression*, node_id>> fresh_calls;
+        for (size_t index = 0; index < reach.get_call_count(); ++index)
+            kept_calls.insert(reach.get_call(index));
+        for (size_t index = 0; index < fresh.get_call_count(); ++index)
+            fresh_calls.insert(fresh.get_call(index));
+        EXPECT_EQ(kept_calls.size(), reach.get_call_count());
+        EXPECT_EQ(kept_calls, fresh_calls);
+        std::set<const expression*> reached{model->expression.get()};
+        for (const auto& [e, id] : kept_nodes)
+            reached.insert(e);
+        for (const auto& [e, id] : fresh_nodes)
+            reached.insert(e);
+        for (const std::shared_ptr<const function_definition>& helper : reach.get_helpers())
+            reached.insert(helper->expression.get());
+        for (const expression* const e : reached)
+            EXPECT_EQ(reach.get_callers(e), fresh.get_callers(e));
+        const std::set<std::shared_ptr<const function_definition>> kept_helpers(reach.get_helpers().begin(),
+                                                                                reach.get_helpers().end());
+        const std::set<std::shared_ptr<const function_definition>> fresh_helpers(fresh.get_helpers().begin(),
+                                                                                 fresh.get_helpers().end());
+        EXPECT_EQ(kept_helpers.size(), reach.get_helpers().size());
+        EXPECT_EQ(kept_helpers, fresh_helpers);
+    }
     // The kept trace must be what tracing the model afresh on the same samples gives: record for record, the same
-    // outputs, steps, evaluations (expression, arguments) and node IDs.
+    // outputs, steps, evaluations (expression, arguments) and node IDs; and each root's kept step total must be a
+    // fresh count of it.
     void expect_trace_is_fresh() {
         trace fresh;
         model_tracer_t fresh_tracer{sample_fitting, fresh, fresh};
         ASSERT_TRUE(fresh_tracer.trace_model(*model, samples, kept.get_budget()));
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
+        for (size_t index = 0; index < fresh.get_records().size(); ++index) {
+            const record& kept_root = kept.get_records()[index];
+            EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
+            EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
+        }
         std::vector<std::pair<const record*, const record*>> pending;
         for (size_t index = 0; index < fresh.get_records().size(); ++index)
             pending.emplace_back(&kept.get_records()[index], &fresh.get_records()[index]);
@@ -164,6 +223,7 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
                 const evaluation& fresh_evaluation = *fresh_record->evaluations[index];
                 ASSERT_EQ(kept_evaluation.expression, fresh_evaluation.expression);
                 EXPECT_EQ(kept_evaluation.arguments, fresh_evaluation.arguments);
+                EXPECT_EQ(kept_evaluation.owners, fresh_evaluation.owners);
                 ASSERT_EQ(kept_evaluation.records.size(), fresh_evaluation.records.size());
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
@@ -203,6 +263,7 @@ TEST_F(CallInlinerIntegrationTest, ACallToAnExpressionIsReplacedByItsSyntaxAndRe
     EXPECT_EQ(slack_sum(), slack_before + 3);
     EXPECT_EQ(count_evaluations(increment_expression), 0u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACallToAPrimitiveIsNotInlined) {
@@ -214,6 +275,7 @@ TEST_F(CallInlinerIntegrationTest, ACallToAPrimitiveIsNotInlined) {
     EXPECT_FALSE(sut.try_inline_call(*e, root));
     EXPECT_EQ(*e, before);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AnArgumentNoParamReadsIsErasedWithWhatItSpent) {
@@ -238,6 +300,7 @@ TEST_F(CallInlinerIntegrationTest, AnArgumentNoParamReadsIsErasedWithWhatItSpent
     EXPECT_EQ(slack_sum(), slack_before + 3 * 4);
     EXPECT_EQ(count_evaluations(increment_expression), 0u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AParamReadTwiceIsInlinedWhenItsArgumentIsAParam) {
@@ -255,6 +318,7 @@ TEST_F(CallInlinerIntegrationTest, AParamReadTwiceIsInlinedWhenItsArgumentIsAPar
     // first(x, xor(x', x'')): the argument and one copy of it.
     EXPECT_EQ(e->nodes.size(), 5u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AParamReadTwiceIsNotInlinedWhenItsArgumentIsAComputation) {
@@ -272,6 +336,7 @@ TEST_F(CallInlinerIntegrationTest, AParamReadTwiceIsNotInlinedWhenItsArgumentIsA
     EXPECT_FALSE(sut.try_inline_call(*e, called));
     EXPECT_EQ(*e, before);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AnExpressionThatIsOnlyAParamInlinesToItsArgument) {
@@ -289,6 +354,7 @@ TEST_F(CallInlinerIntegrationTest, AnExpressionThatIsOnlyAParamInlinesToItsArgum
     EXPECT_EQ(e->roots, (std::vector<node_id>{flipped}));
     EXPECT_EQ(e->nodes.size(), 3u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACalleeCalledElsewhereStaysAndKeepsItsOtherEvaluations) {
@@ -306,11 +372,13 @@ TEST_F(CallInlinerIntegrationTest, ACalleeCalledElsewhereStaysAndKeepsItsOtherEv
     EXPECT_EQ(count_evaluations(increment_expression), 3u);
     EXPECT_EQ(increment_expression->nodes.size(), 3u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
     const node_id inner = std::get<node::call>(e->nodes.at(e->roots.front()).content).children.front();
     EXPECT_TRUE(sut.try_inline_call(*e, inner));
     EXPECT_EQ(count_evaluations(increment_expression), 0u);
     EXPECT_EQ(e->nodes.size(), 5u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACallInsideAHelperIsInlinedInEveryEvaluationOfTheHelper) {
@@ -333,6 +401,7 @@ TEST_F(CallInlinerIntegrationTest, ACallInsideAHelperIsInlinedInEveryEvaluationO
     EXPECT_EQ(count_evaluations(increment_expression), 0u);
     EXPECT_EQ(slack_sum(), slack_before + 6);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACallThatRunsADefinitionKeepsTheEvaluationsItMadeWhenInlined) {
@@ -356,6 +425,7 @@ TEST_F(CallInlinerIntegrationTest, ACallThatRunsADefinitionKeepsTheEvaluationsIt
     EXPECT_EQ(count_evaluations(increment_expression), 6u);
     EXPECT_EQ(count_evaluations(wrap_expression), 0u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AReplacementThenAnInlineLeavesTheCandidatesSyntaxInPlaceOfTheCut) {
@@ -387,6 +457,7 @@ TEST_F(CallInlinerIntegrationTest, AReplacementThenAnInlineLeavesTheCandidatesSy
     EXPECT_TRUE(watched.expired());
     EXPECT_EQ(slack_sum(), 3 * (step_budget - 3));
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACandidateThatReadsAnArgumentTwiceIsInlinedAfterItsReplacement) {
@@ -405,10 +476,12 @@ TEST_F(CallInlinerIntegrationTest, ACandidateThatReadsAnArgumentTwiceIsInlinedAf
     ASSERT_TRUE(fitted.has_value());
     replacer.replace_cut(std::move(fitted.value()));
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
     const node_id placed = std::get<node::call>(e->nodes.at(e->roots.front()).content).children.back();
     EXPECT_TRUE(sut.try_inline_call(*e, placed));
     EXPECT_EQ(e->nodes.size(), 5u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AnExpressionThatRunsInsideItselfIsInlinedAtEveryDepth) {
@@ -443,12 +516,14 @@ TEST_F(CallInlinerIntegrationTest, AnExpressionThatRunsInsideItselfIsInlinedAtEv
     EXPECT_TRUE(sut.try_inline_call(*twice_expression, outer));
     EXPECT_EQ(count_evaluations(step_expression), 9u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
     EXPECT_TRUE(sut.try_inline_call(*twice_expression, inner));
     EXPECT_EQ(count_evaluations(step_expression), 0u);
     EXPECT_EQ(count_evaluations(twice_expression), 9u);
     // One step less for each of the 18 calls of step.
     EXPECT_EQ(slack_sum(), slack_before + 18);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, AnEvaluationOfTheCallerMadeUnderAnUnreadArgumentGoesWithTheArgument) {
@@ -484,6 +559,7 @@ TEST_F(CallInlinerIntegrationTest, AnEvaluationOfTheCallerMadeUnderAnUnreadArgum
     EXPECT_EQ(count_evaluations(chain_expression), 3u);
     EXPECT_EQ(count_evaluations(wrap_expression), 0u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACallInAnExpressionTheModelDoesNotRunIsInlinedInItsSyntaxAlone) {
@@ -504,6 +580,7 @@ TEST_F(CallInlinerIntegrationTest, ACallInAnExpressionTheModelDoesNotRunIsInline
     EXPECT_EQ(count_evaluations(increment_expression), 3u);
     EXPECT_EQ(slack_sum(), slack_before);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CallInlinerIntegrationTest, ACallUnderTheSecondRootOfAModelIsInlinedThereAlone) {
@@ -530,6 +607,7 @@ TEST_F(CallInlinerIntegrationTest, ACallUnderTheSecondRootOfAModelIsInlinedThere
     EXPECT_EQ(count_evaluations(increment_expression), 3u);
     EXPECT_EQ(slack_sum(), slack_before + 3);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 
     // The call that is a root itself takes the root's place when inlined.
     EXPECT_TRUE(sut.try_inline_call(*e, first_root));
@@ -540,4 +618,5 @@ TEST_F(CallInlinerIntegrationTest, ACallUnderTheSecondRootOfAModelIsInlinedThere
     EXPECT_EQ(count_evaluations(increment_expression), 0u);
     EXPECT_EQ(slack_sum(), slack_before + 6);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }

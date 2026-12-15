@@ -18,13 +18,24 @@ struct MockMakeId {
 struct MockReplaceNode {
     MOCK_METHOD(void, replace_node, (expression&, node_id, node_id), (const));
 };
+struct MockIndexNode {
+    MOCK_METHOD(void, index_node, (expression&, node_id));
+};
+struct MockUnindexNode {
+    MOCK_METHOD(void, unindex_node, (expression&, node_id));
+};
 
 // An expression f(g(p0, h()), p1) over nodes: 1 = p0, 2 = h(), 3 = g(1, 2), 4 = p1, 5 = f(3, 4). New IDs start at
-// 100. The node replacer is a mock, so the parent's slot is not changed here.
+// 100. The node replacer, indexer and unindexer are mocks, so the parent's slot is not changed here and nothing is
+// listed.
 struct SyntaxReplacerTest : public ::testing::Test {
     NiceMock<MockMakeId> make_id;
     NiceMock<MockReplaceNode> replace_node;
-    syntax_replacer<NiceMock<MockMakeId>, NiceMock<MockReplaceNode>> sut{make_id, replace_node};
+    NiceMock<MockIndexNode> index_node;
+    NiceMock<MockUnindexNode> unindex_node;
+    syntax_replacer<NiceMock<MockMakeId>, NiceMock<MockReplaceNode>, NiceMock<MockIndexNode>,
+                    NiceMock<MockUnindexNode>>
+        sut{make_id, replace_node, index_node, unindex_node};
     std::shared_ptr<const function_definition> named = make_definition("f");
     std::shared_ptr<const function_definition> candidate = make_definition("candidate");
     expression replaced_expression{.parameter_count = 2, .roots = {5}, .nodes = {}};
@@ -110,5 +121,57 @@ TEST_F(SyntaxReplacerTest, TheCallsIdIsMadeBeforeTheParamsAndTheSlotIsReplacedBe
         EXPECT_TRUE(e.nodes.contains(100));
         EXPECT_TRUE(e.nodes.contains(102));
     });
+    sut.replace_syntax(replaced, region, candidate);
+}
+
+TEST_F(SyntaxReplacerTest, EveryNodePutInIsIndexedOnceItIsInTheExpression) {
+    const cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1}};
+    const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
+    InSequence order;
+    EXPECT_CALL(index_node, index_node(Ref(replaced_expression), 101)).WillOnce([](expression& e, node_id) {
+        EXPECT_TRUE(e.nodes.contains(101));
+    });
+    EXPECT_CALL(index_node, index_node(Ref(replaced_expression), 102)).WillOnce([](expression& e, node_id) {
+        EXPECT_TRUE(e.nodes.contains(102));
+    });
+    EXPECT_CALL(index_node, index_node(Ref(replaced_expression), 100)).WillOnce([](expression& e, node_id) {
+        EXPECT_TRUE(e.nodes.contains(100));
+    });
+    sut.replace_syntax(replaced, region, candidate);
+}
+
+TEST_F(SyntaxReplacerTest, EveryInteriorNodeIsUnindexedInOrderWhileItIsStillInTheExpression) {
+    const cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1}};
+    const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
+    InSequence order;
+    EXPECT_CALL(unindex_node, unindex_node(Ref(replaced_expression), 3)).WillOnce([](expression& e, node_id) {
+        EXPECT_TRUE(e.nodes.contains(3));
+        EXPECT_TRUE(e.nodes.contains(2));
+    });
+    EXPECT_CALL(unindex_node, unindex_node(Ref(replaced_expression), 2)).WillOnce([](expression& e, node_id) {
+        EXPECT_FALSE(e.nodes.contains(3));
+        EXPECT_TRUE(e.nodes.contains(2));
+    });
+    sut.replace_syntax(replaced, region, candidate);
+}
+
+TEST_F(SyntaxReplacerTest, NoEdgeIsIndexedOrUnindexed) {
+    const cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1, 2}};
+    const cut_region region{.interior = {3}, .edges = {1, 2}, .reads_arguments = false};
+    EXPECT_CALL(index_node, index_node(_, _)).Times(0);
+    EXPECT_CALL(index_node, index_node(_, 100)).Times(1);
+    EXPECT_CALL(unindex_node, unindex_node(_, _)).Times(0);
+    EXPECT_CALL(unindex_node, unindex_node(_, 3)).Times(1);
+    sut.replace_syntax(replaced, region, candidate);
+}
+
+TEST_F(SyntaxReplacerTest, TheCallIsIndexedAndItsSlotReplacedBeforeAnyInteriorNodeIsUnindexed) {
+    const cut replaced{.expression = &replaced_expression, .root = 3, .frontier = {1}};
+    const cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = false};
+    InSequence order;
+    EXPECT_CALL(index_node, index_node(_, 100));
+    EXPECT_CALL(replace_node, replace_node(_, 3, 100));
+    EXPECT_CALL(unindex_node, unindex_node(_, 3));
+    EXPECT_CALL(unindex_node, unindex_node(_, 2));
     sut.replace_syntax(replaced, region, candidate);
 }

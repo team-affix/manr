@@ -9,7 +9,8 @@
 
 // Finds the evaluations of an expression under a record, outer ones first, without looking under the records of the
 // `skipped` nodes: a write that takes those records out must neither read nor change what was evaluated there. Node
-// IDs are unique across expressions, so the nodes alone name the records.
+// IDs are unique across expressions, so the nodes alone name the records. Only the records an evaluation lists as
+// owners are visited, so the cost is that of the evaluations found and passed through, not of every record.
 struct evaluation_finder {
     std::vector<evaluation*> find_evaluations(record& from, const expression* searched,
                                               const std::vector<node_id>& skipped) const;

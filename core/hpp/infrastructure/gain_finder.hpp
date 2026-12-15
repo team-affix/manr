@@ -3,7 +3,7 @@
 
 #include <cstddef>
 #include <optional>
-#include <unordered_set>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 #include "value_objects/expression.hpp"
@@ -16,28 +16,34 @@
 // interior, the edges the candidate never reads, and every expression only those reached. Coming: the candidate's
 // nodes (a read of an edge is the edge itself, a read of an argument a param node) and every expression the
 // candidate reaches that the model did not. Returns nothing when the call could not be inlined: an edge that is not a
-// param, read twice, would be computed twice.
-template<typename IFindExpressions>
+// param, read twice, would be computed twice. Which expressions come and go is told by how many calls reach each, as
+// kept where what the model reaches is listed: the calls the candidate brings are added first, then the calls going
+// taken away, and an expression left with none goes with its own calls. Only what comes and goes is visited.
+template<typename IGetCallers>
 struct gain_finder {
-    gain_finder(IFindExpressions& find_expressions);
+    gain_finder(IGetCallers& get_callers);
     std::optional<long long> find_gain(const traced_cut& traced, const function_definition& candidate,
                                        expression& model) const;
 private:
-    void collect_subtree(const expression& e, node_id id, std::vector<node_id>& collected) const;
+    using calls_t = std::unordered_map<const expression*, long long>;
 
-    IFindExpressions& find_expressions_;
+    void collect_subtree(const expression& e, node_id id, std::vector<node_id>& collected) const;
+    long long bring_calls(const expression& e, calls_t& calls) const;
+    long long take_call(const node& taken, calls_t& calls) const;
+
+    IGetCallers& get_callers_;
 };
 
-#define GAIN_FINDER_TEMPLATE template<typename IFindExpressions>
-#define GAIN_FINDER gain_finder<IFindExpressions>
+#define GAIN_FINDER_TEMPLATE template<typename IGetCallers>
+#define GAIN_FINDER gain_finder<IGetCallers>
 
 GAIN_FINDER_TEMPLATE
-GAIN_FINDER::gain_finder(IFindExpressions& find_expressions)
-    : find_expressions_(find_expressions) {}
+GAIN_FINDER::gain_finder(IGetCallers& get_callers)
+    : get_callers_(get_callers) {}
 
 GAIN_FINDER_TEMPLATE
 std::optional<long long> GAIN_FINDER::find_gain(const traced_cut& traced, const function_definition& candidate,
-                                                expression& model) const {
+                                                expression&) const {
     if (candidate.expression == nullptr) return std::nullopt;
     const expression& cut_expression = *traced.cut.expression;
     const std::vector<node_id>& edges = traced.region.edges;
@@ -64,17 +70,10 @@ std::optional<long long> GAIN_FINDER::find_gain(const traced_cut& traced, const 
         if (!edge_is_param) return std::nullopt;
         added += static_cast<long long>(reads[index] - 1);
     }
-    const std::vector<expression*> before = find_expressions_.find_expressions(model, {});
-    const std::vector<expression*> kept = find_expressions_.find_expressions(model, removed);
-    const std::vector<expression*> brought = find_expressions_.find_expressions(*candidate.expression, {});
-    const std::unordered_set<const expression*> before_set(before.begin(), before.end());
-    std::unordered_set<const expression*> after_set(kept.begin(), kept.end());
-    after_set.insert(brought.begin() + 1, brought.end());
-    long long gain = static_cast<long long>(removed.size()) - added;
-    for (const expression* const reached : before)
-        if (!after_set.contains(reached)) gain += static_cast<long long>(reached->nodes.size());
-    for (auto reached = brought.begin() + 1; reached != brought.end(); ++reached)
-        if (!before_set.contains(*reached)) gain -= static_cast<long long>((*reached)->nodes.size());
+    calls_t calls;
+    long long gain = static_cast<long long>(removed.size()) - added - bring_calls(*candidate.expression, calls);
+    for (const node_id going : removed)
+        gain += take_call(cut_expression.nodes.at(going), calls);
     return gain;
 }
 
@@ -85,6 +84,40 @@ void GAIN_FINDER::collect_subtree(const expression& e, node_id id, std::vector<n
     if (call == nullptr) return;
     for (const node_id child : call->children)
         collect_subtree(e, child, collected);
+}
+
+// Adds the calls an expression makes to how many calls reach each callee, and does the same for a callee no call
+// reached before. Returns the nodes of the expressions brought so. Recursive.
+GAIN_FINDER_TEMPLATE
+long long GAIN_FINDER::bring_calls(const expression& e, calls_t& calls) const {
+    long long brought = 0;
+    for (const auto& [id, found] : e.nodes) {
+        const node::call* const call = std::get_if<node::call>(&found.content);
+        if (call == nullptr || call->definition->expression == nullptr) continue;
+        const expression* const callee = call->definition->expression.get();
+        const auto [counted, first] = calls.emplace(callee, static_cast<long long>(get_callers_.get_callers(callee)));
+        ++counted->second;
+        const bool reached_before = counted->second > 1;
+        if (!first || reached_before) continue;
+        brought += static_cast<long long>(callee->nodes.size()) + bring_calls(*callee, calls);
+    }
+    return brought;
+}
+
+// Takes away the call a node going makes, if any, and with an expression left with no call, its nodes and calls.
+// Returns the nodes of the expressions gone so. Recursive.
+GAIN_FINDER_TEMPLATE
+long long GAIN_FINDER::take_call(const node& taken, calls_t& calls) const {
+    const node::call* const call = std::get_if<node::call>(&taken.content);
+    if (call == nullptr || call->definition->expression == nullptr) return 0;
+    const expression* const callee = call->definition->expression.get();
+    const auto counted = calls.emplace(callee, static_cast<long long>(get_callers_.get_callers(callee))).first;
+    --counted->second;
+    if (counted->second != 0) return 0;
+    long long gone = static_cast<long long>(callee->nodes.size());
+    for (const auto& [id, found] : callee->nodes)
+        gone += take_call(found, calls);
+    return gone;
 }
 
 #undef GAIN_FINDER_TEMPLATE

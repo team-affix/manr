@@ -21,7 +21,7 @@ using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
 using model_tracer_t = model_tracer<sample_fitter, trace, trace>;
-using slack_finder_t = slack_finder<trace, step_counter>;
+using slack_finder_t = slack_finder<trace, trace, step_counter>;
 
 // Evaluating expressions with real definitions, primitives and the step charger, and tracing a model with the real
 // fitter and trace. Declared in dependency order.
@@ -36,7 +36,7 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     trace kept;
     model_tracer_t tracer{sample_fitting, kept, kept};
     step_counter steps;
-    slack_finder_t slacks{kept, steps};
+    slack_finder_t slacks{kept, kept, steps};
 
     definition_t falsity =
         primitives.make_primitive("false", 0, [](record&, size_t&, const std::vector<bool>&) { return false; });
@@ -93,12 +93,18 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
         ASSERT_TRUE(tracer.trace_model(*model, samples, step_budget));
     }
     // The kept trace must be what tracing the model afresh on the same samples gives: record for record, the same
-    // outputs, steps, evaluations (expression, arguments) and node IDs.
+    // outputs, steps, evaluations (expression, arguments) and node IDs; and each root's kept step total must be a
+    // fresh count of it.
     void expect_trace_is_fresh() {
         trace fresh;
         model_tracer_t fresh_tracer{sample_fitting, fresh, fresh};
         ASSERT_TRUE(fresh_tracer.trace_model(*model, samples, kept.get_budget()));
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
+        for (size_t index = 0; index < fresh.get_records().size(); ++index) {
+            const record& kept_root = kept.get_records()[index];
+            EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
+            EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
+        }
         struct compared_t {
             const record* kept;
             const record* fresh;
@@ -117,6 +123,7 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
                 const evaluation& fresh_evaluation = *compared.fresh->evaluations[index];
                 ASSERT_EQ(kept_evaluation.expression.get(), fresh_evaluation.expression.get());
                 EXPECT_EQ(kept_evaluation.arguments, fresh_evaluation.arguments);
+                EXPECT_EQ(kept_evaluation.owners, fresh_evaluation.owners);
                 ASSERT_EQ(kept_evaluation.records.size(), fresh_evaluation.records.size());
                 auto kept_record = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_record] : fresh_evaluation.records) {

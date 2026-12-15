@@ -28,24 +28,37 @@ struct MockFindEvaluations {
 struct MockInlineRecords {
     MOCK_METHOD(std::vector<record>, inline_records, (evaluation&, node_id, const inlined_call&));
 };
+struct MockCountSteps {
+    MOCK_METHOD(size_t, count_steps, (const record&), (const));
+};
+struct MockGetSteps {
+    MOCK_METHOD(size_t, get_steps, (const record&), (const));
+};
+struct MockSetSteps {
+    MOCK_METHOD(void, set_steps, (const record&, size_t));
+};
 
 // Two trace records: three evaluations of the caller, `first` and `second` under the first record and `third` under
-// the second. The call is node 4; inlining it leaves the argument nodes 2 and 1 unread.
+// the second. The call is node 4; inlining it leaves the argument nodes 2 and 1 unread. A record's count is its own
+// steps.
 struct CallInlinerTest : public ::testing::Test {
     NiceMock<MockTryInlineSyntax> try_inline_syntax;
     NiceMock<MockGetRecords> get_records;
     NiceMock<MockFindEvaluations> find_evaluations;
     NiceMock<MockInlineRecords> inline_records;
+    NiceMock<MockCountSteps> count_steps;
+    NiceMock<MockGetSteps> get_steps;
+    NiceMock<MockSetSteps> set_steps;
     call_inliner<NiceMock<MockTryInlineSyntax>, NiceMock<MockGetRecords>, NiceMock<MockFindEvaluations>,
-                 NiceMock<MockInlineRecords>>
-        sut{try_inline_syntax, get_records, find_evaluations, inline_records};
+                 NiceMock<MockInlineRecords>, NiceMock<MockCountSteps>, NiceMock<MockGetSteps>, NiceMock<MockSetSteps>>
+        sut{try_inline_syntax, get_records, find_evaluations, inline_records, count_steps, get_steps, set_steps};
 
     expression caller{.parameter_count = 0, .roots = {4}, .nodes = {}};
     std::shared_ptr<const expression> syntax = std::make_shared<const expression>(caller);
     std::vector<record> records = make_records();
-    evaluation first{.expression = syntax, .arguments = {}, .records = {}};
-    evaluation second{.expression = syntax, .arguments = {}, .records = {}};
-    evaluation third{.expression = syntax, .arguments = {}, .records = {}};
+    evaluation first{.expression = syntax, .arguments = {}, .records = {}, .owners = {}};
+    evaluation second{.expression = syntax, .arguments = {}, .records = {}, .owners = {}};
+    evaluation third{.expression = syntax, .arguments = {}, .records = {}, .owners = {}};
     std::vector<evaluation*> under_first{&first, &second};
     std::vector<evaluation*> under_second{&third};
     inlined_call inlined{.copied = {{52, 100}}, .duplicated = {}, .erased = {2, 1}};
@@ -61,6 +74,13 @@ struct CallInlinerTest : public ::testing::Test {
         ON_CALL(get_records, get_records()).WillByDefault(ReturnRef(records));
         ON_CALL(find_evaluations, find_evaluations(Ref(records[0]), _, _)).WillByDefault(ReturnPointee(&under_first));
         ON_CALL(find_evaluations, find_evaluations(Ref(records[1]), _, _)).WillByDefault(ReturnPointee(&under_second));
+        ON_CALL(count_steps, count_steps(_)).WillByDefault([](const record& counted) { return counted.steps; });
+    }
+    static std::vector<record> make_taken(std::vector<size_t> steps) {
+        std::vector<record> taken;
+        for (const size_t taken_steps : steps)
+            taken.push_back(record{.output = false, .steps = taken_steps, .evaluations = {}});
+        return taken;
     }
 };
 
@@ -128,4 +148,33 @@ TEST_F(CallInlinerTest, ATraceWithNoRecordsIsInlinedInSyntaxAlone) {
     EXPECT_CALL(find_evaluations, find_evaluations(_, _, _)).Times(0);
     EXPECT_CALL(inline_records, inline_records(_, _, _)).Times(0);
     EXPECT_TRUE(sut.try_inline_call(caller, 4));
+}
+
+TEST_F(CallInlinerTest, EachTraceRecordTakesTheStepsOfTheRecordsTakenOutUnderItFewer) {
+    under_first = {&first};
+    EXPECT_CALL(inline_records, inline_records(Ref(first), _, _)).WillOnce(Return(make_taken({2, 3})));
+    EXPECT_CALL(inline_records, inline_records(Ref(third), _, _)).WillOnce(Return(make_taken({4})));
+    ON_CALL(get_steps, get_steps(Ref(records[0]))).WillByDefault(Return(30));
+    ON_CALL(get_steps, get_steps(Ref(records[1]))).WillByDefault(Return(12));
+    EXPECT_CALL(set_steps, set_steps(Ref(records[0]), 25u));
+    EXPECT_CALL(set_steps, set_steps(Ref(records[1]), 8u));
+    EXPECT_TRUE(sut.try_inline_call(caller, 4));
+}
+
+TEST_F(CallInlinerTest, TwoEvaluationsUnderOneTraceRecordEachTakeTheirStepsFromWhatTheOtherLeft) {
+    under_second.clear();
+    EXPECT_CALL(inline_records, inline_records(Ref(first), _, _)).WillOnce(Return(make_taken({2, 3})));
+    EXPECT_CALL(inline_records, inline_records(Ref(second), _, _)).WillOnce(Return(make_taken({4})));
+    InSequence in_order;
+    EXPECT_CALL(get_steps, get_steps(Ref(records[0]))).WillOnce(Return(30));
+    EXPECT_CALL(set_steps, set_steps(Ref(records[0]), 25u));
+    EXPECT_CALL(get_steps, get_steps(Ref(records[0]))).WillOnce(Return(25));
+    EXPECT_CALL(set_steps, set_steps(Ref(records[0]), 21u));
+    EXPECT_TRUE(sut.try_inline_call(caller, 4));
+}
+
+TEST_F(CallInlinerTest, SyntaxThatCannotBeInlinedChangesNoSteps) {
+    EXPECT_CALL(try_inline_syntax, try_inline_syntax(_, _)).WillOnce(Return(std::optional<inlined_call>()));
+    EXPECT_CALL(set_steps, set_steps(_, _)).Times(0);
+    EXPECT_FALSE(sut.try_inline_call(caller, 4));
 }

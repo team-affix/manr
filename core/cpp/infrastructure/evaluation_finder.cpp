@@ -11,9 +11,9 @@ void evaluation_finder::visit_record(record& visited, const expression* searched
                                      std::vector<evaluation*>& evaluations) const {
     for (const std::unique_ptr<evaluation>& owned : visited.evaluations) {
         if (owned->expression.get() == searched) evaluations.push_back(owned.get());
-        for (auto& [id, inner] : owned->records) {
-            if (skipped.contains(id)) continue;
-            visit_record(inner, searched, skipped, evaluations);
+        for (const node_id owner : owned->owners) {
+            if (skipped.contains(owner)) continue;
+            visit_record(owned->records.at(owner), searched, skipped, evaluations);
         }
     }
 }

@@ -19,10 +19,12 @@ struct EvaluationFinderTest : public ::testing::Test {
     static record make_record() { return record{.output = {}, .steps = 0, .evaluations = {}}; }
     static evaluation* add_evaluation(record& owner, std::shared_ptr<const expression> evaluated) {
         owner.evaluations.push_back(std::make_unique<evaluation>(
-            evaluation{.expression = std::move(evaluated), .arguments = {}, .records = {}}));
+            evaluation{.expression = std::move(evaluated), .arguments = {}, .records = {}, .owners = {}}));
         return owner.evaluations.back().get();
     }
+    // A record of `owner`, listed among its owners: what tracing does for a record that will own evaluations.
     static record& add_record(evaluation& owner, node_id id) {
+        owner.owners.insert(id);
         return owner.records.emplace(id, make_record()).first->second;
     }
 };
@@ -81,4 +83,11 @@ TEST_F(EvaluationFinderTest, NothingUnderASkippedNodesRecordIsFound) {
 TEST_F(EvaluationFinderTest, TheStartingRecordIsSearchedEvenIfItsNodeIsSkipped) {
     evaluation* const made = add_evaluation(from, found);
     EXPECT_EQ(sut.find_evaluations(from, found.get(), {1, 5}), (std::vector<evaluation*>{made}));
+}
+
+TEST_F(EvaluationFinderTest, ARecordNotListedAmongTheOwnersIsNotVisited) {
+    evaluation* const outer = add_evaluation(from, other);
+    record& unlisted = outer->records.emplace(6, make_record()).first->second;
+    add_evaluation(unlisted, found);
+    EXPECT_TRUE(sut.find_evaluations(from, found.get(), {}).empty());
 }

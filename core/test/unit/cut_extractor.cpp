@@ -42,6 +42,12 @@ struct MockExtractSyntax {
 struct MockExtractRecords {
     MOCK_METHOD(void, extract_records, (const cut_row&, const cut_region&, const extracted_cut&));
 };
+struct MockGetSteps {
+    MOCK_METHOD(size_t, get_steps, (const record&), (const));
+};
+struct MockSetSteps {
+    MOCK_METHOD(void, set_steps, (const record&, size_t));
+};
 
 // Two trace records: three evaluations of the cut's expression, `first` and `second` under the first record and
 // `third` under the second. The rows reader mock gives one row per evaluation, under the record it was handed.
@@ -54,11 +60,14 @@ struct CutExtractorTest : public ::testing::Test {
     NiceMock<MockFindSlack> find_slack;
     NiceMock<MockExtractSyntax> extract_syntax;
     NiceMock<MockExtractRecords> extract_records;
+    NiceMock<MockGetSteps> get_steps;
+    NiceMock<MockSetSteps> set_steps;
     cut_extractor<NiceMock<MockFindRegion>, NiceMock<MockFindSignature>, NiceMock<MockGetRecords>,
                   NiceMock<MockFindEvaluations>, NiceMock<MockReadRows>, NiceMock<MockFindSlack>,
-                  NiceMock<MockExtractSyntax>, NiceMock<MockExtractRecords>>
+                  NiceMock<MockExtractSyntax>, NiceMock<MockExtractRecords>, NiceMock<MockGetSteps>,
+                  NiceMock<MockSetSteps>>
         sut{find_region, find_signature, get_records, find_evaluations, read_rows, find_slack, extract_syntax,
-            extract_records};
+            extract_records, get_steps, set_steps};
 
     std::shared_ptr<const expression> syntax =
         std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {9}, .nodes = {}});
@@ -66,9 +75,9 @@ struct CutExtractorTest : public ::testing::Test {
         function_definition{.name = "helper", .parameter_count = 1, .callable = {}, .expression = nullptr});
     expression source{.parameter_count = 0, .roots = {9}, .nodes = {}};
     std::vector<record> records = make_records();
-    evaluation first{.expression = syntax, .arguments = {}, .records = {}};
-    evaluation second{.expression = syntax, .arguments = {}, .records = {}};
-    evaluation third{.expression = syntax, .arguments = {}, .records = {}};
+    evaluation first{.expression = syntax, .arguments = {}, .records = {}, .owners = {}};
+    evaluation second{.expression = syntax, .arguments = {}, .records = {}, .owners = {}};
+    evaluation third{.expression = syntax, .arguments = {}, .records = {}, .owners = {}};
     std::vector<evaluation*> under_first{&first, &second};
     std::vector<evaluation*> under_second{&third};
     cut extracted{.expression = &source, .root = 9, .frontier = {4}};
@@ -187,5 +196,35 @@ TEST_F(CutExtractorTest, ATraceWithNoRecordsIsExtractedInSyntaxAlone) {
     EXPECT_CALL(find_evaluations, find_evaluations(_, _, _)).Times(0);
     EXPECT_CALL(extract_syntax, extract_syntax(_, _, _, _)).WillOnce(Return(made));
     EXPECT_CALL(extract_records, extract_records(_, _, _)).Times(0);
+    EXPECT_EQ(sut.try_extract_cut(extracted, "helper"), helper);
+}
+
+TEST_F(CutExtractorTest, EachTraceRecordTakesOneCallMoreForEachOfItsRowsAfterTheRecordsAreExtracted) {
+    ON_CALL(get_steps, get_steps(Ref(records[0]))).WillByDefault(Return(30));
+    ON_CALL(get_steps, get_steps(Ref(records[1]))).WillByDefault(Return(12));
+    EXPECT_CALL(extract_records, extract_records(_, _, _)).Times(3);
+    EXPECT_CALL(set_steps, set_steps(Ref(records[0]), 30 + 2 * k_call_steps));
+    EXPECT_CALL(set_steps, set_steps(Ref(records[1]), 12 + k_call_steps));
+    EXPECT_EQ(sut.try_extract_cut(extracted, "helper"), helper);
+}
+
+TEST_F(CutExtractorTest, TheStepsAreSetOnlyAfterEveryRowsRecordsAreExtracted) {
+    under_second.clear();
+    InSequence ordered;
+    EXPECT_CALL(extract_records, extract_records(_, _, _)).Times(2);
+    EXPECT_CALL(set_steps, set_steps(Ref(records[0]), _));
+    EXPECT_EQ(sut.try_extract_cut(extracted, "helper"), helper);
+}
+
+TEST_F(CutExtractorTest, ARefusedExtractionChangesNoSteps) {
+    ON_CALL(find_slack, find_slack(Ref(records[0]))).WillByDefault(Return(1));
+    EXPECT_CALL(set_steps, set_steps(_, _)).Times(0);
+    EXPECT_EQ(sut.try_extract_cut(extracted, "helper"), nullptr);
+}
+
+TEST_F(CutExtractorTest, ATraceRecordWithNoRowsKeepsItsSteps) {
+    under_second.clear();
+    EXPECT_CALL(set_steps, set_steps(Ref(records[0]), _)).Times(1);
+    EXPECT_CALL(set_steps, set_steps(Ref(records[1]), _)).Times(0);
     EXPECT_EQ(sut.try_extract_cut(extracted, "helper"), helper);
 }

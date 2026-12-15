@@ -8,7 +8,7 @@ std::unique_ptr<evaluation> tracing_evaluator::evaluate(std::shared_ptr<const ex
                                                         std::vector<bool> arguments,
                                                         size_t& remaining_steps) const {
     std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = std::move(e), .arguments = std::move(arguments), .records = {}});
+        evaluation{.expression = std::move(e), .arguments = std::move(arguments), .records = {}, .owners = {}});
     for (const node_id root : made->expression->roots)
         evaluate_node(*made, root, remaining_steps);
     return made;
@@ -29,6 +29,7 @@ bool tracing_evaluator::evaluate_node(evaluation& made, node_id id, size_t& rema
     record computed{.output = false, .steps = 0, .evaluations = {}};
     computed.output = call.definition->callable(computed, remaining_steps, values);
     const bool output = computed.output;
+    if (!computed.evaluations.empty()) made.owners.insert(id);
     made.records.emplace(id, std::move(computed));
     return output;
 }

@@ -11,7 +11,7 @@ struct StepCounterTest : public ::testing::Test {
     // An evaluation (its expression is not read) with one record per given step count.
     std::unique_ptr<evaluation> make_evaluation(std::vector<record> records) {
         std::unique_ptr<evaluation> made =
-            std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}});
+            std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
         node_id id = 0;
         for (record& inner : records)
             made->records.emplace(id++, std::move(inner));

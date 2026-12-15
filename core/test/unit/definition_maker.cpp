@@ -31,7 +31,7 @@ struct DefinitionMakerTest : public ::testing::Test {
         ON_CALL(evaluate, evaluate(_, _, _))
             .WillByDefault([](std::shared_ptr<const expression> evaluated, std::vector<bool> values, size_t&) {
                 std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-                    evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}});
+                    evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}, .owners = {}});
                 made->records.emplace(evaluated->roots.front(),
                                       record{.output = true, .steps = 0, .evaluations = {}});
                 return made;
@@ -59,7 +59,7 @@ TEST_F(DefinitionMakerTest, CallingTheDefinitionEvaluatesTheExpressionOnTheArgum
     EXPECT_CALL(evaluate, evaluate(std::shared_ptr<const expression>(e), std::vector<bool>{true, false}, _))
         .WillOnce([](std::shared_ptr<const expression> evaluated, std::vector<bool> values, size_t&) {
             std::unique_ptr<evaluation> made_evaluation = std::make_unique<evaluation>(
-                evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}});
+                evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}, .owners = {}});
             made_evaluation->records.emplace(5, record{.output = false, .steps = 0, .evaluations = {}});
             return made_evaluation;
         });
@@ -74,7 +74,7 @@ TEST_F(DefinitionMakerTest, CallingTheDefinitionChargesOneStepToTheRecordAndTheC
         .WillOnce([](std::shared_ptr<const expression> evaluated, std::vector<bool>, size_t& remaining) {
             EXPECT_EQ(remaining, 9u);
             std::unique_ptr<evaluation> made_evaluation =
-                std::make_unique<evaluation>(evaluation{.expression = evaluated, .arguments = {}, .records = {}});
+                std::make_unique<evaluation>(evaluation{.expression = evaluated, .arguments = {}, .records = {}, .owners = {}});
             made_evaluation->records.emplace(5, record{.output = true, .steps = 0, .evaluations = {}});
             return made_evaluation;
         });

@@ -17,25 +17,29 @@ inline constexpr size_t k_core_default_law_permille = 100;
 // now and then one applies a law instead (inlining and extraction among them), a growing one less often than one
 // that never grows. The vocabulary is the primitives and the model's helpers, set before each move. Every state fits
 // the data. The leaning towards smaller models is all in the chances, so any run of moves can happen. Every iteration
-// that holds a smaller model than any before records it as the best.
-template<typename ISetDefinitions, typename IFindHelpers, typename IPerturbSynthesis, typename IPerturbLaw,
-         typename ICountSize, typename IPrintModel, typename IGetBestSize, typename ISetBest, typename IDraw>
+// that holds a smaller model than any before records it as the best. The first iteration lists what the model
+// reaches; the writes keep that list, so the helpers and the size are read from it, never by walking the model.
+template<typename IIndexModel, typename ISetDefinitions, typename IGetHelpers, typename IPerturbSynthesis,
+         typename IPerturbLaw, typename IGetNodeCount, typename IPrintModel, typename IGetBestSize, typename ISetBest,
+         typename IDraw>
 struct model_searcher {
-    model_searcher(ISetDefinitions& set_definitions, IFindHelpers& find_helpers, IPerturbSynthesis& perturb_synthesis,
-                   IPerturbLaw& perturb_law, ICountSize& count_size, IPrintModel& print_model,
+    model_searcher(IIndexModel& index_model, ISetDefinitions& set_definitions, IGetHelpers& get_helpers,
+                   IPerturbSynthesis& perturb_synthesis, IPerturbLaw& perturb_law, IGetNodeCount& get_node_count,
+                   IPrintModel& print_model,
                    IGetBestSize& get_best_size, ISetBest& set_best, IDraw& draw,
                    std::vector<std::shared_ptr<const function_definition>> primitives,
                    size_t law_permille = k_core_default_law_permille);
     void search_model(const function_definition& model, size_t iterations);
 private:
-    void refresh_vocabulary(expression& model);
+    void refresh_vocabulary();
     void record_model(const function_definition& model);
 
+    IIndexModel& index_model_;
     ISetDefinitions& set_definitions_;
-    IFindHelpers& find_helpers_;
+    IGetHelpers& get_helpers_;
     IPerturbSynthesis& perturb_synthesis_;
     IPerturbLaw& perturb_law_;
-    ICountSize& count_size_;
+    IGetNodeCount& get_node_count_;
     IPrintModel& print_model_;
     IGetBestSize& get_best_size_;
     ISetBest& set_best_;
@@ -46,25 +50,27 @@ private:
     bool started_;
 };
 
-#define MODEL_SEARCHER_TEMPLATE                                                                                    \
-    template<typename ISetDefinitions, typename IFindHelpers, typename IPerturbSynthesis, typename IPerturbLaw,   \
-             typename ICountSize, typename IPrintModel, typename IGetBestSize, typename ISetBest, typename IDraw>
-#define MODEL_SEARCHER                                                                                             \
-    model_searcher<ISetDefinitions, IFindHelpers, IPerturbSynthesis, IPerturbLaw, ICountSize, IPrintModel,        \
-                   IGetBestSize, ISetBest, IDraw>
+#define MODEL_SEARCHER_TEMPLATE                                                                                  \
+    template<typename IIndexModel, typename ISetDefinitions, typename IGetHelpers, typename IPerturbSynthesis,    \
+             typename IPerturbLaw, typename IGetNodeCount, typename IPrintModel, typename IGetBestSize,           \
+             typename ISetBest, typename IDraw>
+#define MODEL_SEARCHER                                                                                           \
+    model_searcher<IIndexModel, ISetDefinitions, IGetHelpers, IPerturbSynthesis, IPerturbLaw, IGetNodeCount,     \
+                   IPrintModel, IGetBestSize, ISetBest, IDraw>
 
 MODEL_SEARCHER_TEMPLATE
-MODEL_SEARCHER::model_searcher(ISetDefinitions& set_definitions, IFindHelpers& find_helpers,
+MODEL_SEARCHER::model_searcher(IIndexModel& index_model, ISetDefinitions& set_definitions, IGetHelpers& get_helpers,
                                IPerturbSynthesis& perturb_synthesis, IPerturbLaw& perturb_law,
-                               ICountSize& count_size, IPrintModel& print_model, IGetBestSize& get_best_size,
+                               IGetNodeCount& get_node_count, IPrintModel& print_model, IGetBestSize& get_best_size,
                                ISetBest& set_best, IDraw& draw,
                                std::vector<std::shared_ptr<const function_definition>> primitives,
                                size_t law_permille)
-    : set_definitions_(set_definitions)
-    , find_helpers_(find_helpers)
+    : index_model_(index_model)
+    , set_definitions_(set_definitions)
+    , get_helpers_(get_helpers)
     , perturb_synthesis_(perturb_synthesis)
     , perturb_law_(perturb_law)
-    , count_size_(count_size)
+    , get_node_count_(get_node_count)
     , print_model_(print_model)
     , get_best_size_(get_best_size)
     , set_best_(set_best)
@@ -79,11 +85,12 @@ void MODEL_SEARCHER::search_model(const function_definition& model, size_t itera
     expression& searched = *model.expression;
     if (!started_) {
         started_ = true;
+        index_model_.index_model(searched);
         record_model(model);
     }
     for (size_t done = 0; done < iterations; ++done) {
         ++iteration_;
-        refresh_vocabulary(searched);
+        refresh_vocabulary();
         const bool applying_law = draw_.draw(1000) < law_permille_;
         if (applying_law) perturb_law_.perturb_law(searched);
         else perturb_synthesis_.perturb_synthesis(searched);
@@ -93,17 +100,17 @@ void MODEL_SEARCHER::search_model(const function_definition& model, size_t itera
 
 // Sets the vocabulary to the primitives and the helpers the model has now.
 MODEL_SEARCHER_TEMPLATE
-void MODEL_SEARCHER::refresh_vocabulary(expression& model) {
+void MODEL_SEARCHER::refresh_vocabulary() {
     std::vector<std::shared_ptr<const function_definition>> vocabulary = primitives_;
-    for (std::shared_ptr<const function_definition>& helper : find_helpers_.find_helpers(model))
-        vocabulary.push_back(std::move(helper));
+    const std::vector<std::shared_ptr<const function_definition>>& helpers = get_helpers_.get_helpers();
+    vocabulary.insert(vocabulary.end(), helpers.begin(), helpers.end());
     set_definitions_.set_definitions(std::move(vocabulary));
 }
 
 // Records the model as the best if it is smaller than any before.
 MODEL_SEARCHER_TEMPLATE
 void MODEL_SEARCHER::record_model(const function_definition& model) {
-    const size_t size = count_size_.count_size(*model.expression);
+    const size_t size = get_node_count_.get_node_count();
     if (size >= get_best_size_.get_size()) return;
     set_best_.set_best(size, iteration_, print_model_.print_model(model));
 }

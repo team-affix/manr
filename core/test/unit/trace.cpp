@@ -1,3 +1,4 @@
+#include <stdexcept>
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
@@ -38,7 +39,7 @@ TEST_F(TraceTest, SettingTheBudgetAgainReplacesIt) {
 }
 
 TEST_F(TraceTest, SetRecordsAreGotInOrder) {
-    sut.set_records(make_records());
+    sut.set_records(make_records(), {4, 6});
     ASSERT_EQ(sut.get_records().size(), 2u);
     EXPECT_TRUE(sut.get_records()[0].output);
     EXPECT_EQ(sut.get_records()[0].steps, 3u);
@@ -47,24 +48,55 @@ TEST_F(TraceTest, SetRecordsAreGotInOrder) {
 }
 
 TEST_F(TraceTest, SettingTheRecordsAgainReplacesThem) {
-    sut.set_records(make_records());
+    sut.set_records(make_records(), {4, 6});
     std::vector<record> replacing;
     replacing.push_back(record{.output = false, .steps = 1, .evaluations = {}});
-    sut.set_records(std::move(replacing));
+    sut.set_records(std::move(replacing), {2});
     ASSERT_EQ(sut.get_records().size(), 1u);
     EXPECT_FALSE(sut.get_records()[0].output);
     EXPECT_EQ(sut.get_records()[0].steps, 1u);
 }
 
 TEST_F(TraceTest, TheRecordsGotAreTheStoredOnesAndCanBeChanged) {
-    sut.set_records(make_records());
+    sut.set_records(make_records(), {4, 6});
     sut.get_records()[1].steps = 11;
     EXPECT_EQ(sut.get_records()[1].steps, 11u);
 }
 
 TEST_F(TraceTest, TheBudgetAndTheRecordsAreIndependent) {
-    sut.set_records(make_records());
+    sut.set_records(make_records(), {4, 6});
     sut.set_budget(12);
     EXPECT_EQ(sut.get_records().size(), 2u);
     EXPECT_EQ(sut.get_budget(), 12u);
+}
+
+TEST_F(TraceTest, SetRecordsKeepEachRecordsSteps) {
+    sut.set_records(make_records(), {4, 6});
+    EXPECT_EQ(sut.get_steps(sut.get_records()[0]), 4u);
+    EXPECT_EQ(sut.get_steps(sut.get_records()[1]), 6u);
+}
+
+TEST_F(TraceTest, SettingTheRecordsAgainReplacesTheirSteps) {
+    sut.set_records(make_records(), {4, 6});
+    std::vector<record> replacing;
+    replacing.push_back(record{.output = false, .steps = 1, .evaluations = {}});
+    sut.set_records(std::move(replacing), {9});
+    EXPECT_EQ(sut.get_steps(sut.get_records()[0]), 9u);
+}
+
+TEST_F(TraceTest, SetStepsAreGotForThatRecordAlone) {
+    sut.set_records(make_records(), {4, 6});
+    sut.set_steps(sut.get_records()[1], 13);
+    EXPECT_EQ(sut.get_steps(sut.get_records()[0]), 4u);
+    EXPECT_EQ(sut.get_steps(sut.get_records()[1]), 13u);
+}
+
+TEST_F(TraceTest, SettingRecordsWithoutOneStepTotalEachThrowsInDebug) {
+    EXPECT_THROW(sut.set_records(make_records(), {4}), std::logic_error);
+}
+
+TEST_F(TraceTest, TheStepsOfARecordNotInTheTraceThrowInDebug) {
+    sut.set_records(make_records(), {4, 6});
+    const record outside{.output = false, .steps = 0, .evaluations = {}};
+    EXPECT_THROW(sut.get_steps(outside), std::logic_error);
 }

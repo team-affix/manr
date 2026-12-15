@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -13,9 +14,13 @@
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/example_fitter.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
+#include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
+#include "infrastructure/node_unindexer.hpp"
 #include "infrastructure/primitive_maker.hpp"
+#include "infrastructure/reach_store.hpp"
 #include "infrastructure/record_replacer.hpp"
 #include "infrastructure/region_finder.hpp"
 #include "infrastructure/row_reader.hpp"
@@ -33,13 +38,16 @@ using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
 using model_tracer_t = model_tracer<sample_fitter, trace, trace>;
-using slack_finder_t = slack_finder<trace, step_counter>;
+using slack_finder_t = slack_finder<trace, trace, step_counter>;
 using row_reader_t = row_reader<step_counter>;
 using cut_reader_t = cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>;
 using candidate_fitter_t =
     candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer>;
-using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer>;
+using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store>;
+using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store>;
+using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
+using syntax_replacer_t = syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t>;
+using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
 
 // Reading a cut, fitting a candidate and writing the replacement, with every real component. Declared in dependency
 // order.
@@ -48,6 +56,10 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
 
     id_maker ids;
     node_replacer nodes;
+    reach_store reach;
+    node_indexer_t node_indexing{reach, reach, reach, reach};
+    node_unindexer_t node_unindexing{reach, reach, reach, reach};
+    model_indexer_t model_indexing{reach, node_indexing};
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
@@ -56,7 +68,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     trace kept;
     model_tracer_t tracer{sample_fitting, kept, kept};
     step_counter steps;
-    slack_finder_t slacks{kept, steps};
+    slack_finder_t slacks{kept, kept, steps};
     evaluation_finder evaluations;
     cycle_detector cycles;
     region_finder regions;
@@ -64,9 +76,9 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     row_reader_t rows{steps};
     cut_reader_t reader{regions, signatures, kept, evaluations, rows};
     candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
-    syntax_replacer_t syntax_replacing{ids, nodes};
+    syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing};
     record_replacer record_replacing;
-    cut_replacer_t sut{syntax_replacing, record_replacing};
+    cut_replacer_t sut{syntax_replacing, record_replacing, steps, kept, kept};
 
     definition_t one = primitives.make_primitive(
         "one", 0, [](record&, size_t&, const std::vector<bool>&) { return true; });
@@ -123,6 +135,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
                 seen.outputs.push_back(seen.inputs[0] != flipped);
         }
         ASSERT_TRUE(tracer.trace_model(*model, samples, step_budget));
+        if (reach.get_callers(e.get()) == 0) model_indexing.index_model(*e);
     }
     size_t slack_sum() {
         size_t sum = 0;
@@ -136,13 +149,58 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
             count += evaluations.find_evaluations(root, e.get(), {}).size();
         return count;
     }
+    // What the store lists must be what listing the model afresh gives: the same nodes and calls, each expression
+    // reached with as many callers, and the same helpers, in any order and each once.
+    void expect_reach_is_fresh() {
+        reach_store fresh;
+        node_indexer_t fresh_node_indexing{fresh, fresh, fresh, fresh};
+        model_indexer_t fresh_model_indexing{fresh, fresh_node_indexing};
+        fresh_model_indexing.index_model(*model->expression);
+        std::set<std::pair<expression*, node_id>> kept_nodes;
+        std::set<std::pair<expression*, node_id>> fresh_nodes;
+        for (size_t index = 0; index < reach.get_node_count(); ++index)
+            kept_nodes.insert(reach.get_node(index));
+        for (size_t index = 0; index < fresh.get_node_count(); ++index)
+            fresh_nodes.insert(fresh.get_node(index));
+        EXPECT_EQ(kept_nodes.size(), reach.get_node_count());
+        EXPECT_EQ(kept_nodes, fresh_nodes);
+        std::set<std::pair<expression*, node_id>> kept_calls;
+        std::set<std::pair<expression*, node_id>> fresh_calls;
+        for (size_t index = 0; index < reach.get_call_count(); ++index)
+            kept_calls.insert(reach.get_call(index));
+        for (size_t index = 0; index < fresh.get_call_count(); ++index)
+            fresh_calls.insert(fresh.get_call(index));
+        EXPECT_EQ(kept_calls.size(), reach.get_call_count());
+        EXPECT_EQ(kept_calls, fresh_calls);
+        std::set<const expression*> reached{model->expression.get()};
+        for (const auto& [e, id] : kept_nodes)
+            reached.insert(e);
+        for (const auto& [e, id] : fresh_nodes)
+            reached.insert(e);
+        for (const std::shared_ptr<const function_definition>& helper : reach.get_helpers())
+            reached.insert(helper->expression.get());
+        for (const expression* const e : reached)
+            EXPECT_EQ(reach.get_callers(e), fresh.get_callers(e));
+        const std::set<std::shared_ptr<const function_definition>> kept_helpers(reach.get_helpers().begin(),
+                                                                                reach.get_helpers().end());
+        const std::set<std::shared_ptr<const function_definition>> fresh_helpers(fresh.get_helpers().begin(),
+                                                                                 fresh.get_helpers().end());
+        EXPECT_EQ(kept_helpers.size(), reach.get_helpers().size());
+        EXPECT_EQ(kept_helpers, fresh_helpers);
+    }
     // The kept trace must be what tracing the model afresh on the same samples gives: record for record, the same
-    // outputs, steps, evaluations (expression, arguments) and node IDs.
+    // outputs, steps, evaluations (expression, arguments) and node IDs; and each root's kept step total must be a
+    // fresh count of it.
     void expect_trace_is_fresh() {
         trace fresh;
         model_tracer_t fresh_tracer{sample_fitting, fresh, fresh};
         ASSERT_TRUE(fresh_tracer.trace_model(*model, samples, kept.get_budget()));
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
+        for (size_t index = 0; index < fresh.get_records().size(); ++index) {
+            const record& kept_root = kept.get_records()[index];
+            EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
+            EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
+        }
         std::vector<std::pair<const record*, const record*>> pending;
         for (size_t index = 0; index < fresh.get_records().size(); ++index)
             pending.emplace_back(&kept.get_records()[index], &fresh.get_records()[index]);
@@ -157,6 +215,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
                 const evaluation& fresh_evaluation = *fresh_record->evaluations[index];
                 ASSERT_EQ(kept_evaluation.expression, fresh_evaluation.expression);
                 EXPECT_EQ(kept_evaluation.arguments, fresh_evaluation.arguments);
+                EXPECT_EQ(kept_evaluation.owners, fresh_evaluation.owners);
                 ASSERT_EQ(kept_evaluation.records.size(), fresh_evaluation.records.size());
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
@@ -177,6 +236,7 @@ TEST_F(CutReplacerIntegrationTest, TheTracedModelIsFresh) {
     trace_model(e, {false});
     EXPECT_EQ(slack_sum(), 3 * (step_budget - 5));
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACutIsReplacedByACallToACandidateThatAgrees) {
@@ -214,6 +274,7 @@ TEST_F(CutReplacerIntegrationTest, ACutIsReplacedByACallToACandidateThatAgrees) 
     EXPECT_EQ(slack_sum(), slack_before + 3);
     EXPECT_EQ(count_evaluations(candidate_expression), 3u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateThatDisagreesOnOneRowIsRefusedAndNothingChanges) {
@@ -231,6 +292,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatDisagreesOnOneRowIsRefusedAndNo
     EXPECT_EQ(e->nodes.size(), 5u);
     EXPECT_EQ(e->roots, (std::vector<node_id>{root}));
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateThatAgreesOnlyOnTheSeenInputsIsAccepted) {
@@ -252,6 +314,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatAgreesOnlyOnTheSeenInputsIsAcce
     sut.replace_cut(std::move(fitted.value()));
     EXPECT_EQ(e->nodes.size(), 2u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, APrimitiveCanBeTheCandidate) {
@@ -276,6 +339,7 @@ TEST_F(CutReplacerIntegrationTest, APrimitiveCanBeTheCandidate) {
               (std::vector<node_id>{inner, constant}));
     EXPECT_EQ(slack_sum(), slack_before);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateTakingTheWrongNumberOfInputsIsRefused) {
@@ -288,6 +352,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateTakingTheWrongNumberOfInputsIsRefus
     EXPECT_FALSE(candidate_fitting.fit_candidate(traced, one).has_value());
     EXPECT_EQ(e->nodes.size(), 3u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateThatSpendsMoreThanTheSlackAndTheFreedStepsIsRefused) {
@@ -313,6 +378,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatSpendsMoreThanTheSlackAndTheFre
     EXPECT_FALSE(candidate_fitting.fit_candidate(traced, slow).has_value());
     EXPECT_EQ(e->nodes.size(), 3u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateMaySpendExactlyTheSlackAndTheFreedSteps) {
@@ -340,6 +406,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateMaySpendExactlyTheSlackAndTheFreedS
     sut.replace_cut(std::move(fitted.value()));
     EXPECT_EQ(slack_sum(), 0u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 
     // One step more is now refused: the call of exact, cut down to its children, offered first(exact(a, b), b).
     const node_id placed = e->roots.front();
@@ -354,6 +421,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateMaySpendExactlyTheSlackAndTheFreedS
     EXPECT_FALSE(again.region.reads_arguments);
     EXPECT_FALSE(candidate_fitting.fit_candidate(again, wrapper).has_value());
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateThatReachesTheCutsExpressionIsRefused) {
@@ -380,6 +448,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatReachesTheCutsExpressionIsRefus
     EXPECT_FALSE(candidate_fitting.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(increment_expression->nodes.size(), 3u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACutInAHelperIsReplacedInEveryEvaluationOfTheHelper) {
@@ -410,6 +479,7 @@ TEST_F(CutReplacerIntegrationTest, ACutInAHelperIsReplacedInEveryEvaluationOfThe
     EXPECT_EQ(count_evaluations(increment_expression), 6u);
     EXPECT_EQ(count_evaluations(candidate_expression), 6u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, AnExpressionThatRunsInsideItselfIsReplacedAtEveryDepth) {
@@ -448,6 +518,7 @@ TEST_F(CutReplacerIntegrationTest, AnExpressionThatRunsInsideItselfIsReplacedAtE
     EXPECT_EQ(count_evaluations(twice_expression), 9u);
     EXPECT_EQ(twice_expression->nodes.size(), 3u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ARefusedCandidateForAnExpressionThatRunsInsideItselfChangesNothing) {
@@ -477,6 +548,7 @@ TEST_F(CutReplacerIntegrationTest, ARefusedCandidateForAnExpressionThatRunsInsid
     EXPECT_EQ(count_evaluations(twice_expression), 9u);
     EXPECT_EQ(twice_expression->nodes.size(), 5u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateThatFitsOnlyOnceTheEvaluationsItRanAreRefundedIsRefused) {
@@ -518,6 +590,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatFitsOnlyOnceTheEvaluationsItRan
     const traced_cut traced = reader.read_cut(cut{.expression = twice_expression.get(), .root = outer, .frontier = {}});
     EXPECT_FALSE(candidate_fitting.fit_candidate(traced, padded).has_value());
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 
     // With two, it fits, and the replacement spends what it freed.
     step_budget = 29;
@@ -528,6 +601,7 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatFitsOnlyOnceTheEvaluationsItRan
     sut.replace_cut(std::move(fitted.value()));
     EXPECT_EQ(slack_sum(), 3 * 2u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ReplacementsChain) {
@@ -548,6 +622,7 @@ TEST_F(CutReplacerIntegrationTest, ReplacementsChain) {
     ASSERT_TRUE(first_fitted.has_value());
     sut.replace_cut(std::move(first_fitted.value()));
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 
     const expression_t flip_expression = make_expression(2);
     flip_expression->roots = {
@@ -558,6 +633,7 @@ TEST_F(CutReplacerIntegrationTest, ReplacementsChain) {
     ASSERT_TRUE(second_fitted.has_value());
     sut.replace_cut(std::move(second_fitted.value()));
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 
     // The first candidate is named by nothing now: neither the syntax nor the trace keeps it.
     EXPECT_EQ(count_evaluations(keep_expression), 0u);
@@ -618,6 +694,7 @@ TEST_F(CutReplacerIntegrationTest, RowsOfOneTraceRecordShareWhatTheCutFreesWhich
     sut.replace_cut(std::move(fitted.value()));
     EXPECT_EQ(slack_sum(), 3 * 7u);
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }
 
 TEST_F(CutReplacerIntegrationTest, ACandidateOneStepOverWhatATraceRecordsRowsFreeTogetherIsRefused) {
@@ -664,4 +741,5 @@ TEST_F(CutReplacerIntegrationTest, ACandidateOneStepOverWhatATraceRecordsRowsFre
                                     candidate)
                      .has_value());
     expect_trace_is_fresh();
+    expect_reach_is_fresh();
 }

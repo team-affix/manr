@@ -1,4 +1,5 @@
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -140,7 +141,7 @@ TEST_F(TracingEvaluatorTest, ACallIsHandedItsOwnRecordWhichKeepsTheEvaluationsMa
     const std::shared_ptr<const function_definition> nesting =
         make_definition("nesting", 0, [](record& owner, size_t&, const std::vector<bool>&) {
             owner.evaluations.push_back(
-                std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}}));
+                std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
             return false;
         });
     const std::shared_ptr<const expression> nested = std::make_shared<const expression>(expression{
@@ -151,6 +152,29 @@ TEST_F(TracingEvaluatorTest, ACallIsHandedItsOwnRecordWhichKeepsTheEvaluationsMa
     const std::unique_ptr<evaluation> made = sut.evaluate(nested, {}, remaining_steps);
     EXPECT_EQ(made->records.at(1).evaluations.size(), 1u);
     EXPECT_TRUE(made->records.at(0).evaluations.empty());
+}
+
+TEST_F(TracingEvaluatorTest, TheOwnersAreExactlyTheNodesWhoseRecordsKeepEvaluations) {
+    const std::shared_ptr<const function_definition> nesting =
+        make_definition("nesting", 0, [](record& owner, size_t&, const std::vector<bool>&) {
+            owner.evaluations.push_back(std::make_unique<evaluation>(
+                evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
+            return false;
+        });
+    const std::shared_ptr<const expression> nested = std::make_shared<const expression>(expression{
+        .parameter_count = 1,
+        .roots = {0},
+        .nodes = {{0, node{.content = node::call{.definition = conjunction, .children = {1, 3}}}},
+                  {1, node{.content = node::call{.definition = negation, .children = {2}}}},
+                  {2, node{.content = node::call{.definition = nesting, .children = {}}}},
+                  {3, node{.content = node::param{.index = 0}}}}});
+    const std::unique_ptr<evaluation> made = sut.evaluate(nested, {true}, remaining_steps);
+    EXPECT_EQ(made->owners, (std::set<node_id>{2}));
+}
+
+TEST_F(TracingEvaluatorTest, AnEvaluationWhereNoCallMakesAnEvaluationHasNoOwners) {
+    const std::unique_ptr<evaluation> made = evaluate_e();
+    EXPECT_TRUE(made->owners.empty());
 }
 
 TEST_F(TracingEvaluatorTest, ACallWithNoChildrenRunsOnNoArguments) {

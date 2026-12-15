@@ -27,7 +27,7 @@ struct SampleFitterTest : public ::testing::Test {
             [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
                 charge(owner, remaining_steps);
                 std::unique_ptr<evaluation> made =
-                    std::make_unique<evaluation>(evaluation{.expression = body, .arguments = arguments, .records = {}});
+                    std::make_unique<evaluation>(evaluation{.expression = body, .arguments = arguments, .records = {}, .owners = {}});
                 const bool both = arguments[0] && arguments[1];
                 const bool either = arguments[0] || arguments[1];
                 made->records.emplace(3, record{.output = both, .steps = 1, .evaluations = {}});

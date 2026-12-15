@@ -52,9 +52,9 @@ struct CandidateFitterTest : public ::testing::Test {
     expression cut_expression{.parameter_count = 3, .roots = {9}, .nodes = {}};
     record first_root{.output = {}, .steps = 0, .evaluations = {}};
     record second_root{.output = {}, .steps = 0, .evaluations = {}};
-    evaluation first_evaluation{.expression = nullptr, .arguments = {}, .records = {}};
-    evaluation second_evaluation{.expression = nullptr, .arguments = {}, .records = {}};
-    evaluation third_evaluation{.expression = nullptr, .arguments = {}, .records = {}};
+    evaluation first_evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
+    evaluation second_evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
+    evaluation third_evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     traced_cut traced{.cut = cut{.expression = &cut_expression, .root = 9, .frontier = {}},
                       .region = cut_region{.interior = {9}, .edges = {}, .reads_arguments = true},
                       .signature = signature,
@@ -201,7 +201,7 @@ TEST_F(CandidateFitterTest, TheCandidatesCallIsSearchedForEvaluationsOfTheCutsEx
 
 TEST_F(CandidateFitterTest, ARowFoundInTheCandidatesCallIsFittedRightAfterItWithItsFreedStepsRefunded) {
     std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}});
+        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
     nest_rows(1, made, {4}, 7);
     ASSERT_TRUE(sut.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(fitted_names, (std::vector<int>{1, 4, 2, 3}));
@@ -210,7 +210,7 @@ TEST_F(CandidateFitterTest, ARowFoundInTheCandidatesCallIsFittedRightAfterItWith
 
 TEST_F(CandidateFitterTest, EachNestedRowsRefundComesJustBeforeItIsFitted) {
     std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}});
+        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
     nest_rows(2, made, {4, 5}, 7);
     ASSERT_TRUE(sut.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(fitted_names, (std::vector<int>{1, 2, 4, 5, 3}));
@@ -219,7 +219,7 @@ TEST_F(CandidateFitterTest, EachNestedRowsRefundComesJustBeforeItIsFitted) {
 
 TEST_F(CandidateFitterTest, NestedRowsComeOutAfterTheRowWhoseCallMadeThem) {
     std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}});
+        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
     evaluation* const nested_evaluation = made.get();
     nest_rows(1, made, {4}, 7);
     const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
@@ -235,7 +235,7 @@ TEST_F(CandidateFitterTest, NestedRowsComeOutAfterTheRowWhoseCallMadeThem) {
 
 TEST_F(CandidateFitterTest, TheReplacementOwnsTheEvaluationsTheCandidatesCallsMade) {
     std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}});
+        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
     evaluation* const nested_evaluation = made.get();
     nest_rows(1, made, {4}, 7);
     const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
@@ -246,7 +246,7 @@ TEST_F(CandidateFitterTest, TheReplacementOwnsTheEvaluationsTheCandidatesCallsMa
 
 TEST_F(CandidateFitterTest, ANestedRowTheCandidateDoesNotFitRefusesIt) {
     std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}});
+        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
     nest_rows(1, made, {4}, 7);
     ON_CALL(fit_example, fit_example(_, _, _))
         .WillByDefault([this, &made](const function_definition&, const example& seen, size_t&) {
@@ -262,7 +262,7 @@ TEST_F(CandidateFitterTest, ANestedRowTheCandidateDoesNotFitRefusesIt) {
 
 TEST_F(CandidateFitterTest, ACandidateThatOnlyFitsOnceRefundedIsRefused) {
     std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}});
+        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
     nest_rows(1, made, {4}, 50);
     ON_CALL(fit_example, fit_example(_, _, _))
         .WillByDefault([this, &made](const function_definition&, const example& seen, size_t& remaining_steps) {
@@ -275,4 +275,23 @@ TEST_F(CandidateFitterTest, ACandidateThatOnlyFitsOnceRefundedIsRefused) {
         });
     EXPECT_FALSE(sut.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(counters, (std::vector<size_t>{20}));
+}
+
+TEST_F(CandidateFitterTest, EachReplacementRowKeepsTheTraceRecordItsRowIsUnder) {
+    const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
+    ASSERT_TRUE(fitted.has_value());
+    ASSERT_EQ(fitted.value().rows.size(), 3u);
+    EXPECT_EQ(fitted.value().rows[0].trace_record, &first_root);
+    EXPECT_EQ(fitted.value().rows[1].trace_record, &first_root);
+    EXPECT_EQ(fitted.value().rows[2].trace_record, &second_root);
+}
+
+TEST_F(CandidateFitterTest, ANestedReplacementRowKeepsTheTraceRecordOfTheRowWhoseCallMadeIt) {
+    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
+        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    nest_rows(3, made, {4}, 7);
+    const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
+    ASSERT_TRUE(fitted.has_value());
+    ASSERT_EQ(fitted.value().rows.size(), 4u);
+    EXPECT_EQ(fitted.value().rows[3].trace_record, &second_root);
 }

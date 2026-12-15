@@ -26,7 +26,7 @@ struct AccuracyMeasurerTest : public ::testing::Test {
             [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
                 handed_steps.push_back(remaining_steps);
                 auto made = std::make_unique<evaluation>(evaluation{.expression = syntax, .arguments = arguments,
-                                                                    .records = {}});
+                                                                    .records = {}, .owners = {}});
                 made->records.emplace(1, record{.output = arguments[0], .steps = 0, .evaluations = {}});
                 made->records.emplace(2,
                                       record{.output = arguments[0] && arguments[1], .steps = 0, .evaluations = {}});

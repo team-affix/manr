@@ -26,23 +26,26 @@
 #include "infrastructure/expression_finder.hpp"
 #include "infrastructure/extraction_perturber.hpp"
 #include "infrastructure/gain_finder.hpp"
-#include "infrastructure/helper_finder.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/inlining_perturber.hpp"
 #include "infrastructure/law_applier.hpp"
 #include "infrastructure/law_matcher.hpp"
 #include "infrastructure/law_perturber.hpp"
+#include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_printer.hpp"
 #include "infrastructure/model_searcher.hpp"
 #include "infrastructure/model_synthesizer.hpp"
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/move_acceptor.hpp"
 #include "infrastructure/name_maker.hpp"
+#include "infrastructure/node_indexer.hpp"
 #include "infrastructure/node_replacer.hpp"
+#include "infrastructure/node_unindexer.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/random_cut_maker.hpp"
 #include "infrastructure/random_source.hpp"
 #include "infrastructure/random_term_maker.hpp"
+#include "infrastructure/reach_store.hpp"
 #include "infrastructure/record_extractor.hpp"
 #include "infrastructure/record_inliner.hpp"
 #include "infrastructure/record_replacer.hpp"
@@ -84,8 +87,8 @@ struct richter_manifest {
     struct definition_maker_t : definition_maker<tracing_evaluator> {
         using definition_maker<tracing_evaluator>::definition_maker;
     };
-    struct slack_finder_t : slack_finder<trace, step_counter> {
-        using slack_finder<trace, step_counter>::slack_finder;
+    struct slack_finder_t : slack_finder<trace, trace, step_counter> {
+        using slack_finder<trace, trace, step_counter>::slack_finder;
     };
     struct model_tracer_t : model_tracer<sample_fitter, trace, trace> {
         using model_tracer<sample_fitter, trace, trace>::model_tracer;
@@ -101,23 +104,34 @@ struct richter_manifest {
         using candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder,
                                row_reader_t>::candidate_fitter;
     };
-    struct syntax_replacer_t : syntax_replacer<id_maker, node_replacer> {
-        using syntax_replacer<id_maker, node_replacer>::syntax_replacer;
+    struct node_indexer_t : node_indexer<reach_store, reach_store, reach_store, reach_store> {
+        using node_indexer<reach_store, reach_store, reach_store, reach_store>::node_indexer;
     };
-    struct cut_replacer_t : cut_replacer<syntax_replacer_t, record_replacer> {
-        using cut_replacer<syntax_replacer_t, record_replacer>::cut_replacer;
+    struct node_unindexer_t : node_unindexer<reach_store, reach_store, reach_store, reach_store> {
+        using node_unindexer<reach_store, reach_store, reach_store, reach_store>::node_unindexer;
     };
-    struct syntax_inliner_t : syntax_inliner<id_maker, node_replacer> {
-        using syntax_inliner<id_maker, node_replacer>::syntax_inliner;
+    struct model_indexer_t : model_indexer<reach_store, node_indexer_t> {
+        using model_indexer<reach_store, node_indexer_t>::model_indexer;
     };
-    struct call_inliner_t : call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner> {
-        using call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner>::call_inliner;
+    struct syntax_replacer_t : syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t> {
+        using syntax_replacer<id_maker, node_replacer, node_indexer_t, node_unindexer_t>::syntax_replacer;
+    };
+    struct cut_replacer_t : cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace> {
+        using cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>::cut_replacer;
+    };
+    struct syntax_inliner_t : syntax_inliner<id_maker, node_replacer, node_indexer_t, node_unindexer_t> {
+        using syntax_inliner<id_maker, node_replacer, node_indexer_t, node_unindexer_t>::syntax_inliner;
+    };
+    struct call_inliner_t
+        : call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter, trace, trace> {
+        using call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter, trace,
+                           trace>::call_inliner;
     };
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
     };
-    struct gain_finder_t : gain_finder<expression_finder> {
-        using gain_finder<expression_finder>::gain_finder;
+    struct gain_finder_t : gain_finder<reach_store> {
+        using gain_finder<reach_store>::gain_finder;
     };
     struct term_writer_t : term_writer<id_maker> {
         using term_writer<id_maker>::term_writer;
@@ -168,8 +182,8 @@ struct richter_manifest {
     struct candidate_chooser_t : candidate_chooser<random_source> {
         using candidate_chooser<random_source>::candidate_chooser;
     };
-    struct random_cut_maker_t : random_cut_maker<expression_finder, random_source> {
-        using random_cut_maker<expression_finder, random_source>::random_cut_maker;
+    struct random_cut_maker_t : random_cut_maker<reach_store, reach_store, random_source> {
+        using random_cut_maker<reach_store, reach_store, random_source>::random_cut_maker;
     };
     struct synthesis_perturber_t
         : synthesis_perturber<random_cut_maker_t, cut_reader_t, example_deduplicator, candidate_collector_t,
@@ -184,9 +198,9 @@ struct richter_manifest {
         using syntax_extractor<id_maker, definition_maker_t, syntax_replacer_t>::syntax_extractor;
     };
     struct cut_extractor_t : cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t,
-                                           slack_finder_t, syntax_extractor_t, record_extractor_t> {
+                                           slack_finder_t, syntax_extractor_t, record_extractor_t, trace, trace> {
         using cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t, slack_finder_t,
-                            syntax_extractor_t, record_extractor_t>::cut_extractor;
+                            syntax_extractor_t, record_extractor_t, trace, trace>::cut_extractor;
     };
     struct extraction_perturber_t
         : extraction_perturber<random_cut_maker_t, region_finder, signature_finder, move_acceptor_t,
@@ -194,15 +208,15 @@ struct richter_manifest {
         using extraction_perturber<random_cut_maker_t, region_finder, signature_finder, move_acceptor_t,
                                    cut_extractor_t, name_maker>::extraction_perturber;
     };
-    struct inlining_perturber_t : inlining_perturber<expression_finder, call_inliner_t, random_source> {
-        using inlining_perturber<expression_finder, call_inliner_t, random_source>::inlining_perturber;
+    struct inlining_perturber_t : inlining_perturber<reach_store, reach_store, call_inliner_t, random_source> {
+        using inlining_perturber<reach_store, reach_store, call_inliner_t, random_source>::inlining_perturber;
     };
     struct law_matcher_t : law_matcher<subtree_reader> {
         using law_matcher<subtree_reader>::law_matcher;
     };
-    struct law_applier_t : law_applier<expression_finder, law_matcher_t, cut_reader_t, term_writer_t,
+    struct law_applier_t : law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t,
                                        definition_maker_t, name_maker, candidate_writer_t, random_source> {
-        using law_applier<expression_finder, law_matcher_t, cut_reader_t, term_writer_t, definition_maker_t,
+        using law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t, definition_maker_t,
                           name_maker, candidate_writer_t, random_source>::law_applier;
     };
     struct law_perturber_t
@@ -211,10 +225,11 @@ struct richter_manifest {
                             random_source>::law_perturber;
     };
     struct model_searcher_t
-        : model_searcher<vocabulary_store, helper_finder, synthesis_perturber_t, law_perturber_t, size_counter_t,
-                         model_printer, best_model_store, best_model_store, random_source> {
-        using model_searcher<vocabulary_store, helper_finder, synthesis_perturber_t, law_perturber_t, size_counter_t,
-                             model_printer, best_model_store, best_model_store, random_source>::model_searcher;
+        : model_searcher<model_indexer_t, vocabulary_store, reach_store, synthesis_perturber_t, law_perturber_t,
+                         reach_store, model_printer, best_model_store, best_model_store, random_source> {
+        using model_searcher<model_indexer_t, vocabulary_store, reach_store, synthesis_perturber_t, law_perturber_t,
+                             reach_store, model_printer, best_model_store, best_model_store,
+                             random_source>::model_searcher;
     };
 
     richter_manifest(const richter_settings& settings);
@@ -245,6 +260,10 @@ struct richter_manifest {
     cycle_detector cycle_detector_;
     candidate_fitter_t candidate_fitter_;
     node_replacer node_replacer_;
+    reach_store reach_store_;
+    node_indexer_t node_indexer_;
+    node_unindexer_t node_unindexer_;
+    model_indexer_t model_indexer_;
     syntax_replacer_t syntax_replacer_;
     record_replacer record_replacer_;
     cut_replacer_t cut_replacer_;
@@ -289,7 +308,6 @@ struct richter_manifest {
     law_applier_t law_applier_;
     boolean_law_maker law_maker_;
     law_perturber_t law_perturber_;
-    helper_finder helper_finder_;
     model_printer model_printer_;
     best_model_store best_model_store_;
     model_searcher_t model_searcher_;
