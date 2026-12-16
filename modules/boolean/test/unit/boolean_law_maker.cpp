@@ -9,6 +9,7 @@
 #include "infrastructure/boolean_constant_callable.hpp"
 #include "infrastructure/boolean_not_callable.hpp"
 #include "infrastructure/boolean_or_callable.hpp"
+#include "infrastructure/boolean_xor_callable.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "rules/boolean_law_maker.hpp"
 #include "value_objects/evaluation.hpp"
@@ -23,17 +24,23 @@ struct BooleanLawMakerTest : public ::testing::Test {
     primitive_maker primitives;
     definition_t and_definition = primitives.make_primitive("and", 2, boolean_and_callable());
     definition_t or_definition = primitives.make_primitive("or", 2, boolean_or_callable());
+    definition_t xor_definition = primitives.make_primitive("xor", 2, boolean_xor_callable());
     definition_t not_definition = primitives.make_primitive("not", 1, boolean_not_callable());
     definition_t true_definition = primitives.make_primitive("true", 0, boolean_constant_callable(true));
     definition_t false_definition = primitives.make_primitive("false", 0, boolean_constant_callable(false));
 
-    boolean_law_maker sut{and_definition, or_definition, not_definition, true_definition, false_definition};
+    boolean_law_maker sut{and_definition, or_definition, xor_definition, not_definition, true_definition, false_definition};
 
     term x = variable(0);
     term y = variable(1);
     term z = variable(2);
     term yes = call(true_definition, {});
     term no = call(false_definition, {});
+    term not_x = call(not_definition, {x});
+    term not_y = call(not_definition, {y});
+    term x_xor_y = call(xor_definition, {x, y});
+    term xor_spelled = call(or_definition, {call(and_definition, {x, not_y}), call(and_definition, {not_x, y})});
+    term xnor_spelled = call(or_definition, {call(and_definition, {x, y}), call(and_definition, {not_x, not_y})});
 
     static term variable(size_t index) {
         return term{.content = term::param{.index = index}};
@@ -216,4 +223,85 @@ TEST_F(BooleanLawMakerTest, CommutesWithoutGrowing) {
     const law_book laws = sut.make_laws();
     EXPECT_TRUE(holds_law(laws.nongrowing, call(and_definition, {x, y}), call(and_definition, {y, x})));
     EXPECT_TRUE(holds_law(laws.nongrowing, call(or_definition, {x, y}), call(or_definition, {y, x})));
+}
+
+TEST_F(BooleanLawMakerTest, CancelsAnExclusiveOrWithItselfToFalseWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {x, x}), no));
+    EXPECT_FALSE(holds_law(laws.growing, call(xor_definition, {x, x}), no));
+}
+
+TEST_F(BooleanLawMakerTest, TurnsAnExclusiveOrWithItsNegationIntoTrueOnEitherSideWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {x, not_x}), yes));
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {not_x, x}), yes));
+    EXPECT_FALSE(holds_law(laws.growing, call(xor_definition, {x, not_x}), yes));
+    EXPECT_FALSE(holds_law(laws.growing, call(xor_definition, {not_x, x}), yes));
+}
+
+TEST_F(BooleanLawMakerTest, DropsAnExclusiveOrWithFalseOnEitherSideWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {x, no}), x));
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {no, x}), x));
+}
+
+TEST_F(BooleanLawMakerTest, TurnsAnExclusiveOrWithTrueOnEitherSideIntoANegationWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {x, yes}), not_x));
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {yes, x}), not_x));
+}
+
+TEST_F(BooleanLawMakerTest, AddsAnExclusiveOrWithFalseByGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.growing, x, call(xor_definition, {x, no})));
+    EXPECT_FALSE(holds_law(laws.nongrowing, x, call(xor_definition, {x, no})));
+}
+
+TEST_F(BooleanLawMakerTest, CancelsTwoNegationsUnderAnExclusiveOrWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {not_x, not_y}), x_xor_y));
+    EXPECT_FALSE(holds_law(laws.growing, call(xor_definition, {not_x, not_y}), x_xor_y));
+}
+
+TEST_F(BooleanLawMakerTest, NegatesBothArgumentsOfAnExclusiveOrByGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.growing, x_xor_y, call(xor_definition, {not_x, not_y})));
+    EXPECT_FALSE(holds_law(laws.nongrowing, x_xor_y, call(xor_definition, {not_x, not_y})));
+}
+
+TEST_F(BooleanLawMakerTest, MovesANegationIntoAndOutOfAnExclusiveOrWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(not_definition, {x_xor_y}), call(xor_definition, {not_x, y})));
+    EXPECT_TRUE(holds_law(laws.nongrowing, call(xor_definition, {not_x, y}), call(not_definition, {x_xor_y})));
+}
+
+TEST_F(BooleanLawMakerTest, FoldsTheSpellingOfExclusiveOrIntoItWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, xor_spelled, x_xor_y));
+    EXPECT_FALSE(holds_law(laws.growing, xor_spelled, x_xor_y));
+}
+
+TEST_F(BooleanLawMakerTest, FoldsTheSpellingOfItsNegationIntoANegatedExclusiveOrWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, xnor_spelled, call(not_definition, {x_xor_y})));
+    EXPECT_FALSE(holds_law(laws.growing, xnor_spelled, call(not_definition, {x_xor_y})));
+}
+
+TEST_F(BooleanLawMakerTest, SpellsOutExclusiveOrByGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.growing, x_xor_y, xor_spelled));
+    EXPECT_FALSE(holds_law(laws.nongrowing, x_xor_y, xor_spelled));
+}
+
+TEST_F(BooleanLawMakerTest, CommutesAnExclusiveOrWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    EXPECT_TRUE(holds_law(laws.nongrowing, x_xor_y, call(xor_definition, {y, x})));
+}
+
+TEST_F(BooleanLawMakerTest, ReassociatesAnExclusiveOrBothWaysWithoutGrowing) {
+    const law_book laws = sut.make_laws();
+    const term left_nested = call(xor_definition, {x_xor_y, z});
+    const term right_nested = call(xor_definition, {x, call(xor_definition, {y, z})});
+    EXPECT_TRUE(holds_law(laws.nongrowing, right_nested, left_nested));
+    EXPECT_TRUE(holds_law(laws.nongrowing, left_nested, right_nested));
 }

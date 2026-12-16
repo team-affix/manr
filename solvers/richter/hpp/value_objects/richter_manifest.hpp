@@ -11,6 +11,7 @@
 #include "infrastructure/boolean_constant_callable.hpp"
 #include "infrastructure/boolean_not_callable.hpp"
 #include "infrastructure/boolean_or_callable.hpp"
+#include "infrastructure/boolean_xor_callable.hpp"
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_chooser.hpp"
 #include "infrastructure/candidate_collector.hpp"
@@ -286,6 +287,7 @@ struct richter_manifest {
     primitive_maker primitive_maker_;
     definition_t and_definition_;
     definition_t or_definition_;
+    definition_t xor_definition_;
     definition_t not_definition_;
     definition_t true_definition_;
     definition_t false_definition_;

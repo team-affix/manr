@@ -9,10 +9,12 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , primitive_maker_()
     , and_definition_(primitive_maker_.make_primitive("and", 2, boolean_and_callable()))
     , or_definition_(primitive_maker_.make_primitive("or", 2, boolean_or_callable()))
+    , xor_definition_(primitive_maker_.make_primitive("xor", 2, boolean_xor_callable()))
     , not_definition_(primitive_maker_.make_primitive("not", 1, boolean_not_callable()))
     , true_definition_(primitive_maker_.make_primitive("true", 0, boolean_constant_callable(true)))
     , false_definition_(primitive_maker_.make_primitive("false", 0, boolean_constant_callable(false)))
-    , primitives_{and_definition_, or_definition_, not_definition_, true_definition_, false_definition_}
+    , primitives_{and_definition_, or_definition_, xor_definition_, not_definition_, true_definition_,
+                  false_definition_}
     , random_source_(settings.seed)
     , trace_()
     , step_counter_()
@@ -101,7 +103,7 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , law_matcher_(subtree_reader_)
     , law_applier_(reach_store_, reach_store_, law_matcher_, cut_reader_, term_writer_, definition_maker_, name_maker_,
                    gain_finder_, candidate_writer_, random_source_)
-    , law_maker_(and_definition_, or_definition_, not_definition_, true_definition_, false_definition_)
+    , law_maker_(and_definition_, or_definition_, xor_definition_, not_definition_, true_definition_, false_definition_)
     , law_perturber_(law_applier_, inlining_perturber_, annealing_store_, random_source_, law_maker_.make_laws())
     , model_printer_()
     , best_model_store_()
