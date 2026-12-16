@@ -20,14 +20,18 @@
 // one as likely, and kept with chance its capped size over the cap, times its heat over the most, else another is
 // drawn: no move walks the model, and places near recent changes, or tried less in vain, are likelier. The cut grows
 // down from the root. At each node it takes in, it takes the node's whole subtree with one chance (in thousandths);
-// otherwise it takes each child with another chance and goes on from there, and severs the child, an input of the cut,
-// if not. A child as deep below the root as the depth limit is always severed; a whole subtree knows no limit. Any
+// otherwise it stops there with another, however many children the node has, severing them all; otherwise it takes
+// each child with chance the mean over the node's child count (at most certain), so a node it goes on from takes the
+// mean number of children whatever its width, goes on from each child taken, and severs the child, an input of the
+// cut, if not. The cut stays small (subcritical) when a node takes fewer than one child on average: (1 - stop) * mean
+// < 1. A child as deep below the root as the depth limit is always severed; a whole subtree knows no limit. Any
 // connected region below any node can be made: a few nodes, a whole subtree, or a few nodes with whole subtrees hanging
 // from them. Nothing when the model has no nodes.
 template<typename IGetNodeCount, typename IGetNode, typename IGetHeat, typename IDraw>
 struct random_cut_maker {
     random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IGetHeat& get_heat, IDraw& draw,
-                     size_t max_root_weight, size_t whole_subtree_permille, size_t child_permille, size_t max_depth);
+                     size_t max_root_weight, size_t whole_subtree_permille, size_t stop_permille,
+                     size_t child_mean_permille, size_t max_depth);
     std::optional<cut> make_cut(expression& model);
 private:
     static size_t count_subtree(const expression& e, node_id id, size_t limit);
@@ -39,7 +43,8 @@ private:
     IDraw& draw_;
     size_t max_root_weight_;
     size_t whole_subtree_permille_;
-    size_t child_permille_;
+    size_t stop_permille_;
+    size_t child_mean_permille_;
     size_t max_depth_;
 };
 
@@ -50,19 +55,23 @@ private:
 RANDOM_CUT_MAKER_TEMPLATE
 RANDOM_CUT_MAKER::random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IGetHeat& get_heat,
                                    IDraw& draw, size_t max_root_weight, size_t whole_subtree_permille,
-                                   size_t child_permille, size_t max_depth)
+                                   size_t stop_permille, size_t child_mean_permille, size_t max_depth)
     : get_node_count_(get_node_count)
     , get_node_(get_node)
     , get_heat_(get_heat)
     , draw_(draw)
     , max_root_weight_(max_root_weight)
     , whole_subtree_permille_(whole_subtree_permille)
-    , child_permille_(child_permille)
+    , stop_permille_(stop_permille)
+    , child_mean_permille_(child_mean_permille)
     , max_depth_(max_depth) {}
 
 RANDOM_CUT_MAKER_TEMPLATE
 std::optional<cut> RANDOM_CUT_MAKER::make_cut(expression&) {
     DEBUG_ASSERT(max_root_weight_ > 0);
+    DEBUG_ASSERT(stop_permille_ <= 1000);
+    // Subcritical: a node the cut takes in takes fewer than one child on average.
+    DEBUG_ASSERT((1000 - stop_permille_) * child_mean_permille_ < 1000 * 1000);
     const size_t node_count = get_node_count_.get_node_count();
     if (node_count == 0) return std::nullopt;
     while (true) {
@@ -88,16 +97,19 @@ size_t RANDOM_CUT_MAKER::count_subtree(const expression& e, node_id id, size_t l
     return size;
 }
 
-// Takes in a node `depth` below the root: its whole subtree, or each child grown in turn or severed. Recursive.
+// Takes in a node `depth` below the root: its whole subtree, or none of its children, or each child grown in turn or
+// severed. Recursive.
 RANDOM_CUT_MAKER_TEMPLATE
 void RANDOM_CUT_MAKER::grow_cut(const expression& e, node_id id, size_t depth, std::vector<node_id>& frontier) {
     const bool whole_subtree = draw_.draw(1000) < whole_subtree_permille_;
     if (whole_subtree) return;
     const node::call* const call = std::get_if<node::call>(&e.nodes.at(id).content);
     if (call == nullptr) return;
+    const bool stopped = draw_.draw(1000) < stop_permille_;
+    const size_t child_count = call->children.size();
     for (const node_id child : call->children) {
         const bool too_deep = depth + 1 >= max_depth_;
-        const bool taken = !too_deep && draw_.draw(1000) < child_permille_;
+        const bool taken = !stopped && !too_deep && draw_.draw(1000 * child_count) < child_mean_permille_;
         if (taken) grow_cut(e, child, depth + 1, frontier);
         else frontier.push_back(child);
     }

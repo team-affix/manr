@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 #include "infrastructure/accuracy_measurer.hpp"
+#include "infrastructure/annealing_store.hpp"
 #include "infrastructure/best_model_store.hpp"
 #include "infrastructure/boolean_and_callable.hpp"
 #include "infrastructure/boolean_constant_callable.hpp"
@@ -197,8 +198,8 @@ struct richter_manifest {
     struct gain_finder_t : gain_finder<reach_store> {
         using gain_finder<reach_store>::gain_finder;
     };
-    struct candidate_chooser_t : candidate_chooser<gain_finder_t, random_source> {
-        using candidate_chooser<gain_finder_t, random_source>::candidate_chooser;
+    struct candidate_chooser_t : candidate_chooser<gain_finder_t, annealing_store, random_source> {
+        using candidate_chooser<gain_finder_t, annealing_store, random_source>::candidate_chooser;
     };
     struct random_cut_maker_t : random_cut_maker<reach_store, reach_store, reach_store, random_source> {
         using random_cut_maker<reach_store, reach_store, reach_store, random_source>::random_cut_maker;
@@ -264,8 +265,8 @@ struct richter_manifest {
         using law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t, definition_maker_t,
                           name_maker, gain_finder_t, candidate_writer_t, random_source>::law_applier;
     };
-    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, random_source> {
-        using law_perturber<law_applier_t, inlining_perturber_t, random_source>::law_perturber;
+    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source> {
+        using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source>::law_perturber;
     };
     struct model_searcher_t
         : model_searcher<model_indexer_t, vocabulary_store, reach_store, synthesis_perturber_t, law_perturber_t,
@@ -339,6 +340,7 @@ struct richter_manifest {
     model_synthesizer_t model_synthesizer_;
     candidate_writer_t candidate_writer_;
     gain_finder_t gain_finder_;
+    annealing_store annealing_store_;
     candidate_chooser_t candidate_chooser_;
     random_cut_maker_t random_cut_maker_;
     flat_heat_store flat_heat_store_;

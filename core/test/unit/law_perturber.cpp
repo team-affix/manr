@@ -18,18 +18,23 @@ struct MockApplyLaw {
 struct MockPerturbInlining {
     MOCK_METHOD(bool, perturb_inlining, (expression&));
 };
+struct MockGetGrowingPermille {
+    MOCK_METHOD(size_t, get_growing_permille, (), (const));
+};
 struct MockDraw {
     MOCK_METHOD(size_t, draw, (size_t));
 };
 
-using perturber_t = law_perturber<NiceMock<MockApplyLaw>, NiceMock<MockPerturbInlining>, NiceMock<MockDraw>>;
+using perturber_t = law_perturber<NiceMock<MockApplyLaw>, NiceMock<MockPerturbInlining>,
+                                  NiceMock<MockGetGrowingPermille>, NiceMock<MockDraw>>;
 
 // Two nongrowing laws, told apart by their pattern's param (0 and 1), and one growing law, whose pattern is a call
 // of `grow`. Draws are scripted in `draws`, in order: the kind out of a thousand, then the law out of the kind's
-// laws, plus one for inlining when the kind is growing.
+// laws, plus one for inlining when the kind is growing. The growing permille is 200 unless a test sets it.
 struct LawPerturberTest : public ::testing::Test {
     NiceMock<MockApplyLaw> apply_law;
     NiceMock<MockPerturbInlining> perturb_inlining;
+    NiceMock<MockGetGrowingPermille> get_growing_permille;
     NiceMock<MockDraw> draw;
 
     std::shared_ptr<const function_definition> grow_definition = std::make_shared<const function_definition>(
@@ -44,11 +49,8 @@ struct LawPerturberTest : public ::testing::Test {
     std::vector<size_t> draws;
     size_t next_draw;
 
-    perturber_t sut = make_sut(k_core_default_growing_law_permille);
+    perturber_t sut{apply_law, perturb_inlining, get_growing_permille, draw, laws};
 
-    perturber_t make_sut(size_t growing_permille) {
-        return perturber_t{apply_law, perturb_inlining, draw, laws, growing_permille};
-    }
     static term variable(size_t index) {
         return term{.content = term::param{.index = index}};
     }
@@ -59,15 +61,12 @@ struct LawPerturberTest : public ::testing::Test {
     void SetUp() override {
         next_draw = 0;
         ON_CALL(draw, draw(_)).WillByDefault([this](size_t) { return draws.at(next_draw++); });
+        ON_CALL(get_growing_permille, get_growing_permille()).WillByDefault(Return(200));
         ON_CALL(apply_law, try_apply_law(_, _)).WillByDefault(Return(true));
         ON_CALL(perturb_inlining, perturb_inlining(_)).WillByDefault(Return(true));
     }
 };
 
-}
-
-TEST_F(LawPerturberTest, TheDefaultGrowingPermilleIsTwoHundred) {
-    EXPECT_EQ(k_core_default_growing_law_permille, 200u);
 }
 
 TEST_F(LawPerturberTest, ANongrowingDrawIsOutOfAThousandThenOutOfTheNongrowingLawsAlone) {
@@ -145,7 +144,8 @@ TEST_F(LawPerturberTest, WhetherTheInliningChangedTheModelIsReturned) {
 
 TEST_F(LawPerturberTest, AGrowingKindWithNoLawsAlwaysInlines) {
     laws.growing.clear();
-    perturber_t chosen = make_sut(1000);
+    perturber_t chosen{apply_law, perturb_inlining, get_growing_permille, draw, laws};
+    ON_CALL(get_growing_permille, get_growing_permille()).WillByDefault(Return(1000));
     draws = {999, 0};
     EXPECT_CALL(draw, draw(1000));
     EXPECT_CALL(draw, draw(1));
@@ -153,13 +153,34 @@ TEST_F(LawPerturberTest, AGrowingKindWithNoLawsAlwaysInlines) {
     EXPECT_TRUE(chosen.perturb_law(model));
 }
 
-TEST_F(LawPerturberTest, AChosenGrowingPermilleOverridesTheDefault) {
-    perturber_t chosen = make_sut(0);
+TEST_F(LawPerturberTest, AGrowingPermilleOfZeroNeverGrows) {
+    ON_CALL(get_growing_permille, get_growing_permille()).WillByDefault(Return(0));
     draws = {0, 1};
     EXPECT_CALL(perturb_inlining, perturb_inlining(_)).Times(0);
     EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([](expression&, const law& applied) {
         EXPECT_EQ(pattern_param(applied), 1u);
         return true;
     });
-    chosen.perturb_law(model);
+    sut.perturb_law(model);
+}
+
+TEST_F(LawPerturberTest, TheGrowingPermilleIsReadOncePerMove) {
+    draws = {999, 0, 999, 0};
+    EXPECT_CALL(get_growing_permille, get_growing_permille()).Times(2).WillRepeatedly(Return(200));
+    sut.perturb_law(model);
+    sut.perturb_law(model);
+}
+
+TEST_F(LawPerturberTest, TheGrowingPermilleIsReadAfreshForEveryMove) {
+    // The same kind draw, 500, is growing under 1000 and nongrowing under 0.
+    draws = {500, 1, 500, 1};
+    EXPECT_CALL(get_growing_permille, get_growing_permille()).WillOnce(Return(1000)).WillOnce(Return(0));
+    InSequence order;
+    EXPECT_CALL(perturb_inlining, perturb_inlining(Ref(model))).WillOnce(Return(true));
+    EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([](expression&, const law& applied) {
+        EXPECT_EQ(pattern_param(applied), 1u);
+        return true;
+    });
+    sut.perturb_law(model);
+    sut.perturb_law(model);
 }

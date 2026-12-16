@@ -71,12 +71,15 @@ richter_manifest::richter_manifest(const richter_settings& settings)
                          term_writer_, definition_maker_)
     , candidate_writer_(candidate_fitter_, cut_replacer_, call_inliner_)
     , gain_finder_(reach_store_)
-    , candidate_chooser_(gain_finder_, random_source_, settings.temperature)
+    , annealing_store_(settings.temperature, settings.growing_law_permille)
+    , candidate_chooser_(gain_finder_, annealing_store_, random_source_)
     , random_cut_maker_(reach_store_, reach_store_, reach_store_, random_source_, settings.cut_max_root_weight,
-                        settings.cut_whole_subtree_permille, settings.cut_child_permille, settings.cut_max_depth)
+                        settings.cut_whole_subtree_permille, settings.cut_stop_permille,
+                        settings.cut_child_mean_permille, settings.cut_max_depth)
     , flat_heat_store_()
     , uniform_cut_maker_(reach_store_, reach_store_, flat_heat_store_, random_source_, settings.cut_max_root_weight,
-                         settings.cut_whole_subtree_permille, settings.cut_child_permille, settings.cut_max_depth)
+                         settings.cut_whole_subtree_permille, settings.cut_stop_permille,
+                         settings.cut_child_mean_permille, settings.cut_max_depth)
     , synthesis_perturber_(random_cut_maker_, cut_reader_, example_deduplicator_, candidate_collector_,
                            candidate_chooser_, candidate_writer_, node_cooler_)
     , record_extractor_(record_replacer_)
@@ -99,8 +102,7 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , law_applier_(reach_store_, reach_store_, law_matcher_, cut_reader_, term_writer_, definition_maker_, name_maker_,
                    gain_finder_, candidate_writer_, random_source_)
     , law_maker_(and_definition_, or_definition_, not_definition_, true_definition_, false_definition_)
-    , law_perturber_(law_applier_, inlining_perturber_, random_source_, law_maker_.make_laws(),
-                     settings.growing_law_permille)
+    , law_perturber_(law_applier_, inlining_perturber_, annealing_store_, random_source_, law_maker_.make_laws())
     , model_printer_()
     , best_model_store_()
     , model_searcher_(model_indexer_, vocabulary_store_, reach_store_, synthesis_perturber_, law_perturber_,

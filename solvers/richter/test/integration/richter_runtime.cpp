@@ -13,7 +13,7 @@ struct RichterRuntimeIntegrationTest : public ::testing::Test {
     static constexpr uint64_t seed_value = 7;
     const richter_settings seed{.seed = seed_value,
                                 .law_permille = k_core_default_law_permille,
-                                .growing_law_permille = k_core_default_growing_law_permille,
+                                .growing_law_permille = 200,
                                 .helper_permille = k_core_default_helper_permille,
                                 .temperature = 2.0,
                                 .max_enumerated = k_boolean_default_max_candidates,
@@ -24,7 +24,8 @@ struct RichterRuntimeIntegrationTest : public ::testing::Test {
                                 .random_term_children_permille = 500,
                                 .cut_max_root_weight = 16,
                                 .cut_whole_subtree_permille = 50,
-                                .cut_child_permille = 500,
+                                .cut_stop_permille = 500,
+                                .cut_child_mean_permille = 1500,
                                 .cut_max_depth = 6};
     static constexpr size_t iterations = 50;
 

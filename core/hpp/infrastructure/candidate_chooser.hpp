@@ -14,11 +14,12 @@
 // Chooses what takes a cut's place: one of some candidates, or the cut as it is, each as likely as e^(gain /
 // temperature), its gain the nodes the model loses by it (none for the cut as it is): a smaller model is much likelier,
 // and how much is the temperature's to say (an option `n` nodes larger than another is e^(n / temperature) times less
-// likely); a larger one still has its chance. A candidate whose call could not be inlined is no option. Returns the
+// likely); a larger one still has its chance. The temperature is read afresh for every choice, so a schedule may
+// change it. A candidate whose call could not be inlined is no option. Returns the
 // candidate chosen, or nothing for the cut as it is. There must be one candidate at least.
-template<typename IFindGain, typename IDraw>
+template<typename IFindGain, typename IGetTemperature, typename IDraw>
 struct candidate_chooser {
-    candidate_chooser(IFindGain& find_gain, IDraw& draw, double temperature);
+    candidate_chooser(IFindGain& find_gain, IGetTemperature& get_temperature, IDraw& draw);
     std::shared_ptr<const function_definition> choose_candidate(
         const traced_cut& traced, const std::vector<std::shared_ptr<const function_definition>>& candidates);
 private:
@@ -26,18 +27,18 @@ private:
     static constexpr size_t k_resolution = 1000000000;
 
     IFindGain& find_gain_;
+    IGetTemperature& get_temperature_;
     IDraw& draw_;
-    double temperature_;
 };
 
-#define CANDIDATE_CHOOSER_TEMPLATE template<typename IFindGain, typename IDraw>
-#define CANDIDATE_CHOOSER candidate_chooser<IFindGain, IDraw>
+#define CANDIDATE_CHOOSER_TEMPLATE template<typename IFindGain, typename IGetTemperature, typename IDraw>
+#define CANDIDATE_CHOOSER candidate_chooser<IFindGain, IGetTemperature, IDraw>
 
 CANDIDATE_CHOOSER_TEMPLATE
-CANDIDATE_CHOOSER::candidate_chooser(IFindGain& find_gain, IDraw& draw, double temperature)
+CANDIDATE_CHOOSER::candidate_chooser(IFindGain& find_gain, IGetTemperature& get_temperature, IDraw& draw)
     : find_gain_(find_gain)
-    , draw_(draw)
-    , temperature_(temperature) {}
+    , get_temperature_(get_temperature)
+    , draw_(draw) {}
 
 // Weighs each option against the best, so the best weighs 1 and no weight overflows or rounds to zero. The cut as it
 // is comes first, then the candidates in their order.
@@ -54,10 +55,11 @@ std::shared_ptr<const function_definition> CANDIDATE_CHOOSER::choose_candidate(
         gains.push_back(gain.value());
     }
     const long long best = *std::max_element(gains.begin(), gains.end());
+    const double temperature = get_temperature_.get_temperature();
     std::vector<double> weights;
     double total = 0;
     for (const long long gain : gains) {
-        weights.push_back(std::exp(static_cast<double>(gain - best) / temperature_));
+        weights.push_back(std::exp(static_cast<double>(gain - best) / temperature));
         total += weights.back();
     }
     double drawn = static_cast<double>(draw_.draw(k_resolution)) / static_cast<double>(k_resolution) * total;

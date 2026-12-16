@@ -20,19 +20,24 @@ using definitions_t = std::vector<std::shared_ptr<const function_definition>>;
 struct MockFindGain {
     MOCK_METHOD(std::optional<long long>, find_gain, (const traced_cut&, const function_definition&));
 };
+struct MockGetTemperature {
+    MOCK_METHOD(double, get_temperature, (), (const));
+};
 struct MockDraw {
     MOCK_METHOD(size_t, draw, (size_t));
 };
 
-// The temperature is 2. A draw is out of a billion and scaled to the total weight; the cut as it is comes first. By
+// The temperature is 2 unless a test sets it. A draw is out of a billion and scaled to the total weight; the cut as it is comes first. By
 // default every candidate gains nothing, so it weighs as much as the cut as it is.
 //
 // With one candidate gaining 2, the cut weighs e^-1 and the candidate 1: the cut is kept on draws under
 // 1 / (1 + e) of a billion, 268941421.4. At temperature 1 the line is at 1 / (1 + e^2), 119202922.0.
 struct CandidateChooserTest : public ::testing::Test {
     NiceMock<MockFindGain> find_gain;
+    NiceMock<MockGetTemperature> get_temperature;
     NiceMock<MockDraw> draw;
-    candidate_chooser<NiceMock<MockFindGain>, NiceMock<MockDraw>> sut{find_gain, draw, 2.0};
+    candidate_chooser<NiceMock<MockFindGain>, NiceMock<MockGetTemperature>, NiceMock<MockDraw>> sut{
+        find_gain, get_temperature, draw};
 
     expression model{.parameter_count = 1, .roots = {0}, .nodes = {}};
     traced_cut traced{.cut = cut{.expression = &model, .root = 0, .frontier = {}},
@@ -45,6 +50,7 @@ struct CandidateChooserTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(find_gain, find_gain(_, _)).WillByDefault(Return(std::optional<long long>(0)));
+        ON_CALL(get_temperature, get_temperature()).WillByDefault(Return(2.0));
     }
     static std::shared_ptr<const function_definition> make_candidate(std::string name) {
         return std::make_shared<const function_definition>(
@@ -109,15 +115,27 @@ TEST_F(CandidateChooserTest, ACandidateThatGrowsTheModelIsLessLikelyThanKeepingT
 }
 
 TEST_F(CandidateChooserTest, ALowerTemperatureFavoursTheSmallerModelMoreSteeply) {
-    candidate_chooser<NiceMock<MockFindGain>, NiceMock<MockDraw>> steep{find_gain, draw, 1.0};
+    set_gain(first, 2);
+    ON_CALL(get_temperature, get_temperature()).WillByDefault(Return(1.0));
+    ON_CALL(draw, draw(_)).WillByDefault(Return(119202921));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), nullptr);
+    ON_CALL(draw, draw(_)).WillByDefault(Return(119202923));
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), first);
+}
+
+TEST_F(CandidateChooserTest, TheTemperatureIsReadOncePerChoice) {
+    EXPECT_CALL(get_temperature, get_temperature()).Times(2).WillRepeatedly(Return(2.0));
+    sut.choose_candidate(traced, definitions_t{first});
+    sut.choose_candidate(traced, definitions_t{first, second});
+}
+
+TEST_F(CandidateChooserTest, TheTemperatureIsReadAfreshForEveryChoice) {
+    // The same draw keeps the cut at temperature 2 and takes the candidate at temperature 1.
     set_gain(first, 2);
     ON_CALL(draw, draw(_)).WillByDefault(Return(200000000));
+    EXPECT_CALL(get_temperature, get_temperature()).WillOnce(Return(2.0)).WillOnce(Return(1.0));
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), nullptr);
-    EXPECT_EQ(steep.choose_candidate(traced, definitions_t{first}), first);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(119202921));
-    EXPECT_EQ(steep.choose_candidate(traced, definitions_t{first}), nullptr);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(119202923));
-    EXPECT_EQ(steep.choose_candidate(traced, definitions_t{first}), first);
+    EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), first);
 }
 
 TEST_F(CandidateChooserTest, ACandidateWithNoGainIsNoOption) {
