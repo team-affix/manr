@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <deque>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <unordered_set>
@@ -19,23 +20,28 @@
 #include "value_objects/function_signature.hpp"
 #include "value_objects/node_id.hpp"
 #include "value_objects/traced_cut.hpp"
+#include "value_objects/wired_cut.hpp"
 
-// Finds a cut that gives what a traced cut gives on every row it sees, among the cuts the cut index keeps with as
-// many inputs: each kept cut is copied as it is now, touching nothing, then the rows are gone through one by one,
-// each dropping the copies whose call on its inputs disagrees with its output, until none are left or the rows run
-// out. A kept cut that has left the model, or no longer takes as many inputs, is dropped from the index, and the one
-// found is taken out of it. Two cuts that overlap, or where either's root is the other's input, are never paired.
+// Finds a cut and a wiring that give what a traced cut gives on every row it sees, among the entries the cut index
+// keeps with as many inputs: each kept cut is copied once as it is now, touching nothing, then the rows are gone
+// through one by one, each dropping the entries whose copy, called on the row's inputs as its wiring hands them,
+// disagrees with the row's output, until none are left or the rows run out. A kept cut that has left the model, or
+// no longer takes as many inputs, is dropped from the index with all its entries, and so is the one found.
 template<typename IGetCuts, typename ISetCuts, typename IHasNode, typename IFindRegion, typename IFindSignature,
          typename ICopyCut, typename IMakeName>
 struct partner_finder {
     partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode& has_node, IFindRegion& find_region,
                    IFindSignature& find_signature, ICopyCut& copy_cut, IMakeName& make_name);
-    std::optional<cut> find_partner(const traced_cut& first);
+    std::optional<wired_cut> find_partner(const traced_cut& first);
 private:
-    using candidate_t = std::pair<cut, std::shared_ptr<const function_definition>>;
+    using copy_t = std::shared_ptr<const function_definition>;
+    // For each kept cut looked at: whether it stays in the index, and its copy if it is tried.
+    using looked_t = std::map<cut, std::pair<bool, copy_t>>;
+    using candidate_t = std::pair<const wired_cut*, copy_t>;
 
+    std::pair<bool, copy_t> look_at(const traced_cut& first, const cut& kept);
     static bool overlap(const traced_cut& first, const cut& kept, const cut_region& region);
-    static bool agree(const function_definition& copy, const cut_row& row);
+    static bool agree(const function_definition& copy, const std::vector<size_t>& wiring, const cut_row& row);
 
     IGetCuts& get_cuts_;
     ISetCuts& set_cuts_;
@@ -64,36 +70,48 @@ PARTNER_FINDER::partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode&
     , make_name_(make_name) {}
 
 PARTNER_FINDER_TEMPLATE
-std::optional<cut> PARTNER_FINDER::find_partner(const traced_cut& first) {
+std::optional<wired_cut> PARTNER_FINDER::find_partner(const traced_cut& first) {
     const size_t input_count = first.signature.parameter_count;
-    std::deque<cut> kept;
+    const std::deque<wired_cut> entries = get_cuts_.get_cuts(input_count);
+    looked_t looked;
     std::vector<candidate_t> candidates;
-    for (const cut& indexed : get_cuts_.get_cuts(input_count)) {
-        bool listed = has_node_.has_node(indexed.root);
-        for (const node_id edge : indexed.frontier)
-            listed = listed && has_node_.has_node(edge);
-        if (!listed) continue;
-        const cut_region region = find_region_.find_region(indexed);
-        const function_signature signature = find_signature_.find_signature(indexed, region);
-        if (signature != first.signature) continue;
-        kept.push_back(indexed);
-        if (overlap(first, indexed, region)) continue;
-        candidates.emplace_back(indexed, copy_cut_.copy_cut(indexed, region, signature, make_name_.make_name()).helper);
+    for (const wired_cut& entry : entries) {
+        looked_t::iterator known = looked.find(entry.cut);
+        if (known == looked.end()) known = looked.emplace(entry.cut, look_at(first, entry.cut)).first;
+        if (known->second.second != nullptr) candidates.emplace_back(&entry, known->second.second);
     }
     for (const cut_row& row : first.rows) {
         if (candidates.empty()) break;
         std::vector<candidate_t> agreeing;
-        for (candidate_t& candidate : candidates)
-            if (agree(*candidate.second, row)) agreeing.push_back(std::move(candidate));
+        for (const candidate_t& candidate : candidates)
+            if (agree(*candidate.second, candidate.first->wiring, row)) agreeing.push_back(candidate);
         candidates = std::move(agreeing);
     }
-    std::optional<cut> found;
-    if (!candidates.empty()) {
-        found = candidates.front().first;
-        std::erase(kept, found.value());
+    std::optional<wired_cut> found;
+    if (!candidates.empty()) found = *candidates.front().first;
+    std::deque<wired_cut> kept;
+    for (const wired_cut& entry : entries) {
+        const bool taken = found.has_value() && entry.cut == found.value().cut;
+        if (taken || !looked.at(entry.cut).first) continue;
+        kept.push_back(entry);
     }
     set_cuts_.set_cuts(input_count, std::move(kept));
     return found;
+}
+
+// Whether a kept cut stays in the index (it is still in the model and takes as many inputs), and, if it may be
+// paired with the traced cut (it does not overlap it), a copy of it to try.
+PARTNER_FINDER_TEMPLATE
+std::pair<bool, typename PARTNER_FINDER::copy_t> PARTNER_FINDER::look_at(const traced_cut& first, const cut& kept) {
+    bool listed = has_node_.has_node(kept.root);
+    for (const node_id edge : kept.frontier)
+        listed = listed && has_node_.has_node(edge);
+    if (!listed) return {false, nullptr};
+    const cut_region region = find_region_.find_region(kept);
+    const function_signature signature = find_signature_.find_signature(kept, region);
+    if (signature != first.signature) return {false, nullptr};
+    if (overlap(first, kept, region)) return {true, nullptr};
+    return {true, copy_cut_.copy_cut(kept, region, signature, make_name_.make_name()).helper};
 }
 
 // Whether two cuts share a node, or either's root is an input of the other, which writing the one would replace.
@@ -109,13 +127,16 @@ bool PARTNER_FINDER::overlap(const traced_cut& first, const cut& kept, const cut
     return false;
 }
 
-// Whether a copy, called on a row's inputs into scratch, gives the row's output.
+// Whether a copy, called into scratch on a row's inputs as the wiring hands them, gives the row's output.
 PARTNER_FINDER_TEMPLATE
-bool PARTNER_FINDER::agree(const function_definition& copy, const cut_row& row) {
+bool PARTNER_FINDER::agree(const function_definition& copy, const std::vector<size_t>& wiring, const cut_row& row) {
+    std::vector<bool> arguments;
+    for (const size_t input : wiring)
+        arguments.push_back(row.example.inputs[input]);
     record scratch{.output = false, .steps = 0, .evaluations = {}};
     size_t remaining_steps = std::numeric_limits<size_t>::max();
     try {
-        return copy.callable(scratch, remaining_steps, row.example.inputs) == row.example.output;
+        return copy.callable(scratch, remaining_steps, arguments) == row.example.output;
     } catch (const evaluation_failure&) {
         return false;
     }

@@ -5,16 +5,16 @@
 
 namespace {
 
-using cuts_t = std::deque<cut>;
+using cuts_t = std::deque<wired_cut>;
 
-// Three cuts of one expression, told apart by their roots, kept under one or two inputs.
+// Three entries of one expression, told apart by their roots or wirings, kept under one or two inputs.
 struct CutIndexTest : public ::testing::Test {
     cut_index sut;
 
     expression model{.parameter_count = 1, .roots = {}, .nodes = {}};
-    cut first{.expression = &model, .root = 1, .frontier = {}};
-    cut second{.expression = &model, .root = 2, .frontier = {3}};
-    cut third{.expression = &model, .root = 4, .frontier = {5, 6}};
+    wired_cut first{.cut = {.expression = &model, .root = 1, .frontier = {}}, .wiring = {0}};
+    wired_cut second{.cut = {.expression = &model, .root = 2, .frontier = {3}}, .wiring = {0, 1}};
+    wired_cut third{.cut = {.expression = &model, .root = 4, .frontier = {5, 6}}, .wiring = {1, 0}};
 };
 
 }
@@ -71,4 +71,10 @@ TEST_F(CutIndexTest, AnInputCountEmptiedIsKeptAgainWhenSet) {
     sut.set_cuts(1, {});
     sut.set_cuts(1, {second});
     EXPECT_EQ(sut.get_cuts(1), (cuts_t{second}));
+}
+
+TEST_F(CutIndexTest, EntriesOfOneCutWithDifferentWiringsAreKeptApartInOrder) {
+    const wired_cut swapped{.cut = second.cut, .wiring = {1, 0}};
+    sut.set_cuts(2, {swapped, second});
+    EXPECT_EQ(sut.get_cuts(2), (cuts_t{swapped, second}));
 }

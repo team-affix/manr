@@ -16,9 +16,9 @@ short:
   root synthesis, a cut of one arm is synthesis on a subset of the data, and a cut inside a helper is a cut of that
   helper's syntax. The search makes three kinds of move: cut replacement (a candidate, then inlining its call), laws
   (inlining a helper's call is a rare growing one, so helpers stay for reuse), and helper moves: creating a helper
-  that two cuts share (a drawn cut's partner is the first of the recent cuts with as many inputs, kept newest
-  first in a bounded deque per arity, left after its seen rows filter them one row at a time), or reusing the
-  model's helpers on cuts drawn from anywhere. A cut is never extracted alone into a one-caller helper.
+  that two cuts share (a drawn cut's partner is the first entry, a recent cut with one of up to 100 distinct
+  wirings of its inputs, kept newest first in a bounded deque per arity, left after the drawn cut's seen rows filter
+  the entries one row at a time), or reusing the model's helpers on cuts drawn from anywhere. A cut is never extracted alone into a one-caller helper.
 - **Invariant.** Every search state is a closed expression that fits the data. No free variables, no holes, no
   residual goals. The start state is the smallest model the injected synthesizers fit on the data alone, reduced;
   there is no separate start path (a lookup is one synthesizer, in the default module).

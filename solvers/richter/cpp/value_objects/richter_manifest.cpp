@@ -85,11 +85,12 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , cut_extractor_(region_finder_, signature_finder_, trace_, evaluation_finder_, row_reader_, slack_finder_,
                      syntax_extractor_, record_extractor_, trace_, trace_)
     , cut_index_()
-    , cut_indexer_(cut_index_, cut_index_)
+    , cut_indexer_(cut_index_, cut_index_, random_source_)
     , partner_finder_(cut_index_, cut_index_, reach_store_, region_finder_, signature_finder_, cut_copier_,
                       name_maker_)
+    , wired_call_maker_(term_writer_, definition_maker_, name_maker_)
     , helper_creator_(uniform_cut_maker_, cut_reader_, partner_finder_, cut_indexer_, cut_extractor_,
-                      candidate_fitter_, cut_replacer_, name_maker_)
+                      wired_call_maker_, candidate_writer_, name_maker_)
     , helper_reuser_(reach_store_, uniform_cut_maker_, cut_reader_, example_deduplicator_, helper_synthesizer_,
                      gain_finder_, candidate_writer_)
     , helper_perturber_(helper_reuser_, helper_creator_, random_source_)

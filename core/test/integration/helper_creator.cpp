@@ -8,7 +8,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "infrastructure/candidate_writer.hpp"
 #include "infrastructure/cut_copier.hpp"
 #include "infrastructure/cut_extractor.hpp"
 #include "infrastructure/cut_index.hpp"
@@ -32,6 +34,7 @@
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/reach_store.hpp"
 #include "infrastructure/record_extractor.hpp"
+#include "infrastructure/record_inliner.hpp"
 #include "infrastructure/record_replacer.hpp"
 #include "infrastructure/region_finder.hpp"
 #include "infrastructure/row_reader.hpp"
@@ -40,9 +43,12 @@
 #include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_counter.hpp"
 #include "infrastructure/syntax_extractor.hpp"
+#include "infrastructure/syntax_inliner.hpp"
 #include "infrastructure/syntax_replacer.hpp"
+#include "infrastructure/term_writer.hpp"
 #include "infrastructure/trace.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
+#include "infrastructure/wired_call_maker.hpp"
 
 namespace {
 
@@ -53,6 +59,10 @@ using ::testing::Return;
 // Drawing cuts at random is outside the slice: each test says which cuts are made, in order.
 struct MockMakeCut {
     MOCK_METHOD(std::optional<cut>, make_cut, (expression&));
+};
+// Drawing wirings at random is outside the slice too: a cut of two inputs keeps both wirings and draws none.
+struct MockDraw {
+    MOCK_METHOD(size_t, draw, (size_t));
 };
 
 using definition_t = std::shared_ptr<const function_definition>;
@@ -77,16 +87,24 @@ using syntax_extractor_t = syntax_extractor<cut_copier_t, syntax_replacer_t>;
 using record_extractor_t = record_extractor<record_replacer>;
 using cut_extractor_t = cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t,
                                       slack_finder_t, syntax_extractor_t, record_extractor_t, trace, trace>;
-using cut_indexer_t = cut_indexer<cut_index, cut_index>;
+using syntax_inliner_t =
+    syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t>;
+using call_inliner_t =
+    call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter, trace, trace>;
+using candidate_writer_t = candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t>;
+using term_writer_t = term_writer<id_maker>;
+using wired_call_maker_t = wired_call_maker<term_writer_t, definition_maker_t, name_maker>;
+using cut_indexer_t = cut_indexer<cut_index, cut_index, NiceMock<MockDraw>>;
 using partner_finder_t = partner_finder<cut_index, cut_index, reach_store, region_finder, signature_finder,
                                         cut_copier_t, name_maker>;
 using helper_creator_t = helper_creator<NiceMock<MockMakeCut>, cut_reader_t, partner_finder_t, cut_indexer_t,
-                                        cut_extractor_t, candidate_fitter_t, cut_replacer_t, name_maker>;
-using cuts_t = std::deque<cut>;
+                                        cut_extractor_t, wired_call_maker_t, candidate_writer_t, name_maker>;
+using cuts_t = std::deque<wired_cut>;
 
-// Creating a helper two places share with every real component but the cut maker: keeping a cut in the cut index,
-// finding it there as a later cut's partner by the later cut's seen rows, extracting it and writing a call of the
-// helper over the later cut. Declared in dependency order.
+// Creating a helper two places share with every real component but the cut maker and the draw: keeping a cut in the
+// cut index under each wiring of its inputs, finding it there, so wired, as a later cut's partner by the later cut's
+// seen rows, extracting it and writing a call of the helper, so wired, over the later cut, then inlining the wiring
+// definition's call. Declared in dependency order.
 struct HelperCreatorIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
@@ -116,17 +134,24 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
     syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing, warming};
     record_replacer record_replacing;
     cut_replacer_t replacer{syntax_replacing, record_replacing, steps, kept, kept};
+    syntax_inliner_t syntax_inlining{ids, nodes, node_indexing, node_unindexing, warming};
+    record_inliner record_inlining;
+    call_inliner_t call_inlining{syntax_inlining, kept, evaluations, record_inlining, steps, kept, kept};
+    candidate_writer_t writer{candidate_fitting, replacer, call_inlining};
+    term_writer_t term_writing{ids};
     cut_copier_t cut_copying{ids, definitions};
     syntax_extractor_t syntax_extracting{cut_copying, syntax_replacing};
     record_extractor_t record_extracting{record_replacing};
     cut_extractor_t extractor{regions, signatures, kept, evaluations, rows, slacks, syntax_extracting,
                               record_extracting, kept, kept};
     name_maker names;
+    wired_call_maker_t wired_calls{term_writing, definitions, names};
     cut_index index;
-    cut_indexer_t indexer{index, index};
+    NiceMock<MockDraw> draw;
+    cut_indexer_t indexer{index, index, draw};
     partner_finder_t partners{index, index, reach, regions, signatures, cut_copying, names};
     NiceMock<MockMakeCut> make_cut;
-    helper_creator_t sut{make_cut, reader, partners, indexer, extractor, candidate_fitting, replacer, names};
+    helper_creator_t sut{make_cut, reader, partners, indexer, extractor, wired_calls, writer, names};
 
     definition_t one = primitives.make_primitive(
         "one", 0, [](record&, size_t&, const std::vector<bool>&) { return true; });
@@ -159,6 +184,16 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
                                 sample{.inputs = {false}, .outputs = {}},
                                 sample{.inputs = {true}, .outputs = {}}};
 
+    // A cut's entries in the index, both wirings of its two inputs, the inputs in order first.
+    static cuts_t entries_of(const cut& indexed) {
+        return cuts_t{wired_cut{.cut = indexed, .wiring = {0, 1}}, wired_cut{.cut = indexed, .wiring = {1, 0}}};
+    }
+    static cuts_t entries_of_both(const cut& newer, const cut& older) {
+        cuts_t both_entries = entries_of(newer);
+        for (const wired_cut& entry : entries_of(older))
+            both_entries.push_back(entry);
+        return both_entries;
+    }
     bool apply_function(bool selector, record& owner, size_t& remaining_steps, bool value) {
         const definition_t& applied = selector ? on_true : on_false;
         return applied->callable(owner, remaining_steps, {value});
@@ -318,7 +353,7 @@ TEST_F(HelperCreatorIntegrationTest, TwoEqualSubtreesBecomeTwoCallsOfOneHelper) 
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
     // The cut takes its x and, as it holds leaves, the model's argument: two inputs.
-    EXPECT_EQ(index.get_cuts(2), (cuts_t{first_cut}));
+    EXPECT_EQ(index.get_cuts(2), entries_of(first_cut));
     EXPECT_TRUE(sut.try_create_helper(*e));
     // helper(x, ·) at each root, over its own x.
     ASSERT_EQ(e->roots.size(), 2u);
@@ -365,7 +400,7 @@ TEST_F(HelperCreatorIntegrationTest, ACutDifferingFromTheDrawnCutOnlyOnRowsItNev
         .WillOnce(Return(cut{.expression = e.get(), .root = second_root, .frontier = {second_x, third_x}}));
 
     EXPECT_FALSE(sut.try_create_helper(*e));
-    EXPECT_EQ(index.get_cuts(2), (cuts_t{first_cut}));
+    EXPECT_EQ(index.get_cuts(2), entries_of(first_cut));
     EXPECT_TRUE(sut.try_create_helper(*e));
     ASSERT_EQ(e->roots.size(), 2u);
     const node::call& first_call = std::get<node::call>(e->nodes.at(e->roots.front()).content);
@@ -410,7 +445,7 @@ TEST_F(HelperCreatorIntegrationTest, ACutWhoseRowsTheKeptCutDisagreesWithFindsNo
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
     EXPECT_TRUE(reach.get_helpers().empty());
-    EXPECT_EQ(index.get_cuts(2), (cuts_t{first_cut, second_cut}));
+    EXPECT_EQ(index.get_cuts(2), entries_of_both(first_cut, second_cut));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -428,7 +463,7 @@ TEST_F(HelperCreatorIntegrationTest, ACutWithNoPartnerIsKeptInTheIndexAndChanges
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
     EXPECT_TRUE(reach.get_helpers().empty());
-    EXPECT_EQ(index.get_cuts(2), (cuts_t{drawn}));
+    EXPECT_EQ(index.get_cuts(2), entries_of(drawn));
     EXPECT_TRUE(index.get_cuts(1).empty());
     expect_trace_is_fresh();
     expect_reach_is_fresh();
@@ -457,7 +492,7 @@ TEST_F(HelperCreatorIntegrationTest, TwoCutsThatDisagreeAreNeverPaired) {
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
     EXPECT_TRUE(reach.get_helpers().empty());
-    EXPECT_EQ(index.get_cuts(2), (cuts_t{second_cut, first_cut}));
+    EXPECT_EQ(index.get_cuts(2), entries_of_both(second_cut, first_cut));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -481,7 +516,7 @@ TEST_F(HelperCreatorIntegrationTest, AnOverlappingCutIsNeverPaired) {
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
     EXPECT_TRUE(reach.get_helpers().empty());
-    EXPECT_EQ(index.get_cuts(2), (cuts_t{whole_cut, inner_cut}));
+    EXPECT_EQ(index.get_cuts(2), entries_of_both(whole_cut, inner_cut));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -511,13 +546,57 @@ TEST_F(HelperCreatorIntegrationTest, ACutKeptInTheIndexThatLeftTheModelIsDropped
     ASSERT_TRUE(sut.try_create_helper(*e));
     ASSERT_FALSE(reach.has_node(first_root));
     // Keep a cut whose root the sharing erased, as if drawn before it.
-    index.set_cuts(2, {stale});
+    index.set_cuts(2, entries_of(stale));
     const expression before = *e;
     EXPECT_CALL(make_cut, make_cut(_)).WillOnce(Return(third_cut));
 
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(*e, before);
-    EXPECT_EQ(index.get_cuts(2), (cuts_t{third_cut}));
+    EXPECT_EQ(index.get_cuts(2), entries_of(third_cut));
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(HelperCreatorIntegrationTest, ACutTakingItsInputsInAnotherOrderSharesOneHelperWiredTheOtherWay) {
+    // model(x, y) gives !(!x && y) twice: first as !(and(not x, y)), over x then y, and then as !(and(y, not x)), over
+    // y then x. The first is kept in the index wired both ways. In order it disagrees with the second (on x != y);
+    // swapped, handing its first input the second's x and its second the second's y, it agrees on every row. So it is
+    // extracted into helper(a, b) = !(!a && b), and a call of it over the second's x then y takes the second's place.
+    samples = {sample{.inputs = {false, false}, .outputs = {true, true}},
+               sample{.inputs = {true, false}, .outputs = {true, true}},
+               sample{.inputs = {false, true}, .outputs = {false, false}},
+               sample{.inputs = {true, true}, .outputs = {true, true}}};
+    const expression_t e = make_expression(2);
+    const node_id first_x = param(*e, 0);
+    const node_id first_y = param(*e, 1);
+    const node_id first_root = call(*e, negate, {call(*e, both, {call(*e, negate, {first_x}), first_y})});
+    const node_id second_y = param(*e, 1);
+    const node_id second_x = param(*e, 0);
+    const node_id second_root = call(*e, negate, {call(*e, both, {second_y, call(*e, negate, {second_x})})});
+    e->roots = {first_root, second_root};
+    trace_model_on_samples(e);
+    const cut first_cut{.expression = e.get(), .root = first_root, .frontier = {first_x, first_y}};
+    const cut second_cut{.expression = e.get(), .root = second_root, .frontier = {second_y, second_x}};
+    EXPECT_CALL(make_cut, make_cut(_)).WillOnce(Return(first_cut)).WillOnce(Return(second_cut));
+    EXPECT_CALL(draw, draw(_)).Times(0);
+
+    EXPECT_FALSE(sut.try_create_helper(*e));
+    EXPECT_EQ(index.get_cuts(2), entries_of(first_cut));
+    EXPECT_TRUE(sut.try_create_helper(*e));
+    ASSERT_EQ(e->roots.size(), 2u);
+    const node::call& first_call = std::get<node::call>(e->nodes.at(e->roots.front()).content);
+    const node::call& second_call = std::get<node::call>(e->nodes.at(e->roots.back()).content);
+    const definition_t helper = first_call.definition;
+    EXPECT_EQ(second_call.definition, helper);
+    ASSERT_NE(helper->expression, nullptr);
+    EXPECT_EQ(helper->expression->nodes.size(), 5u);
+    EXPECT_EQ(first_call.children, (std::vector<node_id>{first_x, first_y}));
+    EXPECT_EQ(second_call.children, (std::vector<node_id>{second_x, second_y}));
+    EXPECT_EQ(e->nodes.size(), 6u);
+    EXPECT_EQ(reach.get_callers(helper->expression.get()), 2u);
+    EXPECT_EQ(reach.get_helpers(), (std::vector<definition_t>{helper}));
+    EXPECT_EQ(count_evaluations(helper->expression), 8u);
+    EXPECT_TRUE(index.get_cuts(2).empty());
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
