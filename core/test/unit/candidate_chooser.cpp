@@ -11,6 +11,7 @@
 namespace {
 
 using ::testing::_;
+using ::testing::Ne;
 using ::testing::NiceMock;
 using ::testing::Ref;
 using ::testing::Return;
@@ -27,8 +28,9 @@ struct MockDraw {
     MOCK_METHOD(size_t, draw, (size_t));
 };
 
-// The temperature is 2 unless a test sets it. A draw is out of a billion and scaled to the total weight; the cut as it is comes first. By
-// default every candidate gains nothing, so it weighs as much as the cut as it is.
+// The temperature is 2 unless a test sets it. The first draw is out of a billion and scaled to the total weight of
+// the gains, the cut's gain first; a gain several options share takes a second draw over them, the cut first. By
+// default every candidate gains nothing, so it shares the cut's gain.
 //
 // With one candidate gaining 2, the cut weighs e^-1 and the candidate 1: the cut is kept on draws under
 // 1 / (1 + e) of a billion, 268941421.4. At temperature 1 the line is at 1 / (1 + e^2), 119202922.0.
@@ -69,30 +71,59 @@ TEST_F(CandidateChooserTest, TheGainOfEveryCandidateIsFoundForTheTracedCut) {
     sut.choose_candidate(traced, definitions_t{first, second});
 }
 
-TEST_F(CandidateChooserTest, OneNumberIsDrawnOutOfABillion) {
+TEST_F(CandidateChooserTest, OneNumberIsDrawnOutOfABillionWhenEveryGainIsAnotherOptions) {
+    set_gain(first, 2);
+    set_gain(second, 4);
     EXPECT_CALL(draw, draw(1000000000u)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(Ne(1000000000u))).Times(0);
+    sut.choose_candidate(traced, definitions_t{first, second});
+}
+
+TEST_F(CandidateChooserTest, AGainSeveralOptionsShareTakesASecondDrawOverThem) {
+    EXPECT_CALL(draw, draw(1000000000u)).WillOnce(Return(0));
+    EXPECT_CALL(draw, draw(4u)).WillOnce(Return(0));
     sut.choose_candidate(traced, definitions_t{first, second, third});
 }
 
 TEST_F(CandidateChooserTest, ADrawOfZeroKeepsTheCutAsItIs) {
+    set_gain(first, -2);
+    set_gain(second, -4);
+    set_gain(third, -6);
     ON_CALL(draw, draw(_)).WillByDefault(Return(0));
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second, third}), nullptr);
 }
 
-TEST_F(CandidateChooserTest, EqualGainsSplitTheDrawsEvenlyWithTheCutFirstThenTheCandidatesInOrder) {
-    // Four options weighing 1 each: a quarter of the draws apiece.
+TEST_F(CandidateChooserTest, OptionsSharingAGainAreAlikeWithTheCutFirstThenTheCandidatesInOrder) {
     const definitions_t candidates{first, second, third};
-    ON_CALL(draw, draw(_)).WillByDefault(Return(249999999));
+    ON_CALL(draw, draw(1000000000u)).WillByDefault(Return(999999999));
+    ON_CALL(draw, draw(4u)).WillByDefault(Return(0));
     EXPECT_EQ(sut.choose_candidate(traced, candidates), nullptr);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(250000001));
+    ON_CALL(draw, draw(4u)).WillByDefault(Return(1));
     EXPECT_EQ(sut.choose_candidate(traced, candidates), first);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(749999999));
+    ON_CALL(draw, draw(4u)).WillByDefault(Return(2));
     EXPECT_EQ(sut.choose_candidate(traced, candidates), second);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(750000001));
+    ON_CALL(draw, draw(4u)).WillByDefault(Return(3));
     EXPECT_EQ(sut.choose_candidate(traced, candidates), third);
 }
 
-TEST_F(CandidateChooserTest, TheLastDrawChoosesTheLastCandidate) {
+TEST_F(CandidateChooserTest, ManyCandidatesSharingAGainAreNoLikelierThanOne) {
+    // The cut weighs 1 and the three candidates' gain e^-1 together, as one candidate would: the gain is chosen on
+    // draws from e / (1 + e), 731058578.6, up.
+    set_gain(first, -2);
+    set_gain(second, -2);
+    set_gain(third, -2);
+    const definitions_t candidates{first, second, third};
+    ON_CALL(draw, draw(3u)).WillByDefault(Return(1));
+    ON_CALL(draw, draw(1000000000u)).WillByDefault(Return(731058578));
+    EXPECT_EQ(sut.choose_candidate(traced, candidates), nullptr);
+    ON_CALL(draw, draw(1000000000u)).WillByDefault(Return(731058579));
+    EXPECT_EQ(sut.choose_candidate(traced, candidates), second);
+}
+
+TEST_F(CandidateChooserTest, TheLastDrawChoosesTheLastGain) {
+    set_gain(first, -2);
+    set_gain(second, -4);
+    set_gain(third, -6);
     ON_CALL(draw, draw(_)).WillByDefault(Return(999999999));
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second, third}), third);
 }
@@ -139,11 +170,11 @@ TEST_F(CandidateChooserTest, TheTemperatureIsReadAfreshForEveryChoice) {
 }
 
 TEST_F(CandidateChooserTest, ACandidateWithNoGainIsNoOption) {
-    // The first candidate could not be inlined: the cut and the second split the draws in halves.
+    // The first candidate could not be inlined: the cut and the second share the second draw, over two.
     set_gain(first, std::nullopt);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(499999999));
+    EXPECT_CALL(draw, draw(1000000000u)).WillRepeatedly(Return(0));
+    EXPECT_CALL(draw, draw(2u)).WillOnce(Return(0)).WillOnce(Return(1));
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), nullptr);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(500000001));
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), second);
 }
 
@@ -163,11 +194,12 @@ TEST_F(CandidateChooserTest, AHugeGainIsWeighedAgainstTheBestWithoutOverflowing)
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first}), first);
 }
 
-TEST_F(CandidateChooserTest, TwoEqualHugeGainsStillSplitTheDrawsEvenly) {
+TEST_F(CandidateChooserTest, TwoEqualHugeGainsShareTheSecondDraw) {
     set_gain(first, 1000000);
     set_gain(second, 1000000);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(499999999));
+    ON_CALL(draw, draw(1000000000u)).WillByDefault(Return(999999999));
+    ON_CALL(draw, draw(2u)).WillByDefault(Return(0));
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), first);
-    ON_CALL(draw, draw(_)).WillByDefault(Return(500000001));
+    ON_CALL(draw, draw(2u)).WillByDefault(Return(1));
     EXPECT_EQ(sut.choose_candidate(traced, definitions_t{first, second}), second);
 }
