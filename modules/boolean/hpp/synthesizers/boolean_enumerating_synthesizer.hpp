@@ -135,18 +135,16 @@ void BOOLEAN_ENUMERATING_SYNTHESIZER::build_calls(search& state,
         std::vector<term> built_children;
         for (const tried* const child : children)
             built_children.push_back(child->built);
+        columns arguments{.row_count = state.rows.size(), .bits = {}};
+        for (const tried* const child : children)
+            arguments.bits.push_back(child->outputs);
+        record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
+        size_t remaining_steps = std::numeric_limits<size_t>::max();
         std::vector<bool> outputs;
-        for (size_t row = 0; row < state.rows.size(); ++row) {
-            std::vector<bool> arguments;
-            for (const tried* const child : children)
-                arguments.push_back(child->outputs[row]);
-            record scratch{.output = false, .steps = 0, .evaluations = {}};
-            size_t remaining_steps = std::numeric_limits<size_t>::max();
-            try {
-                outputs.push_back(definition->callable(scratch, remaining_steps, arguments));
-            } catch (const evaluation_failure&) {
-                return;
-            }
+        try {
+            outputs = definition->callable(scratch, remaining_steps, arguments);
+        } catch (const evaluation_failure&) {
+            return;
         }
         try_tree(state,
                  term{.content = term::call{.definition = definition, .children = std::move(built_children)}},

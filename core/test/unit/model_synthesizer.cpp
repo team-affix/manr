@@ -26,8 +26,11 @@ struct MockDeduplicate {
 struct MockCollectCandidates {
     MOCK_METHOD(definitions_t, collect_candidates, (const function_signature&, const std::vector<example>&));
 };
-struct MockFitExample {
-    MOCK_METHOD(std::optional<record>, fit_example, (const function_definition&, const example&, size_t&));
+struct MockTransposeExamples {
+    MOCK_METHOD(example_columns, transpose_examples, (const std::vector<example>&), (const));
+};
+struct MockFitColumns {
+    MOCK_METHOD(std::optional<record>, fit_columns, (const function_definition&, const example_columns&, size_t&));
 };
 struct MockCountSize {
     MOCK_METHOD(size_t, count_size, (expression&));
@@ -45,20 +48,23 @@ struct MockMakeDefinition {
 
 // Candidates over two inputs: `big` (size 5, read as param 0), `small` (size 2, read as param 1), `tied` (size 2,
 // read as param 0) and `primitive` (no expression). A candidate fits every row unless it is in `unfit`. The
-// deduplicator gives its rows back; the collector gives `collected`. The roots written are kept as the params they
-// read, in `written_roots`.
+// deduplicator gives its rows back; the collector gives `collected`. The transposer gives, by default, columns of as
+// many rows as it is handed with their outputs and no input bits (enough to tell row sets apart). The roots written
+// are kept as the params they read, in `written_roots`.
 struct ModelSynthesizerTest : public ::testing::Test {
     NiceMock<MockDeduplicate> deduplicate;
     NiceMock<MockCollectCandidates> collect_candidates;
-    NiceMock<MockFitExample> fit_example;
+    NiceMock<MockTransposeExamples> transpose_examples;
+    NiceMock<MockFitColumns> fit_columns;
     NiceMock<MockCountSize> count_size;
     NiceMock<MockReadTerms> read_terms;
     NiceMock<MockWriteTerms> write_terms;
     NiceMock<MockMakeDefinition> make_definition;
-    model_synthesizer<NiceMock<MockDeduplicate>, NiceMock<MockCollectCandidates>, NiceMock<MockFitExample>,
-                      NiceMock<MockCountSize>, NiceMock<MockReadTerms>, NiceMock<MockWriteTerms>,
-                      NiceMock<MockMakeDefinition>>
-        sut{deduplicate, collect_candidates, fit_example, count_size, read_terms, write_terms, make_definition};
+    model_synthesizer<NiceMock<MockDeduplicate>, NiceMock<MockCollectCandidates>, NiceMock<MockTransposeExamples>,
+                      NiceMock<MockFitColumns>, NiceMock<MockCountSize>, NiceMock<MockReadTerms>,
+                      NiceMock<MockWriteTerms>, NiceMock<MockMakeDefinition>>
+        sut{deduplicate, collect_candidates, transpose_examples, fit_columns,
+            count_size,  read_terms,         write_terms,        make_definition};
 
     std::shared_ptr<const function_definition> big = make_candidate("big");
     std::shared_ptr<const function_definition> small = make_candidate("small");
@@ -91,10 +97,16 @@ struct ModelSynthesizerTest : public ::testing::Test {
                                                                                    const std::vector<example>&) {
             return collected;
         });
-        ON_CALL(fit_example, fit_example(_, _, _))
-            .WillByDefault([this](const function_definition& fitted, const example& row, size_t&) {
+        ON_CALL(transpose_examples, transpose_examples(_)).WillByDefault([](const std::vector<example>& rows) {
+            example_columns seen{.inputs = columns{.row_count = rows.size(), .bits = {}}, .output = {}};
+            for (const example& row : rows)
+                seen.output.push_back(row.output);
+            return seen;
+        });
+        ON_CALL(fit_columns, fit_columns(_, _, _))
+            .WillByDefault([this](const function_definition& fitted, const example_columns& seen, size_t&) {
                 if (unfit.contains(&fitted)) return std::optional<record>();
-                return std::optional<record>(record{.output = row.output, .steps = 1, .evaluations = {}});
+                return std::optional<record>(record{.outputs = seen.output, .steps = 1, .evaluations = {}});
             });
         ON_CALL(count_size, count_size(_)).WillByDefault([this](expression& counted) -> size_t {
             return &counted == big->expression.get() ? 5 : 2;
@@ -138,23 +150,23 @@ TEST_F(ModelSynthesizerTest, ASmallerCandidateThatFailsARowLosesToALargerThatFit
 
 TEST_F(ModelSynthesizerTest, OfCandidatesOfOneSizeTheFirstThatFitsIsKept) {
     collected = {small, tied};
-    EXPECT_CALL(fit_example, fit_example(_, _, _)).Times(AnyNumber());
-    EXPECT_CALL(fit_example, fit_example(Ref(*tied), _, _)).Times(0);
+    EXPECT_CALL(fit_columns, fit_columns(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*tied), _, _)).Times(0);
     sut.synthesize_model(samples, 100);
     EXPECT_EQ(written_roots, (std::vector<size_t>{1}));
 }
 
 TEST_F(ModelSynthesizerTest, ACandidateNoSmallerThanTheOneKeptIsNotFitted) {
     collected = {small, big};
-    EXPECT_CALL(fit_example, fit_example(_, _, _)).Times(AnyNumber());
-    EXPECT_CALL(fit_example, fit_example(Ref(*big), _, _)).Times(0);
+    EXPECT_CALL(fit_columns, fit_columns(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*big), _, _)).Times(0);
     sut.synthesize_model(samples, 100);
 }
 
 TEST_F(ModelSynthesizerTest, ACandidateWithNoExpressionIsPassedOver) {
     collected = {primitive, big};
-    EXPECT_CALL(fit_example, fit_example(_, _, _)).Times(AnyNumber());
-    EXPECT_CALL(fit_example, fit_example(Ref(*primitive), _, _)).Times(0);
+    EXPECT_CALL(fit_columns, fit_columns(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*primitive), _, _)).Times(0);
     sut.synthesize_model(samples, 100);
     EXPECT_EQ(written_roots, (std::vector<size_t>{0}));
 }
@@ -183,24 +195,58 @@ TEST_F(ModelSynthesizerTest, CandidatesAreCollectedOverTheInputsFromTheDeduplica
     sut.synthesize_model(repeated, 100);
 }
 
-TEST_F(ModelSynthesizerTest, EveryRowIsFittedNotOnlyTheDeduplicatedOnes) {
+TEST_F(ModelSynthesizerTest, EveryRowIsTransposedNotOnlyTheDeduplicatedOnes) {
     const std::vector<sample> repeated{sample{.inputs = {true, false}, .outputs = {true}},
                                        sample{.inputs = {true, false}, .outputs = {true}},
                                        sample{.inputs = {false, false}, .outputs = {false}}};
-    ON_CALL(deduplicate, deduplicate(_)).WillByDefault(Return(std::vector<example>{}));
-    collected = {small};
-    EXPECT_CALL(fit_example, fit_example(Ref(*small), _, _)).Times(3);
+    const std::vector<example> rows{example{.inputs = {true, false}, .output = true},
+                                    example{.inputs = {true, false}, .output = true},
+                                    example{.inputs = {false, false}, .output = false}};
+    ON_CALL(deduplicate, deduplicate(_)).WillByDefault(Return(std::vector<example>{rows.front()}));
+    EXPECT_CALL(transpose_examples, transpose_examples(Eq(rows))).Times(1);
     sut.synthesize_model(repeated, 100);
 }
 
-TEST_F(ModelSynthesizerTest, EveryRowIsFittedWithTheWholeBudget) {
-    collected = {small};
+TEST_F(ModelSynthesizerTest, EachCandidateIsFittedOnceOnEveryRowAsTransposed) {
+    const std::vector<sample> repeated{sample{.inputs = {true, false}, .outputs = {true}},
+                                       sample{.inputs = {true, false}, .outputs = {true}},
+                                       sample{.inputs = {false, false}, .outputs = {false}}};
+    const example_columns transposed{
+        .inputs = columns{.row_count = 3, .bits = {{true, true, false}, {false, false, false}}},
+        .output = {true, true, false}};
+    ON_CALL(deduplicate, deduplicate(_)).WillByDefault(Return(std::vector<example>{}));
+    ON_CALL(transpose_examples, transpose_examples(_)).WillByDefault(Return(transposed));
+    collected = {big, small};
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*big), Eq(transposed), _)).Times(1);
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*small), Eq(transposed), _)).Times(1);
+    sut.synthesize_model(repeated, 100);
+}
+
+TEST_F(ModelSynthesizerTest, ACandidateThatFitsOnlyTheDeduplicatedRowsIsNotKept) {
+    // The fitter refuses `small` on the three rows transposed, though the collector saw only one.
+    const std::vector<sample> repeated{sample{.inputs = {true, false}, .outputs = {true}},
+                                       sample{.inputs = {true, false}, .outputs = {true}},
+                                       sample{.inputs = {false, false}, .outputs = {false}}};
+    ON_CALL(deduplicate, deduplicate(_))
+        .WillByDefault(Return(std::vector<example>{example{.inputs = {true, false}, .output = true}}));
+    ON_CALL(fit_columns, fit_columns(_, _, _))
+        .WillByDefault([this](const function_definition& fitted, const example_columns& seen, size_t&) {
+            const bool fits = &fitted == big.get() || seen.inputs.row_count == 1;
+            if (!fits) return std::optional<record>();
+            return std::optional<record>(record{.outputs = seen.output, .steps = 1, .evaluations = {}});
+        });
+    sut.synthesize_model(repeated, 100);
+    EXPECT_EQ(written_roots, (std::vector<size_t>{0}));
+}
+
+TEST_F(ModelSynthesizerTest, EachCandidateIsFittedWithTheWholeBudgetPerRow) {
+    collected = {big, small};
     std::vector<size_t> handed;
-    ON_CALL(fit_example, fit_example(_, _, _))
-        .WillByDefault([&handed](const function_definition&, const example& row, size_t& remaining_steps) {
+    ON_CALL(fit_columns, fit_columns(_, _, _))
+        .WillByDefault([&handed](const function_definition&, const example_columns& seen, size_t& remaining_steps) {
             handed.push_back(remaining_steps);
             remaining_steps -= 3;
-            return std::optional<record>(record{.output = row.output, .steps = 3, .evaluations = {}});
+            return std::optional<record>(record{.outputs = seen.output, .steps = 3, .evaluations = {}});
         });
     sut.synthesize_model(samples, 10);
     EXPECT_EQ(handed, (std::vector<size_t>{10, 10}));
@@ -218,6 +264,19 @@ TEST_F(ModelSynthesizerTest, EachOutputBitIsSynthesizedFromItsOwnRowsAndItsRootK
     });
     sut.synthesize_model(two_bits, 100);
     EXPECT_EQ(written_roots, (std::vector<size_t>{0, 1}));
+}
+
+TEST_F(ModelSynthesizerTest, EachOutputBitIsTransposedFromItsOwnRows) {
+    const std::vector<sample> two_bits{sample{.inputs = {true, false}, .outputs = {false, true}},
+                                       sample{.inputs = {false, true}, .outputs = {true, true}}};
+    ::testing::InSequence order;
+    EXPECT_CALL(transpose_examples,
+                transpose_examples(Eq(std::vector<example>{example{.inputs = {true, false}, .output = false},
+                                                           example{.inputs = {false, true}, .output = true}})));
+    EXPECT_CALL(transpose_examples,
+                transpose_examples(Eq(std::vector<example>{example{.inputs = {true, false}, .output = true},
+                                                           example{.inputs = {false, true}, .output = true}})));
+    sut.synthesize_model(two_bits, 100);
 }
 
 TEST_F(ModelSynthesizerTest, OneBitWithNoFittingCandidateMeansNoModelEvenWhenOthersHaveOne) {

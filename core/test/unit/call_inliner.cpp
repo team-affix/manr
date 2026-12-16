@@ -65,8 +65,8 @@ struct CallInlinerTest : public ::testing::Test {
 
     static std::vector<record> make_records() {
         std::vector<record> made_records;
-        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
-        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.outputs = {}, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.outputs = {}, .steps = 0, .evaluations = {}});
         return made_records;
     }
     void SetUp() override {
@@ -79,7 +79,7 @@ struct CallInlinerTest : public ::testing::Test {
     static std::vector<record> make_taken(std::vector<size_t> steps) {
         std::vector<record> taken;
         for (const size_t taken_steps : steps)
-            taken.push_back(record{.output = false, .steps = taken_steps, .evaluations = {}});
+            taken.push_back(record{.outputs = {}, .steps = taken_steps, .evaluations = {}});
         return taken;
     }
 };

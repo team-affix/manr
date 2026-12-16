@@ -19,8 +19,9 @@ struct MockDetectCycle {
 struct MockFindSlack {
     MOCK_METHOD(size_t, find_slack, (const record&), (const));
 };
-struct MockFitExample {
-    MOCK_METHOD(std::optional<record>, fit_example, (const function_definition&, const example&, size_t&), (const));
+struct MockFitColumns {
+    MOCK_METHOD(std::optional<record>, fit_columns, (const function_definition&, const example_columns&, size_t&),
+                (const));
 };
 struct MockFindEvaluations {
     MOCK_METHOD(std::vector<evaluation*>, find_evaluations, (record&, const expression*, const std::vector<node_id>&),
@@ -32,26 +33,27 @@ struct MockReadRows {
 };
 
 // Two trace records: the first, with slack 10, holds rows 1 and 2, which free 4 and 6 steps; the second, with slack
-// 20, holds row 3, which frees 5. A row's example has its name in three bits as its inputs, low bit first, and
-// whether the name is even as its output. The
-// example fitter records each name and the counter it was handed, spends 3 steps, and gives a record whose output is
-// the example's. No call evaluates the cut's expression unless a test says so.
+// 20, holds row 3, which frees 5. A row is one evaluation of two data rows: the first has the row's name in three bits
+// as its inputs, low bit first, and whether the name is even as its output; the second is the first with every bit
+// flipped (the name 7 - name, and the other parity). The column fitter records each name and the counter it was
+// handed, spends 3 steps, and gives a record whose outputs are the row's. No call evaluates the cut's expression
+// unless a test says so.
 struct CandidateFitterTest : public ::testing::Test {
     NiceMock<MockDetectCycle> detect_cycle;
     NiceMock<MockFindSlack> find_slack;
-    NiceMock<MockFitExample> fit_example;
+    NiceMock<MockFitColumns> fit_columns;
     NiceMock<MockFindEvaluations> find_evaluations;
     NiceMock<MockReadRows> read_rows;
-    candidate_fitter<NiceMock<MockDetectCycle>, NiceMock<MockFindSlack>, NiceMock<MockFitExample>,
+    candidate_fitter<NiceMock<MockDetectCycle>, NiceMock<MockFindSlack>, NiceMock<MockFitColumns>,
                      NiceMock<MockFindEvaluations>, NiceMock<MockReadRows>>
-        sut{detect_cycle, find_slack, fit_example, find_evaluations, read_rows};
+        sut{detect_cycle, find_slack, fit_columns, find_evaluations, read_rows};
 
     function_signature signature{.parameter_count = 3};
     std::shared_ptr<const function_definition> candidate = std::make_shared<const function_definition>(
         function_definition{.name = "candidate", .parameter_count = 3, .callable = {}, .expression = nullptr});
     expression cut_expression{.parameter_count = 3, .roots = {9}, .nodes = {}};
-    record first_root{.output = {}, .steps = 0, .evaluations = {}};
-    record second_root{.output = {}, .steps = 0, .evaluations = {}};
+    record first_root{.outputs = {}, .steps = 0, .evaluations = {}};
+    record second_root{.outputs = {}, .steps = 0, .evaluations = {}};
     evaluation first_evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     evaluation second_evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     evaluation third_evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
@@ -69,37 +71,53 @@ struct CandidateFitterTest : public ::testing::Test {
         ON_CALL(detect_cycle, detect_cycle(_, _)).WillByDefault(Return(false));
         ON_CALL(find_slack, find_slack(Ref(first_root))).WillByDefault(Return(10));
         ON_CALL(find_slack, find_slack(Ref(second_root))).WillByDefault(Return(20));
-        ON_CALL(fit_example, fit_example(_, _, _))
-            .WillByDefault([this](const function_definition&, const example& seen, size_t& remaining_steps) {
+        ON_CALL(fit_columns, fit_columns(_, _, _))
+            .WillByDefault([this](const function_definition&, const example_columns& seen, size_t& remaining_steps) {
                 fitted_names.push_back(read_name(seen));
                 counters.push_back(remaining_steps);
                 remaining_steps -= 3;
-                return std::optional<record>(record{.output = seen.output, .steps = 1, .evaluations = {}});
+                return std::optional<record>(record{.outputs = seen.output, .steps = 1, .evaluations = {}});
             });
         ON_CALL(find_evaluations, find_evaluations(_, _, _)).WillByDefault(Return(std::vector<evaluation*>{}));
         ON_CALL(read_rows, read_rows(_, _, _, _)).WillByDefault(Return(std::vector<cut_row>{}));
     }
+    static std::unique_ptr<evaluation> make_evaluation() {
+        return std::make_unique<evaluation>(evaluation{
+            .expression = nullptr, .arguments = columns{.row_count = 2, .bits = {}}, .records = {}, .owners = {}});
+    }
     static cut_row make_row(evaluation* seen_in, const record* root, int name, size_t interior_steps) {
         return cut_row{.evaluation = seen_in,
                        .trace_record = root,
-                       .example = example{.inputs = {(name & 1) != 0, (name & 2) != 0, (name & 4) != 0},
-                                          .output = name % 2 == 0},
+                       .seen = example_columns{.inputs = columns{.row_count = 2,
+                                                                 .bits = {{(name & 1) != 0, (name & 1) == 0},
+                                                                          {(name & 2) != 0, (name & 2) == 0},
+                                                                          {(name & 4) != 0, (name & 4) == 0}}},
+                                               .output = {name % 2 == 0, name % 2 == 1}},
                        .interior_steps = interior_steps};
     }
-    static int read_name(const example& seen) {
-        return (seen.inputs[0] ? 1 : 0) + (seen.inputs[1] ? 2 : 0) + (seen.inputs[2] ? 4 : 0);
+    // The name of a row's first data row; the second must be its flip, or the row was not handed whole.
+    static int read_name(const example_columns& seen) {
+        EXPECT_EQ(seen.inputs.row_count, 2u);
+        EXPECT_EQ(seen.inputs.bits.size(), 3u);
+        const int first = read_data_row(seen, 0);
+        EXPECT_EQ(read_data_row(seen, 1), 7 - first);
+        return first;
+    }
+    static int read_data_row(const example_columns& seen, size_t row) {
+        return (seen.inputs.bits[0][row] ? 1 : 0) + (seen.inputs.bits[1][row] ? 2 : 0) +
+               (seen.inputs.bits[2][row] ? 4 : 0);
     }
     // The call fitted on the row named `name` evaluates the cut's expression once more, in `made`, and the row
     // reader reads one row off it per name in `nested_names`, each freeing `interior_steps`.
     void nest_rows(int name, std::unique_ptr<evaluation>& made, std::vector<int> nested_names, size_t interior_steps) {
         evaluation* const nested_evaluation = made.get();
-        ON_CALL(fit_example, fit_example(_, _, _))
-            .WillByDefault([this, name, &made](const function_definition&, const example& seen,
+        ON_CALL(fit_columns, fit_columns(_, _, _))
+            .WillByDefault([this, name, &made](const function_definition&, const example_columns& seen,
                                                 size_t& remaining_steps) {
                 fitted_names.push_back(read_name(seen));
                 counters.push_back(remaining_steps);
                 remaining_steps -= 3;
-                record call{.output = seen.output, .steps = 1, .evaluations = {}};
+                record call{.outputs = seen.output, .steps = 1, .evaluations = {}};
                 if (read_name(seen) == name) call.evaluations.push_back(std::move(made));
                 return std::optional<record>(std::move(call));
             });
@@ -125,26 +143,48 @@ TEST_F(CandidateFitterTest, ACandidateTakingAnotherNumberOfInputsThanTheCutIsRef
     const std::shared_ptr<const function_definition> other = std::make_shared<const function_definition>(
         function_definition{.name = "other", .parameter_count = 2, .callable = {}, .expression = nullptr});
     EXPECT_CALL(detect_cycle, detect_cycle(_, _)).Times(0);
-    EXPECT_CALL(fit_example, fit_example(_, _, _)).Times(0);
+    EXPECT_CALL(fit_columns, fit_columns(_, _, _)).Times(0);
     EXPECT_FALSE(sut.fit_candidate(traced, other).has_value());
 }
 
 TEST_F(CandidateFitterTest, ACandidateThatWouldMakeACycleIsRefusedUnfitted) {
     EXPECT_CALL(detect_cycle, detect_cycle(Ref(*candidate), &cut_expression)).WillOnce(Return(true));
-    EXPECT_CALL(fit_example, fit_example(_, _, _)).Times(0);
+    EXPECT_CALL(fit_columns, fit_columns(_, _, _)).Times(0);
     EXPECT_FALSE(sut.fit_candidate(traced, candidate).has_value());
 }
 
 TEST_F(CandidateFitterTest, TheCandidateIsFittedOnWhatEveryRowSawInOrder) {
-    EXPECT_CALL(fit_example, fit_example(Ref(*candidate), _, _)).Times(3);
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*candidate), _, _)).Times(3);
     ASSERT_TRUE(sut.fit_candidate(traced, candidate).has_value());
+    EXPECT_EQ(fitted_names, (std::vector<int>{1, 2, 3}));
+}
+
+TEST_F(CandidateFitterTest, TheCandidateIsFittedOnceOnEachRowsWholeColumns) {
+    const traced_cut copied = traced;
+    ::testing::InSequence in_order;
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*candidate), copied.rows[0].seen, _));
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*candidate), copied.rows[1].seen, _));
+    EXPECT_CALL(fit_columns, fit_columns(Ref(*candidate), copied.rows[2].seen, _));
+    sut.fit_candidate(traced, candidate);
+}
+
+TEST_F(CandidateFitterTest, ARowWhoseLastDataRowTheCandidateGetsWrongRefusesIt) {
+    ON_CALL(fit_columns, fit_columns(_, _, _))
+        .WillByDefault([this](const function_definition&, const example_columns& seen, size_t&) {
+            fitted_names.push_back(read_name(seen));
+            const bool second_data_row_wrong = read_data_row(seen, 1) == 4;
+            return second_data_row_wrong ? std::optional<record>()
+                                         : std::optional<record>(record{
+                                               .outputs = seen.output, .steps = 1, .evaluations = {}});
+        });
+    EXPECT_FALSE(sut.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(fitted_names, (std::vector<int>{1, 2, 3}));
 }
 
 TEST_F(CandidateFitterTest, ACutWithNoRowsIsFittedWithoutCallingTheCandidate) {
     traced.rows.clear();
     EXPECT_CALL(find_slack, find_slack(_)).Times(0);
-    EXPECT_CALL(fit_example, fit_example(_, _, _)).Times(0);
+    EXPECT_CALL(fit_columns, fit_columns(_, _, _)).Times(0);
     const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
     ASSERT_TRUE(fitted.has_value());
     EXPECT_TRUE(fitted.value().rows.empty());
@@ -160,8 +200,9 @@ TEST_F(CandidateFitterTest, TheReplacementHoldsTheCutTheCandidateAndEachRowsCall
     EXPECT_EQ(fitted.value().rows[0].evaluation, &first_evaluation);
     EXPECT_EQ(fitted.value().rows[1].evaluation, &second_evaluation);
     EXPECT_EQ(fitted.value().rows[2].evaluation, &third_evaluation);
-    EXPECT_FALSE(fitted.value().rows[0].call.output);
-    EXPECT_TRUE(fitted.value().rows[1].call.output);
+    EXPECT_EQ(fitted.value().rows[0].call.outputs, (std::vector<bool>{false, true}));
+    EXPECT_EQ(fitted.value().rows[1].call.outputs, (std::vector<bool>{true, false}));
+    EXPECT_EQ(fitted.value().rows[2].call.outputs, (std::vector<bool>{false, true}));
     EXPECT_EQ(fitted.value().rows[1].call.steps, 1u);
 }
 
@@ -179,11 +220,11 @@ TEST_F(CandidateFitterTest, EachTraceRecordsSlackIsFoundOnce) {
 }
 
 TEST_F(CandidateFitterTest, ARowTheCandidateDoesNotFitRefusesItAndStopsTheFitting) {
-    ON_CALL(fit_example, fit_example(_, _, _))
-        .WillByDefault([this](const function_definition&, const example& seen, size_t&) {
+    ON_CALL(fit_columns, fit_columns(_, _, _))
+        .WillByDefault([this](const function_definition&, const example_columns& seen, size_t&) {
             fitted_names.push_back(read_name(seen));
             const bool fits = read_name(seen) != 2;
-            return fits ? std::optional<record>(record{.output = seen.output, .steps = 1, .evaluations = {}})
+            return fits ? std::optional<record>(record{.outputs = seen.output, .steps = 1, .evaluations = {}})
                         : std::optional<record>();
         });
     EXPECT_FALSE(sut.fit_candidate(traced, candidate).has_value());
@@ -200,8 +241,7 @@ TEST_F(CandidateFitterTest, TheCandidatesCallIsSearchedForEvaluationsOfTheCutsEx
 }
 
 TEST_F(CandidateFitterTest, ARowFoundInTheCandidatesCallIsFittedRightAfterItWithItsFreedStepsRefunded) {
-    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    std::unique_ptr<evaluation> made = make_evaluation();
     nest_rows(1, made, {4}, 7);
     ASSERT_TRUE(sut.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(fitted_names, (std::vector<int>{1, 4, 2, 3}));
@@ -209,8 +249,7 @@ TEST_F(CandidateFitterTest, ARowFoundInTheCandidatesCallIsFittedRightAfterItWith
 }
 
 TEST_F(CandidateFitterTest, EachNestedRowsRefundComesJustBeforeItIsFitted) {
-    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    std::unique_ptr<evaluation> made = make_evaluation();
     nest_rows(2, made, {4, 5}, 7);
     ASSERT_TRUE(sut.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(fitted_names, (std::vector<int>{1, 2, 4, 5, 3}));
@@ -218,8 +257,7 @@ TEST_F(CandidateFitterTest, EachNestedRowsRefundComesJustBeforeItIsFitted) {
 }
 
 TEST_F(CandidateFitterTest, NestedRowsComeOutAfterTheRowWhoseCallMadeThem) {
-    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    std::unique_ptr<evaluation> made = make_evaluation();
     evaluation* const nested_evaluation = made.get();
     nest_rows(1, made, {4}, 7);
     const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
@@ -229,13 +267,12 @@ TEST_F(CandidateFitterTest, NestedRowsComeOutAfterTheRowWhoseCallMadeThem) {
     EXPECT_EQ(fitted.value().rows[1].evaluation, nested_evaluation);
     EXPECT_EQ(fitted.value().rows[2].evaluation, &second_evaluation);
     EXPECT_EQ(fitted.value().rows[3].evaluation, &third_evaluation);
-    EXPECT_FALSE(fitted.value().rows[0].call.output);
-    EXPECT_TRUE(fitted.value().rows[1].call.output);
+    EXPECT_EQ(fitted.value().rows[0].call.outputs, (std::vector<bool>{false, true}));
+    EXPECT_EQ(fitted.value().rows[1].call.outputs, (std::vector<bool>{true, false}));
 }
 
 TEST_F(CandidateFitterTest, TheReplacementOwnsTheEvaluationsTheCandidatesCallsMade) {
-    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    std::unique_ptr<evaluation> made = make_evaluation();
     evaluation* const nested_evaluation = made.get();
     nest_rows(1, made, {4}, 7);
     const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
@@ -245,14 +282,13 @@ TEST_F(CandidateFitterTest, TheReplacementOwnsTheEvaluationsTheCandidatesCallsMa
 }
 
 TEST_F(CandidateFitterTest, ANestedRowTheCandidateDoesNotFitRefusesIt) {
-    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    std::unique_ptr<evaluation> made = make_evaluation();
     nest_rows(1, made, {4}, 7);
-    ON_CALL(fit_example, fit_example(_, _, _))
-        .WillByDefault([this, &made](const function_definition&, const example& seen, size_t&) {
+    ON_CALL(fit_columns, fit_columns(_, _, _))
+        .WillByDefault([this, &made](const function_definition&, const example_columns& seen, size_t&) {
             const int name = read_name(seen);
             fitted_names.push_back(name);
-            record call{.output = seen.output, .steps = 1, .evaluations = {}};
+            record call{.outputs = seen.output, .steps = 1, .evaluations = {}};
             if (name == 1) call.evaluations.push_back(std::move(made));
             return name == 4 ? std::optional<record>() : std::optional<record>(std::move(call));
         });
@@ -261,14 +297,13 @@ TEST_F(CandidateFitterTest, ANestedRowTheCandidateDoesNotFitRefusesIt) {
 }
 
 TEST_F(CandidateFitterTest, ACandidateThatOnlyFitsOnceRefundedIsRefused) {
-    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    std::unique_ptr<evaluation> made = make_evaluation();
     nest_rows(1, made, {4}, 50);
-    ON_CALL(fit_example, fit_example(_, _, _))
-        .WillByDefault([this, &made](const function_definition&, const example& seen, size_t& remaining_steps) {
+    ON_CALL(fit_columns, fit_columns(_, _, _))
+        .WillByDefault([this, &made](const function_definition&, const example_columns& seen, size_t& remaining_steps) {
             const int name = read_name(seen);
             counters.push_back(remaining_steps);
-            record call{.output = seen.output, .steps = 1, .evaluations = {}};
+            record call{.outputs = seen.output, .steps = 1, .evaluations = {}};
             if (name == 1) call.evaluations.push_back(std::move(made));
             const bool enough = remaining_steps >= 30;
             return enough ? std::optional<record>(std::move(call)) : std::optional<record>();
@@ -287,8 +322,7 @@ TEST_F(CandidateFitterTest, EachReplacementRowKeepsTheTraceRecordItsRowIsUnder) 
 }
 
 TEST_F(CandidateFitterTest, ANestedReplacementRowKeepsTheTraceRecordOfTheRowWhoseCallMadeIt) {
-    std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
-        evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+    std::unique_ptr<evaluation> made = make_evaluation();
     nest_rows(3, made, {4}, 7);
     const std::optional<replacement> fitted = sut.fit_candidate(traced, candidate);
     ASSERT_TRUE(fitted.has_value());

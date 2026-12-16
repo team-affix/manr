@@ -8,6 +8,7 @@
 #include <vector>
 #include "value_objects/evaluation.hpp"
 #include "value_objects/example.hpp"
+#include "value_objects/example_columns.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
 #include "value_objects/sample.hpp"
@@ -16,37 +17,40 @@
 // Synthesizes a start model eagerly from the data: for each output bit, every registered synthesizer proposes a
 // function of the input bits from the rows of that bit, and the smallest that fits every row within the budget is
 // kept. The kept trees become the roots of one model, in output order. Returns null when some bit has none.
-template<typename IDeduplicate, typename ICollectCandidates, typename IFitExample, typename ICountSize,
-         typename IReadTerms, typename IWriteTerms, typename IMakeDefinition>
+template<typename IDeduplicate, typename ICollectCandidates, typename ITransposeExamples, typename IFitColumns,
+         typename ICountSize, typename IReadTerms, typename IWriteTerms, typename IMakeDefinition>
 struct model_synthesizer {
-    model_synthesizer(IDeduplicate& deduplicate, ICollectCandidates& collect_candidates, IFitExample& fit_example,
-                      ICountSize& count_size, IReadTerms& read_terms, IWriteTerms& write_terms,
-                      IMakeDefinition& make_definition);
+    model_synthesizer(IDeduplicate& deduplicate, ICollectCandidates& collect_candidates,
+                      ITransposeExamples& transpose_examples, IFitColumns& fit_columns, ICountSize& count_size,
+                      IReadTerms& read_terms, IWriteTerms& write_terms, IMakeDefinition& make_definition);
     std::shared_ptr<const function_definition> synthesize_model(const std::vector<sample>& samples, size_t budget);
 private:
     IDeduplicate& deduplicate_;
     ICollectCandidates& collect_candidates_;
-    IFitExample& fit_example_;
+    ITransposeExamples& transpose_examples_;
+    IFitColumns& fit_columns_;
     ICountSize& count_size_;
     IReadTerms& read_terms_;
     IWriteTerms& write_terms_;
     IMakeDefinition& make_definition_;
 };
 
-#define MODEL_SYNTHESIZER_TEMPLATE                                                                                 \
-    template<typename IDeduplicate, typename ICollectCandidates, typename IFitExample, typename ICountSize,       \
-             typename IReadTerms, typename IWriteTerms, typename IMakeDefinition>
-#define MODEL_SYNTHESIZER                                                                                          \
-    model_synthesizer<IDeduplicate, ICollectCandidates, IFitExample, ICountSize, IReadTerms, IWriteTerms,         \
-                      IMakeDefinition>
+#define MODEL_SYNTHESIZER_TEMPLATE                                                                                   \
+    template<typename IDeduplicate, typename ICollectCandidates, typename ITransposeExamples, typename IFitColumns,   \
+             typename ICountSize, typename IReadTerms, typename IWriteTerms, typename IMakeDefinition>
+#define MODEL_SYNTHESIZER                                                                                            \
+    model_synthesizer<IDeduplicate, ICollectCandidates, ITransposeExamples, IFitColumns, ICountSize, IReadTerms,     \
+                      IWriteTerms, IMakeDefinition>
 
 MODEL_SYNTHESIZER_TEMPLATE
 MODEL_SYNTHESIZER::model_synthesizer(IDeduplicate& deduplicate, ICollectCandidates& collect_candidates,
-                                     IFitExample& fit_example, ICountSize& count_size, IReadTerms& read_terms,
-                                     IWriteTerms& write_terms, IMakeDefinition& make_definition)
+                                     ITransposeExamples& transpose_examples, IFitColumns& fit_columns,
+                                     ICountSize& count_size, IReadTerms& read_terms, IWriteTerms& write_terms,
+                                     IMakeDefinition& make_definition)
     : deduplicate_(deduplicate)
     , collect_candidates_(collect_candidates)
-    , fit_example_(fit_example)
+    , transpose_examples_(transpose_examples)
+    , fit_columns_(fit_columns)
     , count_size_(count_size)
     , read_terms_(read_terms)
     , write_terms_(write_terms)
@@ -64,6 +68,7 @@ std::shared_ptr<const function_definition> MODEL_SYNTHESIZER::synthesize_model(c
         for (const sample& seen : samples)
             rows.push_back(example{.inputs = seen.inputs, .output = seen.outputs[output]});
         const std::vector<example> seen_rows = deduplicate_.deduplicate(rows);
+        const example_columns fitted_rows = transpose_examples_.transpose_examples(rows);
         std::shared_ptr<const function_definition> kept;
         size_t smallest = std::numeric_limits<size_t>::max();
         for (const std::shared_ptr<const function_definition>& candidate :
@@ -71,12 +76,8 @@ std::shared_ptr<const function_definition> MODEL_SYNTHESIZER::synthesize_model(c
             if (candidate->expression == nullptr) continue;
             const size_t size = count_size_.count_size(*candidate->expression);
             if (size >= smallest) continue;
-            bool fits = true;
-            for (const example& row : rows) {
-                size_t remaining_steps = budget;
-                fits = fits && fit_example_.fit_example(*candidate, row, remaining_steps).has_value();
-            }
-            if (!fits) continue;
+            size_t remaining_steps = budget;
+            if (!fit_columns_.fit_columns(*candidate, fitted_rows, remaining_steps).has_value()) continue;
             kept = candidate;
             smallest = size;
         }

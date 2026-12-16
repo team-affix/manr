@@ -50,13 +50,14 @@ struct BooleanLawMakerTest : public ::testing::Test {
         return term{.content = term::call{.definition = definition, .children = std::move(children)}};
     }
 
-    static bool evaluate(const term& evaluated, const std::vector<bool>& bits) {
-        if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return bits.at(param->index);
+    // The bits a term gives on every row at once, each variable's column by its index.
+    static std::vector<bool> evaluate(const term& evaluated, const columns& bits) {
+        if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return bits.bits.at(param->index);
         const term::call& called = std::get<term::call>(evaluated.content);
-        std::vector<bool> arguments;
+        columns arguments{.row_count = bits.row_count, .bits = {}};
         for (const term& child : called.children)
-            arguments.push_back(evaluate(child, bits));
-        record scratch{.output = false, .steps = 0, .evaluations = {}};
+            arguments.bits.push_back(evaluate(child, bits));
+        record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
         size_t remaining_steps = std::numeric_limits<size_t>::max();
         return called.definition->callable(scratch, remaining_steps, arguments);
     }
@@ -100,13 +101,15 @@ struct BooleanLawMakerTest : public ::testing::Test {
         return false;
     }
 
+    // Every law gives the same bits on both sides on all eight assignments, one row each, evaluated at once.
     static void expect_sound(const std::vector<law>& laws) {
+        columns assignments{.row_count = 8, .bits = std::vector<std::vector<bool>>(3, std::vector<bool>(8))};
+        for (size_t row = 0; row < 8; ++row)
+            for (size_t variable = 0; variable < 3; ++variable)
+                assignments.bits[variable][row] = ((row >> variable) & 1) != 0;
         for (size_t index = 0; index < laws.size(); ++index)
-            for (size_t bits = 0; bits < 8; ++bits) {
-                const std::vector<bool> assignment{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0};
-                EXPECT_EQ(evaluate(laws[index].pattern, assignment), evaluate(laws[index].rewrite, assignment))
-                    << "law " << index << " on assignment " << bits;
-            }
+            EXPECT_EQ(evaluate(laws[index].pattern, assignments), evaluate(laws[index].rewrite, assignments))
+                << "law " << index;
     }
 
     static void expect_rewrite_reads_only_pattern_variables(const std::vector<law>& laws) {

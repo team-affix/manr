@@ -33,17 +33,17 @@ RECORD_EXTRACTOR_TEMPLATE
 void RECORD_EXTRACTOR::extract_records(const cut_row& row, const cut_region& region, const extracted_cut& made) const {
     std::vector<record> taken = replace_records_.replace_records(
         *row.evaluation, region, made.call,
-        record{.output = row.example.output, .steps = k_call_steps, .evaluations = {}});
+        record{.outputs = row.seen.output, .steps = k_call_steps, .evaluations = {}});
     std::unique_ptr<evaluation> helper_evaluation = std::make_unique<evaluation>(
         evaluation{
-            .expression = made.helper->expression, .arguments = row.example.inputs, .records = {}, .owners = {}});
+            .expression = made.helper->expression, .arguments = row.seen.inputs, .records = {}, .owners = {}});
     for (size_t index = 0; index < taken.size(); ++index) {
         if (!taken[index].evaluations.empty()) helper_evaluation->owners.insert(made.copied[index].second);
         helper_evaluation->records.emplace(made.copied[index].second, std::move(taken[index]));
     }
     for (size_t index = 0; index < made.edge_params.size(); ++index)
-        helper_evaluation->records.emplace(made.edge_params[index],
-                                           record{.output = row.example.inputs[index], .steps = 0, .evaluations = {}});
+        helper_evaluation->records.emplace(
+            made.edge_params[index], record{.outputs = row.seen.inputs.bits[index], .steps = 0, .evaluations = {}});
     row.evaluation->records.at(made.call.call_node).evaluations.push_back(std::move(helper_evaluation));
     row.evaluation->owners.insert(made.call.call_node);
 }

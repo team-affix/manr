@@ -3,6 +3,7 @@
 #include <map>
 #include <memory>
 #include <vector>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/accuracy_measurer.hpp"
 #include "value_objects/evaluation.hpp"
@@ -10,30 +11,49 @@
 
 namespace {
 
-// A model of two inputs with two roots, 1 and 2: root 1 gives the first input and root 2 the and of both. Its
-// callable makes one evaluation with a record at each root, as a model's call does, and counts the steps left it was
-// handed.
+using ::testing::_;
+using ::testing::NiceMock;
+using ::testing::Return;
+
+struct MockTransposeSamples {
+    MOCK_METHOD(sample_columns, transpose_samples, (const std::vector<sample>&), (const));
+};
+
+// A model of two inputs with two roots, 1 and 2: root 1 gives the first input and root 2 the and of both, on every
+// row. Its callable makes one evaluation with a record at each root, as a model's call does, and notes the steps left
+// and the arguments it was handed. The transposer is stubbed to give the columns each test spells out alongside its
+// samples.
 struct AccuracyMeasurerTest : public ::testing::Test {
-    accuracy_measurer sut;
+    NiceMock<MockTransposeSamples> transpose_samples;
+    accuracy_measurer<NiceMock<MockTransposeSamples>> sut{transpose_samples};
 
     std::shared_ptr<expression> syntax = std::make_shared<expression>(
         expression{.parameter_count = 2, .roots = {1, 2}, .nodes = {}});
     std::vector<size_t> handed_steps;
+    std::vector<columns> handed_arguments;
     function_definition model{
         .name = "model",
         .parameter_count = 2,
         .callable =
-            [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
+            [this](record& owner, size_t& remaining_steps, const columns& arguments) {
                 handed_steps.push_back(remaining_steps);
+                handed_arguments.push_back(arguments);
+                std::vector<bool> both(arguments.row_count);
+                for (size_t row = 0; row < arguments.row_count; ++row)
+                    both[row] = arguments.bits[0][row] && arguments.bits[1][row];
                 auto made = std::make_unique<evaluation>(evaluation{.expression = syntax, .arguments = arguments,
                                                                     .records = {}, .owners = {}});
-                made->records.emplace(1, record{.output = arguments[0], .steps = 0, .evaluations = {}});
-                made->records.emplace(2,
-                                      record{.output = arguments[0] && arguments[1], .steps = 0, .evaluations = {}});
+                made->records.emplace(1, record{.outputs = arguments.bits[0], .steps = 0, .evaluations = {}});
+                made->records.emplace(2, record{.outputs = both, .steps = 0, .evaluations = {}});
                 owner.evaluations.push_back(std::move(made));
-                return arguments[0];
+                return arguments.bits[0];
             },
         .expression = syntax};
+
+    // Stubs the transposer to give, for `samples`, the columns of their inputs and outputs.
+    void transpose_to(const std::vector<sample>& samples, sample_columns transposed) {
+        ON_CALL(transpose_samples, transpose_samples(samples)).WillByDefault(Return(transposed));
+    }
 };
 
 }
@@ -42,39 +62,94 @@ TEST_F(AccuracyMeasurerTest, NoSamplesMeasureAsWhollyAccurate) {
     EXPECT_EQ(sut.measure_accuracy(model, {}), (accuracy{.bits = 1.0, .rows = 1.0}));
 }
 
+TEST_F(AccuracyMeasurerTest, NoSamplesRunNothing) {
+    EXPECT_CALL(transpose_samples, transpose_samples(_)).Times(0);
+    sut.measure_accuracy(model, {});
+    EXPECT_TRUE(handed_steps.empty());
+}
+
 TEST_F(AccuracyMeasurerTest, AModelRightOnEveryBitIsWhollyAccurate) {
     const std::vector<sample> samples{sample{.inputs = {true, true}, .outputs = {true, true}},
                                       sample{.inputs = {true, false}, .outputs = {true, false}},
                                       sample{.inputs = {false, true}, .outputs = {false, false}}};
+    transpose_to(samples, sample_columns{
+                              .inputs = columns{.row_count = 3, .bits = {{true, true, false}, {true, false, true}}},
+                              .outputs = columns{.row_count = 3, .bits = {{true, true, false}, {true, false, false}}}});
     EXPECT_EQ(sut.measure_accuracy(model, samples), (accuracy{.bits = 1.0, .rows = 1.0}));
 }
 
 TEST_F(AccuracyMeasurerTest, RightBitsAreCountedAcrossEveryRootOfEverySample) {
+    // Row 0 gives (1, 1) for (1, 0): one right. Row 1 gives (0, 0) for (1, 1): none right.
     const std::vector<sample> samples{sample{.inputs = {true, true}, .outputs = {true, false}},
                                       sample{.inputs = {false, false}, .outputs = {true, true}}};
+    transpose_to(samples,
+                 sample_columns{.inputs = columns{.row_count = 2, .bits = {{true, false}, {true, false}}},
+                                .outputs = columns{.row_count = 2, .bits = {{true, true}, {false, true}}}});
     EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, samples).bits, 0.25);
 }
 
 TEST_F(AccuracyMeasurerTest, EachRootIsComparedWithItsOwnOutputBit) {
     const std::vector<sample> samples{sample{.inputs = {true, false}, .outputs = {false, true}}};
+    transpose_to(samples, sample_columns{.inputs = columns{.row_count = 1, .bits = {{true}, {false}}},
+                                         .outputs = columns{.row_count = 1, .bits = {{false}, {true}}}});
     EXPECT_DOUBLE_EQ(sut.measure_accuracy(model, samples).bits, 0.0);
 }
 
-TEST_F(AccuracyMeasurerTest, TheModelIsRunOncePerSampleWithNoStepBudget) {
+TEST_F(AccuracyMeasurerTest, EachRowIsComparedWithItsOwnOutputBits) {
+    // The model gives (1, 0) on row 0 and (0, 0) on row 1; the outputs are those rows swapped, so every first bit is
+    // wrong and every second bit right.
+    const std::vector<sample> samples{sample{.inputs = {true, false}, .outputs = {false, false}},
+                                      sample{.inputs = {false, true}, .outputs = {true, false}}};
+    transpose_to(samples,
+                 sample_columns{.inputs = columns{.row_count = 2, .bits = {{true, false}, {false, true}}},
+                                .outputs = columns{.row_count = 2, .bits = {{false, true}, {false, false}}}});
+    EXPECT_EQ(sut.measure_accuracy(model, samples), (accuracy{.bits = 0.5, .rows = 0.0}));
+}
+
+TEST_F(AccuracyMeasurerTest, TheModelIsRunOnceOnEverySampleWithNoStepBudget) {
     const std::vector<sample> samples{sample{.inputs = {true, true}, .outputs = {true, true}},
-                                      sample{.inputs = {false, true}, .outputs = {false, false}}};
+                                      sample{.inputs = {false, true}, .outputs = {false, false}},
+                                      sample{.inputs = {true, false}, .outputs = {true, false}}};
+    const columns inputs{.row_count = 3, .bits = {{true, false, true}, {true, true, false}}};
+    transpose_to(samples, sample_columns{
+                              .inputs = inputs,
+                              .outputs = columns{.row_count = 3, .bits = {{true, false, true}, {true, false, false}}}});
+    EXPECT_CALL(transpose_samples, transpose_samples(samples));
     sut.measure_accuracy(model, samples);
-    EXPECT_EQ(handed_steps,
-              (std::vector<size_t>{std::numeric_limits<size_t>::max(), std::numeric_limits<size_t>::max()}));
+    EXPECT_EQ(handed_steps, (std::vector<size_t>{std::numeric_limits<size_t>::max()}));
+    EXPECT_EQ(handed_arguments, (std::vector<columns>{inputs}));
 }
 
 TEST_F(AccuracyMeasurerTest, ASampleCountsAsRightOnlyWhenEveryOutputBitIsRight) {
-    // The first sample is wholly right, the second right on its first bit alone, the third wrong on both.
+    // The model gives (1, 1), (1, 1), (0, 0), (0, 0). The first sample is wholly right, the second right on its first
+    // bit alone, the third wrong on both, the fourth wholly right.
     const std::vector<sample> samples{sample{.inputs = {true, true}, .outputs = {true, true}},
                                       sample{.inputs = {true, true}, .outputs = {true, false}},
                                       sample{.inputs = {false, false}, .outputs = {true, true}},
                                       sample{.inputs = {false, true}, .outputs = {false, false}}};
+    transpose_to(samples, sample_columns{
+                              .inputs = columns{.row_count = 4, .bits = {{true, true, false, false},
+                                                                         {true, true, false, true}}},
+                              .outputs = columns{.row_count = 4, .bits = {{true, true, true, false},
+                                                                          {true, false, true, false}}}});
     const accuracy measured = sut.measure_accuracy(model, samples);
     EXPECT_DOUBLE_EQ(measured.rows, 0.5);
     EXPECT_DOUBLE_EQ(measured.bits, 5.0 / 8.0);
+}
+
+TEST_F(AccuracyMeasurerTest, ManyRowsOfMixedRightAndWrongAreCountedRowByRow) {
+    // Eight rows over every pair of inputs, twice. The model gives (x0, x0 and x1). Rows 0, 3, 5 and 6 are wholly
+    // right; rows 1 and 4 are wrong on their first bit, row 2 on its second, row 7 on both: 11 of 16 bits right.
+    const std::vector<bool> x0{false, false, true, true, false, false, true, true};
+    const std::vector<bool> x1{false, true, false, true, false, true, false, true};
+    const std::vector<bool> first{false, true, true, true, true, false, true, false};
+    const std::vector<bool> second{false, false, true, true, false, false, false, false};
+    std::vector<sample> samples;
+    for (size_t row = 0; row < 8; ++row)
+        samples.push_back(sample{.inputs = {x0[row], x1[row]}, .outputs = {first[row], second[row]}});
+    transpose_to(samples, sample_columns{.inputs = columns{.row_count = 8, .bits = {x0, x1}},
+                                         .outputs = columns{.row_count = 8, .bits = {first, second}}});
+    const accuracy measured = sut.measure_accuracy(model, samples);
+    EXPECT_DOUBLE_EQ(measured.bits, 11.0 / 16.0);
+    EXPECT_DOUBLE_EQ(measured.rows, 4.0 / 8.0);
 }

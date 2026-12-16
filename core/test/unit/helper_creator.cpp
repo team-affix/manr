@@ -71,12 +71,14 @@ struct HelperCreatorTest : public ::testing::Test {
     expression model{.parameter_count = 1, .roots = {1}, .nodes = {}};
     cut drawn{.expression = &model, .root = 1, .frontier = {4}};
     function_signature signature{.parameter_count = 2};
+    example_columns seen{.inputs = columns{.row_count = 2, .bits = {{true, false}, {false, true}}},
+                         .output = {true, false}};
     traced_cut traced{.cut = drawn,
                       .region = cut_region{.interior = {1, 2, 3}, .edges = {4}, .reads_arguments = true},
                       .signature = signature,
                       .rows = {cut_row{.evaluation = nullptr,
                                        .trace_record = nullptr,
-                                       .example = example{.inputs = {true, false}, .output = true},
+                                       .seen = seen,
                                        .interior_steps = 1}}};
     traced_cut reread = make_reread();
     cut partner{.expression = &model, .root = 10, .frontier = {12}};

@@ -90,8 +90,8 @@ struct CutExtractorTest : public ::testing::Test {
 
     static std::vector<record> make_records() {
         std::vector<record> made_records;
-        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
-        made_records.push_back(record{.output = false, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.outputs = {}, .steps = 0, .evaluations = {}});
+        made_records.push_back(record{.outputs = {}, .steps = 0, .evaluations = {}});
         return made_records;
     }
     void SetUp() override {
@@ -106,7 +106,8 @@ struct CutExtractorTest : public ::testing::Test {
                 std::vector<cut_row> rows;
                 for (evaluation* const read : evaluations)
                     rows.push_back(cut_row{.evaluation = read, .trace_record = &root,
-                                           .example = example{.inputs = {}, .output = false}, .interior_steps = 0});
+                                           .seen = example_columns{.inputs = {}, .output = {}},
+                                           .interior_steps = 0});
                 return rows;
             });
         ON_CALL(find_slack, find_slack(_)).WillByDefault(Return(10));

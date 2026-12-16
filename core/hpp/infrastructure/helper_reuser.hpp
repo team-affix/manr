@@ -18,10 +18,12 @@ inline constexpr size_t k_core_default_reuse_cuts = 32;
 // is likelier than a new term to fit elsewhere too. For each cut, what its synthesizer proposes from the rows the cut
 // sees (calls of the helpers) is tried in order, and the first whose call is smaller than the cut is written there;
 // so every write shrinks the model. Returns whether the model changed.
-template<typename IGetHelpers, typename IMakeCut, typename IReadCut, typename IDeduplicate, typename ISynthesize,
+template<typename IGetHelpers, typename IMakeCut, typename IReadCut, typename ITransposeColumns, typename IDeduplicate,
+         typename ISynthesize,
          typename IFindGain, typename ITryWriteCandidate>
 struct helper_reuser {
-    helper_reuser(IGetHelpers& get_helpers, IMakeCut& make_cut, IReadCut& read_cut, IDeduplicate& deduplicate,
+    helper_reuser(IGetHelpers& get_helpers, IMakeCut& make_cut, IReadCut& read_cut,
+                  ITransposeColumns& transpose_columns, IDeduplicate& deduplicate,
                   ISynthesize& synthesize, IFindGain& find_gain, ITryWriteCandidate& try_write_candidate,
                   size_t cut_count = k_core_default_reuse_cuts);
     bool try_reuse_helpers(expression& model);
@@ -29,6 +31,7 @@ private:
     IGetHelpers& get_helpers_;
     IMakeCut& make_cut_;
     IReadCut& read_cut_;
+    ITransposeColumns& transpose_columns_;
     IDeduplicate& deduplicate_;
     ISynthesize& synthesize_;
     IFindGain& find_gain_;
@@ -36,19 +39,22 @@ private:
     size_t cut_count_;
 };
 
-#define HELPER_REUSER_TEMPLATE                                                                                     \
-    template<typename IGetHelpers, typename IMakeCut, typename IReadCut, typename IDeduplicate,                    \
-             typename ISynthesize, typename IFindGain, typename ITryWriteCandidate>
-#define HELPER_REUSER                                                                                              \
-    helper_reuser<IGetHelpers, IMakeCut, IReadCut, IDeduplicate, ISynthesize, IFindGain, ITryWriteCandidate>
+#define HELPER_REUSER_TEMPLATE                                                                                       \
+    template<typename IGetHelpers, typename IMakeCut, typename IReadCut, typename ITransposeColumns,                 \
+             typename IDeduplicate, typename ISynthesize, typename IFindGain, typename ITryWriteCandidate>
+#define HELPER_REUSER                                                                                                \
+    helper_reuser<IGetHelpers, IMakeCut, IReadCut, ITransposeColumns, IDeduplicate, ISynthesize, IFindGain,          \
+                  ITryWriteCandidate>
 
 HELPER_REUSER_TEMPLATE
 HELPER_REUSER::helper_reuser(IGetHelpers& get_helpers, IMakeCut& make_cut, IReadCut& read_cut,
-                             IDeduplicate& deduplicate, ISynthesize& synthesize, IFindGain& find_gain,
-                             ITryWriteCandidate& try_write_candidate, size_t cut_count)
+                             ITransposeColumns& transpose_columns, IDeduplicate& deduplicate,
+                             ISynthesize& synthesize, IFindGain& find_gain, ITryWriteCandidate& try_write_candidate,
+                             size_t cut_count)
     : get_helpers_(get_helpers)
     , make_cut_(make_cut)
     , read_cut_(read_cut)
+    , transpose_columns_(transpose_columns)
     , deduplicate_(deduplicate)
     , synthesize_(synthesize)
     , find_gain_(find_gain)
@@ -65,8 +71,10 @@ bool HELPER_REUSER::try_reuse_helpers(expression& model) {
         const traced_cut traced = read_cut_.read_cut(made.value());
         if (traced.rows.empty()) continue;
         std::vector<example> rows;
-        for (const cut_row& row : traced.rows)
-            rows.push_back(row.example);
+        for (const cut_row& row : traced.rows) {
+            const std::vector<example> transposed = transpose_columns_.transpose_columns(row.seen);
+            rows.insert(rows.end(), transposed.begin(), transposed.end());
+        }
         const std::vector<std::shared_ptr<const function_definition>> candidates =
             synthesize_.synthesize(traced.signature, deduplicate_.deduplicate(rows));
         for (const std::shared_ptr<const function_definition>& candidate : candidates) {

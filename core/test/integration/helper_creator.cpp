@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "infrastructure/column_fitter.hpp"
 #include "infrastructure/candidate_writer.hpp"
 #include "infrastructure/cut_copier.hpp"
 #include "infrastructure/cut_extractor.hpp"
@@ -20,7 +21,6 @@
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
-#include "infrastructure/example_fitter.hpp"
 #include "infrastructure/helper_creator.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_indexer.hpp"
@@ -39,6 +39,7 @@
 #include "infrastructure/region_finder.hpp"
 #include "infrastructure/row_reader.hpp"
 #include "infrastructure/sample_fitter.hpp"
+#include "infrastructure/sample_transposer.hpp"
 #include "infrastructure/signature_finder.hpp"
 #include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_counter.hpp"
@@ -67,13 +68,14 @@ struct MockDraw {
 
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
+using bits_t = std::vector<bool>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
-using model_tracer_t = model_tracer<sample_fitter, trace, trace>;
+using model_tracer_t = model_tracer<sample_transposer, sample_fitter, trace, trace>;
 using slack_finder_t = slack_finder<trace, trace, step_counter>;
 using row_reader_t = row_reader<step_counter>;
 using cut_reader_t = cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>;
 using candidate_fitter_t =
-    candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t>;
+    candidate_fitter<cycle_detector, slack_finder_t, column_fitter, evaluation_finder, row_reader_t>;
 using node_replacer_t = node_replacer<reach_store, reach_store, reach_store>;
 using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
@@ -118,10 +120,11 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
+    sample_transposer transposer;
     sample_fitter sample_fitting;
-    example_fitter example_fitting;
+    column_fitter column_fitting;
     trace kept;
-    model_tracer_t tracer{sample_fitting, kept, kept};
+    model_tracer_t tracer{transposer, sample_fitting, kept, kept};
     step_counter steps;
     slack_finder_t slacks{kept, kept, steps};
     evaluation_finder evaluations;
@@ -130,7 +133,7 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
     signature_finder signatures;
     row_reader_t rows{steps};
     cut_reader_t reader{regions, signatures, kept, evaluations, rows};
-    candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
+    candidate_fitter_t candidate_fitting{cycles, slacks, column_fitting, evaluations, rows};
     syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing, warming};
     record_replacer record_replacing;
     cut_replacer_t replacer{syntax_replacing, record_replacing, steps, kept, kept};
@@ -154,29 +157,41 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
     helper_creator_t sut{make_cut, reader, partners, indexer, extractor, wired_calls, writer, names};
 
     definition_t one = primitives.make_primitive(
-        "one", 0, [](record&, size_t&, const std::vector<bool>&) { return true; });
+        "one", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, true); });
     definition_t zero = primitives.make_primitive(
-        "zero", 0, [](record&, size_t&, const std::vector<bool>&) { return false; });
-    definition_t exclusive_or = primitives.make_primitive(
-        "xor", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] != arguments[1]; });
-    definition_t both = primitives.make_primitive(
-        "and", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] && arguments[1]; });
-    definition_t negate = primitives.make_primitive(
-        "not", 1, [](record&, size_t&, const std::vector<bool>& arguments) { return !arguments[0]; });
+        "zero", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, false); });
+    definition_t exclusive_or = primitives.make_primitive("xor", 2, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = arguments.bits[0][row] != arguments.bits[1][row];
+        return outputs;
+    });
+    definition_t both = primitives.make_primitive("and", 2, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = arguments.bits[0][row] && arguments.bits[1][row];
+        return outputs;
+    });
+    definition_t negate = primitives.make_primitive("not", 1, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = !arguments.bits[0][row];
+        return outputs;
+    });
     definition_t first = primitives.make_primitive(
-        "first", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0]; });
-    // No function is a value, so a function is chosen by a bit: apply(s, x) calls `on_true` on x if s holds and
-    // `on_false` otherwise, and apply_twice(s, x) does it twice. Each test sets the two.
+        "first", 2, [](record&, size_t&, const columns& arguments) { return arguments.bits[0]; });
+    // No function is a value, so a function is chosen by a bit: apply(s, x) calls `on_true` on x on the rows where s
+    // holds and `on_false` on the others, and apply_twice(s, x) does it twice. Each test sets the two.
     definition_t on_true;
     definition_t on_false;
     definition_t apply = primitives.make_primitive(
-        "apply", 2, [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
-            return apply_function(arguments[0], owner, remaining_steps, arguments[1]);
+        "apply", 2, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
+            return apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
         });
     definition_t apply_twice = primitives.make_primitive(
-        "apply_twice", 2, [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
-            const bool once = apply_function(arguments[0], owner, remaining_steps, arguments[1]);
-            return apply_function(arguments[0], owner, remaining_steps, once);
+        "apply_twice", 2, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
+            const bits_t once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
+            return apply_function(arguments.bits[0], owner, remaining_steps, once);
         });
 
     definition_t model;
@@ -194,9 +209,27 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
             both_entries.push_back(entry);
         return both_entries;
     }
-    bool apply_function(bool selector, record& owner, size_t& remaining_steps, bool value) {
-        const definition_t& applied = selector ? on_true : on_false;
-        return applied->callable(owner, remaining_steps, {value});
+    // Splits the rows by their selector: `on_true` is called on the values of the rows where it holds, then
+    // `on_false` on the others, each on its own rows alone and not at all if it has none (so its evaluation has fewer
+    // rows than the caller's), and each row's bit goes back to its place. Both calls spend from the one counter.
+    bits_t apply_function(const bits_t& selectors, record& owner, size_t& remaining_steps, const bits_t& values) {
+        bits_t outputs(values.size());
+        for (const bool selected : {true, false}) {
+            std::vector<size_t> places;
+            columns chosen{.row_count = 0, .bits = {bits_t{}}};
+            for (size_t row = 0; row < values.size(); ++row) {
+                if (selectors[row] != selected) continue;
+                places.push_back(row);
+                chosen.bits.front().push_back(values[row]);
+            }
+            if (places.empty()) continue;
+            chosen.row_count = places.size();
+            const definition_t& applied = selected ? on_true : on_false;
+            const bits_t applied_outputs = applied->callable(owner, remaining_steps, chosen);
+            for (size_t index = 0; index < places.size(); ++index)
+                outputs[places[index]] = applied_outputs[index];
+        }
+        return outputs;
     }
     expression_t make_expression(size_t parameter_count) {
         return std::make_shared<expression>(
@@ -290,15 +323,16 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
         EXPECT_EQ(kept_helpers, fresh_helpers);
     }
     // The kept trace must be what tracing the model afresh on the same samples gives: record for record, the same
-    // outputs, steps, evaluations (expression, arguments) and node IDs; and each root's kept step total must be a
-    // fresh count of it.
+    // output columns, steps, evaluations (expression, argument columns, owners) and node IDs, all the way down, every
+    // record with a bit for each row of its evaluation; and each root's kept step total must be a fresh count of it.
     void expect_trace_is_fresh() {
         trace fresh;
-        model_tracer_t fresh_tracer{sample_fitting, fresh, fresh};
+        model_tracer_t fresh_tracer{transposer, sample_fitting, fresh, fresh};
         ASSERT_TRUE(fresh_tracer.trace_model(*model, samples, kept.get_budget()));
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
+            EXPECT_EQ(kept_root.outputs.size(), samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -308,7 +342,7 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
         while (!pending.empty()) {
             const auto [kept_record, fresh_record] = pending.back();
             pending.pop_back();
-            EXPECT_EQ(kept_record->output, fresh_record->output);
+            EXPECT_EQ(kept_record->outputs, fresh_record->outputs);
             EXPECT_EQ(kept_record->steps, fresh_record->steps);
             ASSERT_EQ(kept_record->evaluations.size(), fresh_record->evaluations.size());
             for (size_t index = 0; index < fresh_record->evaluations.size(); ++index) {
@@ -321,6 +355,7 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_node->first, id);
+                    EXPECT_EQ(kept_node->second.outputs.size(), kept_evaluation.arguments.row_count);
                     pending.emplace_back(&kept_node->second, &fresh_node);
                     ++kept_node;
                 }
@@ -370,7 +405,7 @@ TEST_F(HelperCreatorIntegrationTest, TwoEqualSubtreesBecomeTwoCallsOfOneHelper) 
     EXPECT_EQ(helper->expression->nodes.size(), 5u);
     EXPECT_EQ(reach.get_callers(helper->expression.get()), 2u);
     EXPECT_EQ(reach.get_helpers(), (std::vector<definition_t>{helper}));
-    EXPECT_EQ(count_evaluations(helper->expression), 6u);
+    EXPECT_EQ(count_evaluations(helper->expression), 2u);
     EXPECT_TRUE(index.get_cuts(2).empty());
     expect_trace_is_fresh();
     expect_reach_is_fresh();
@@ -414,7 +449,7 @@ TEST_F(HelperCreatorIntegrationTest, ACutDifferingFromTheDrawnCutOnlyOnRowsItNev
     EXPECT_EQ(e->nodes.size(), 6u);
     EXPECT_EQ(reach.get_callers(helper->expression.get()), 2u);
     EXPECT_EQ(reach.get_helpers(), (std::vector<definition_t>{helper}));
-    EXPECT_EQ(count_evaluations(helper->expression), 8u);
+    EXPECT_EQ(count_evaluations(helper->expression), 2u);
     EXPECT_TRUE(index.get_cuts(2).empty());
     expect_trace_is_fresh();
     expect_reach_is_fresh();
@@ -595,7 +630,7 @@ TEST_F(HelperCreatorIntegrationTest, ACutTakingItsInputsInAnotherOrderSharesOneH
     EXPECT_EQ(e->nodes.size(), 6u);
     EXPECT_EQ(reach.get_callers(helper->expression.get()), 2u);
     EXPECT_EQ(reach.get_helpers(), (std::vector<definition_t>{helper}));
-    EXPECT_EQ(count_evaluations(helper->expression), 8u);
+    EXPECT_EQ(count_evaluations(helper->expression), 2u);
     EXPECT_TRUE(index.get_cuts(2).empty());
     expect_trace_is_fresh();
     expect_reach_is_fresh();

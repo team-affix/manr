@@ -1,6 +1,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
@@ -9,6 +10,7 @@
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/sample_fitter.hpp"
+#include "infrastructure/sample_transposer.hpp"
 #include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_counter.hpp"
 #include "infrastructure/trace.hpp"
@@ -19,12 +21,13 @@ namespace {
 
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
+using bits_t = std::vector<bool>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
-using model_tracer_t = model_tracer<sample_fitter, trace, trace>;
+using model_tracer_t = model_tracer<sample_transposer, sample_fitter, trace, trace>;
 using slack_finder_t = slack_finder<trace, trace, step_counter>;
 
 // Evaluating expressions with real definitions, primitives and the step charger, and tracing a model with the real
-// fitter and trace. Declared in dependency order.
+// transposer, fitter and trace. Declared in dependency order.
 struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
@@ -32,30 +35,44 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     tracing_evaluator sut;
     definition_maker_t definitions{sut};
     primitive_maker primitives;
+    sample_transposer transposer;
     sample_fitter sample_fitting;
     trace kept;
-    model_tracer_t tracer{sample_fitting, kept, kept};
+    model_tracer_t tracer{transposer, sample_fitting, kept, kept};
     step_counter steps;
     slack_finder_t slacks{kept, kept, steps};
 
-    definition_t falsity =
-        primitives.make_primitive("false", 0, [](record&, size_t&, const std::vector<bool>&) { return false; });
-    definition_t conjunction =
-        primitives.make_primitive("and", 2, [](record&, size_t&, const std::vector<bool>& arguments) {
-            return arguments[0] && arguments[1];
-        });
-    definition_t disjunction =
-        primitives.make_primitive("or", 2, [](record&, size_t&, const std::vector<bool>& arguments) {
-            return arguments[0] || arguments[1];
-        });
-    definition_t negation = primitives.make_primitive(
-        "not", 1, [](record&, size_t&, const std::vector<bool>& arguments) { return !arguments[0]; });
+    definition_t falsity = primitives.make_primitive(
+        "false", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, false); });
+    definition_t conjunction = primitives.make_primitive("and", 2, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = arguments.bits[0][row] && arguments.bits[1][row];
+        return outputs;
+    });
+    definition_t disjunction = primitives.make_primitive("or", 2, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = arguments.bits[0][row] || arguments.bits[1][row];
+        return outputs;
+    });
+    definition_t negation = primitives.make_primitive("not", 1, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = !arguments.bits[0][row];
+        return outputs;
+    });
 
     definition_t model;
     std::vector<sample> samples{sample{.inputs = {false, false}, .outputs = {}},
                                 sample{.inputs = {true, false}, .outputs = {}},
                                 sample{.inputs = {true, true}, .outputs = {}}};
 
+    // The columns of `bits`, each as long as the first.
+    static columns make_columns(std::vector<bits_t> bits) {
+        const size_t row_count = bits.empty() ? 0 : bits.front().size();
+        return columns{.row_count = row_count, .bits = std::move(bits)};
+    }
     expression_t make_expression(size_t parameter_count) {
         return std::make_shared<expression>(expression{.parameter_count = parameter_count, .roots = {}, .nodes = {}});
     }
@@ -86,22 +103,23 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
         return definitions.make_definition("twice", twice_expression);
     }
     // Makes the model and traces it on the samples, each giving the outputs at its place.
-    void trace_model(const expression_t& e, const std::vector<std::vector<bool>>& outputs) {
+    void trace_model(const expression_t& e, const std::vector<bits_t>& outputs) {
         model = definitions.make_definition("model", e);
         for (size_t index = 0; index < samples.size(); ++index)
             samples[index].outputs = outputs[index];
         ASSERT_TRUE(tracer.trace_model(*model, samples, step_budget));
     }
     // The kept trace must be what tracing the model afresh on the same samples gives: record for record, the same
-    // outputs, steps, evaluations (expression, arguments) and node IDs; and each root's kept step total must be a
-    // fresh count of it.
+    // output columns, steps, evaluations (expression, argument columns, owners) and node IDs, all the way down, every
+    // record with a bit for each row of its evaluation; and each root's kept step total must be a fresh count of it.
     void expect_trace_is_fresh() {
         trace fresh;
-        model_tracer_t fresh_tracer{sample_fitting, fresh, fresh};
+        model_tracer_t fresh_tracer{transposer, sample_fitting, fresh, fresh};
         ASSERT_TRUE(fresh_tracer.trace_model(*model, samples, kept.get_budget()));
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
+            EXPECT_EQ(kept_root.outputs.size(), samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -115,7 +133,7 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
         while (!pending.empty()) {
             const compared_t compared = pending.back();
             pending.pop_back();
-            EXPECT_EQ(compared.kept->output, compared.fresh->output);
+            EXPECT_EQ(compared.kept->outputs, compared.fresh->outputs);
             EXPECT_EQ(compared.kept->steps, compared.fresh->steps);
             ASSERT_EQ(compared.kept->evaluations.size(), compared.fresh->evaluations.size());
             for (size_t index = 0; index < compared.fresh->evaluations.size(); ++index) {
@@ -128,6 +146,7 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
                 auto kept_record = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_record] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_record->first, id);
+                    EXPECT_EQ(kept_record->second.outputs.size(), kept_evaluation.arguments.row_count);
                     pending.push_back(compared_t{&kept_record->second, &fresh_record});
                     ++kept_record;
                 }
@@ -138,20 +157,38 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, LogicOverParamsAndCallsGivesARecordForEveryNode) {
-    // and(or(x0, false), x1)
+TEST_F(TracingEvaluatorIntegrationTest, LogicOverParamsAndCallsGivesARecordForEveryNodeWithABitForEveryRow) {
+    // and(or(x0, false), x1) on four rows that differ.
+    const expression_t e = make_expression(2);
+    const node_id x0 = param(*e, 0);
+    const node_id either = call(*e, disjunction, {x0, call(*e, falsity, {})});
+    const node_id both = call(*e, conjunction, {either, param(*e, 1)});
+    e->roots = {both};
+    size_t remaining_steps = 100;
+    const columns arguments = make_columns({{false, true, false, true}, {false, false, true, true}});
+    const std::unique_ptr<evaluation> made = sut.evaluate(e, arguments, remaining_steps);
+
+    EXPECT_EQ(made->expression, e);
+    EXPECT_EQ(made->arguments, arguments);
+    EXPECT_EQ(made->records.at(x0).outputs, (bits_t{false, true, false, true}));
+    EXPECT_EQ(made->records.at(either).outputs, (bits_t{false, true, false, true}));
+    EXPECT_EQ(made->records.at(both).outputs, (bits_t{false, false, false, true}));
+    EXPECT_EQ(made->records.size(), e->nodes.size());
+    // Steps are per row: the same three calls run on every row at once.
+    EXPECT_EQ(made->records.at(both).steps, 1u);
+    EXPECT_EQ(remaining_steps, 97u);
+}
+
+TEST_F(TracingEvaluatorIntegrationTest, OneRowIsEvaluatedLikeMany) {
     const expression_t e = make_expression(2);
     const node_id either = call(*e, disjunction, {param(*e, 0), call(*e, falsity, {})});
     const node_id both = call(*e, conjunction, {either, param(*e, 1)});
     e->roots = {both};
     size_t remaining_steps = 100;
-    const std::unique_ptr<evaluation> made = sut.evaluate(e, {true, false}, remaining_steps);
+    const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{true}, {false}}), remaining_steps);
 
-    EXPECT_EQ(made->expression, e);
-    EXPECT_TRUE(made->records.at(either).output);
-    EXPECT_FALSE(made->records.at(both).output);
-    EXPECT_EQ(made->records.size(), e->nodes.size());
-    EXPECT_EQ(made->records.at(both).steps, 1u);
+    EXPECT_EQ(made->records.at(either).outputs, (bits_t{true}));
+    EXPECT_EQ(made->records.at(both).outputs, (bits_t{false}));
     EXPECT_EQ(remaining_steps, 97u);
 }
 
@@ -162,30 +199,33 @@ TEST_F(TracingEvaluatorIntegrationTest, EveryRootOfAnExpressionIsEvaluated) {
     const node_id negated = call(*e, negation, {param(*e, 0)});
     e->roots = {both, negated};
     size_t remaining_steps = 100;
-    const std::unique_ptr<evaluation> made = sut.evaluate(e, {false, true}, remaining_steps);
+    const std::unique_ptr<evaluation> made =
+        sut.evaluate(e, make_columns({{false, true, true}, {true, false, true}}), remaining_steps);
 
-    EXPECT_FALSE(made->records.at(both).output);
-    EXPECT_TRUE(made->records.at(negated).output);
+    EXPECT_EQ(made->records.at(both).outputs, (bits_t{false, false, true}));
+    EXPECT_EQ(made->records.at(negated).outputs, (bits_t{true, false, false}));
     EXPECT_EQ(made->records.size(), e->nodes.size());
     EXPECT_EQ(remaining_steps, 98u);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, ACallToAnExpressionMakesAnEvaluationOwnedByTheCallsRecord) {
+TEST_F(TracingEvaluatorIntegrationTest, ACallToAnExpressionMakesAnEvaluationOfEveryRowOwnedByTheCallsRecord) {
     // model(x) = or(flip(x), x)
     const definition_t flip = make_flip();
     const expression_t e = make_expression(1);
     const node_id flipped = call(*e, flip, {param(*e, 0)});
     e->roots = {call(*e, disjunction, {flipped, param(*e, 0)})};
     size_t remaining_steps = 100;
-    const std::unique_ptr<evaluation> made = sut.evaluate(e, {false}, remaining_steps);
+    const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{false, true}}), remaining_steps);
 
-    EXPECT_TRUE(made->records.at(e->roots.front()).output);
+    EXPECT_EQ(made->records.at(e->roots.front()).outputs, (bits_t{true, true}));
+    EXPECT_EQ(made->owners, (std::set<node_id>{flipped}));
     const record& call_record = made->records.at(flipped);
+    EXPECT_EQ(call_record.outputs, (bits_t{true, false}));
     ASSERT_EQ(call_record.evaluations.size(), 1u);
     const evaluation& inner = *call_record.evaluations.front();
     EXPECT_EQ(inner.expression, flip->expression);
-    EXPECT_EQ(inner.arguments, (std::vector<bool>{false}));
-    EXPECT_TRUE(inner.records.at(flip->expression->roots.front()).output);
+    EXPECT_EQ(inner.arguments, make_columns({{false, true}}));
+    EXPECT_EQ(inner.records.at(flip->expression->roots.front()).outputs, (bits_t{true, false}));
     EXPECT_EQ(inner.records.size(), flip->expression->nodes.size());
 }
 
@@ -195,7 +235,7 @@ TEST_F(TracingEvaluatorIntegrationTest, ACallsRecordIsChargedOnlyItsOwnStepAndCo
     const node_id flipped = call(*e, flip, {param(*e, 0)});
     e->roots = {call(*e, disjunction, {flipped, param(*e, 0)})};
     size_t remaining_steps = 100;
-    const std::unique_ptr<evaluation> made = sut.evaluate(e, {false}, remaining_steps);
+    const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{false, true, true}}), remaining_steps);
 
     const record& call_record = made->records.at(flipped);
     EXPECT_EQ(call_record.steps, 1u);
@@ -212,10 +252,10 @@ TEST_F(TracingEvaluatorIntegrationTest, ACallInsideACalledExpressionOwnsItsEvalu
     const node_id applied = call(*e, twice, {param(*e, 0)});
     e->roots = {applied};
     size_t remaining_steps = 100;
-    const std::unique_ptr<evaluation> made = sut.evaluate(e, {false}, remaining_steps);
+    const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{false, true}}), remaining_steps);
 
     const record& call_record = made->records.at(applied);
-    EXPECT_FALSE(call_record.output);
+    EXPECT_EQ(call_record.outputs, (bits_t{false, true}));
     ASSERT_EQ(call_record.evaluations.size(), 1u);
     const evaluation& twice_evaluation = *call_record.evaluations.front();
     const expression& twice_expression = *twice->expression;
@@ -223,8 +263,8 @@ TEST_F(TracingEvaluatorIntegrationTest, ACallInsideACalledExpressionOwnsItsEvalu
     const node_id inner = std::get<node::call>(twice_expression.nodes.at(outer).content).children.front();
     ASSERT_EQ(twice_evaluation.records.at(inner).evaluations.size(), 1u);
     ASSERT_EQ(twice_evaluation.records.at(outer).evaluations.size(), 1u);
-    EXPECT_EQ(twice_evaluation.records.at(inner).evaluations.front()->arguments, (std::vector<bool>{false}));
-    EXPECT_EQ(twice_evaluation.records.at(outer).evaluations.front()->arguments, (std::vector<bool>{true}));
+    EXPECT_EQ(twice_evaluation.records.at(inner).evaluations.front()->arguments, make_columns({{false, true}}));
+    EXPECT_EQ(twice_evaluation.records.at(outer).evaluations.front()->arguments, make_columns({{true, false}}));
     // twice's own step; the flips' steps are charged in twice's evaluation, their ors, nots and falses in theirs.
     EXPECT_EQ(call_record.steps, 1u);
     EXPECT_EQ(steps.count_steps(call_record), 9u);
@@ -241,8 +281,8 @@ TEST_F(TracingEvaluatorIntegrationTest, AnExpressionKeepsTheDefinitionsItCallsAl
     }
     EXPECT_FALSE(watched.expired());
     size_t remaining_steps = 100;
-    const std::unique_ptr<evaluation> made = sut.evaluate(e, {true}, remaining_steps);
-    EXPECT_FALSE(made->records.at(e->roots.front()).output);
+    const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{true, false}}), remaining_steps);
+    EXPECT_EQ(made->records.at(e->roots.front()).outputs, (bits_t{false, true}));
     EXPECT_EQ(made->records.at(e->roots.front()).evaluations.size(), 1u);
 }
 
@@ -253,25 +293,26 @@ TEST_F(TracingEvaluatorIntegrationTest, AnEvaluationOutlivesTheDefinitionOfItsEx
         const definition_t flip = make_flip();
         watched = flip->expression;
         size_t remaining_steps = 100;
-        record owner{.output = false, .steps = 0, .evaluations = {}};
-        EXPECT_TRUE(flip->callable(owner, remaining_steps, std::vector<bool>{false}));
+        record owner{.outputs = {}, .steps = 0, .evaluations = {}};
+        EXPECT_EQ(flip->callable(owner, remaining_steps, make_columns({{false, true}})), (bits_t{true, false}));
         made = std::move(owner.evaluations.front());
     }
     EXPECT_FALSE(watched.expired());
-    EXPECT_TRUE(made->records.at(made->expression->roots.front()).output);
+    EXPECT_EQ(made->records.at(made->expression->roots.front()).outputs, (bits_t{true, false}));
     made.reset();
     EXPECT_TRUE(watched.expired());
 }
 
 TEST_F(TracingEvaluatorIntegrationTest, RunningOutOfStepsAtAnyDepthThrowsAndSpendsEveryStep) {
-    // model(x) = and(twice(x), x) spends 10 steps.
+    // model(x) = and(twice(x), x) spends 10 steps on every row at once.
     const definition_t twice = make_twice(make_flip());
     const expression_t e = make_expression(1);
     e->roots = {call(*e, conjunction, {call(*e, twice, {param(*e, 0)}), param(*e, 0)})};
+    const columns arguments = make_columns({{true, false, true}});
     for (size_t budget = 0; budget < 10; ++budget) {
         size_t remaining_steps = budget;
         try {
-            sut.evaluate(e, {true}, remaining_steps);
+            sut.evaluate(e, arguments, remaining_steps);
             ADD_FAILURE() << "budget " << budget;
         } catch (const evaluation_failure& failure) {
             EXPECT_EQ(failure.reason, evaluation_failure::reason_t::step_budget_exhausted);
@@ -279,8 +320,8 @@ TEST_F(TracingEvaluatorIntegrationTest, RunningOutOfStepsAtAnyDepthThrowsAndSpen
         EXPECT_EQ(remaining_steps, 0u);
     }
     size_t remaining_steps = 10;
-    const std::unique_ptr<evaluation> made = sut.evaluate(e, {true}, remaining_steps);
-    EXPECT_TRUE(made->records.at(e->roots.front()).output);
+    const std::unique_ptr<evaluation> made = sut.evaluate(e, arguments, remaining_steps);
+    EXPECT_EQ(made->records.at(e->roots.front()).outputs, (bits_t{true, false, true}));
     EXPECT_EQ(remaining_steps, 0u);
 }
 
@@ -295,7 +336,18 @@ TEST_F(TracingEvaluatorIntegrationTest, ADefinitionTakesAsManyBitsAsItsExpressio
     EXPECT_EQ(definitions.make_definition("ignoring", ignoring)->parameter_count, 3u);
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, TracingAModelKeepsTheRecordOfItsCallOnEverySample) {
+TEST_F(TracingEvaluatorIntegrationTest, AnExpressionOfNoParamsGivesABitOnEveryRow) {
+    // constant() = false, called on three rows of no argument.
+    const expression_t constant = make_expression(0);
+    constant->roots = {call(*constant, falsity, {})};
+    size_t remaining_steps = 100;
+    const std::unique_ptr<evaluation> made =
+        sut.evaluate(constant, columns{.row_count = 3, .bits = {}}, remaining_steps);
+    EXPECT_EQ(made->records.at(constant->roots.front()).outputs, (bits_t{false, false, false}));
+    EXPECT_EQ(remaining_steps, 99u);
+}
+
+TEST_F(TracingEvaluatorIntegrationTest, TracingAModelKeepsOneRecordOfItsCallOnAllTheSamples) {
     // model(x0, x1) = twice(x0) spends 1 + 9 steps on each sample.
     const definition_t twice = make_twice(make_flip());
     const expression_t e = make_expression(2);
@@ -303,20 +355,20 @@ TEST_F(TracingEvaluatorIntegrationTest, TracingAModelKeepsTheRecordOfItsCallOnEv
     trace_model(e, {{false}, {true}, {true}});
 
     EXPECT_EQ(kept.get_budget(), step_budget);
-    ASSERT_EQ(kept.get_records().size(), 3u);
-    for (size_t index = 0; index < samples.size(); ++index) {
-        const record& root = kept.get_records()[index];
-        EXPECT_EQ(root.output, samples[index].outputs[0]);
-        EXPECT_EQ(root.steps, 1u);
-        ASSERT_EQ(root.evaluations.size(), 1u);
-        EXPECT_EQ(root.evaluations.front()->expression, e);
-        EXPECT_EQ(steps.count_steps(root), 10u);
-        EXPECT_EQ(slacks.find_slack(root), step_budget - 10);
-    }
+    ASSERT_EQ(kept.get_records().size(), 1u);
+    const record& root = kept.get_records().front();
+    EXPECT_EQ(root.outputs, (bits_t{false, true, true}));
+    EXPECT_EQ(root.steps, 1u);
+    ASSERT_EQ(root.evaluations.size(), 1u);
+    EXPECT_EQ(root.evaluations.front()->expression, e);
+    EXPECT_EQ(root.evaluations.front()->arguments, make_columns({{false, true, true}, {false, false, true}}));
+    EXPECT_EQ(steps.count_steps(root), 10u);
+    EXPECT_EQ(kept.get_steps(root), 10u);
+    EXPECT_EQ(slacks.find_slack(root), step_budget - 10);
     expect_trace_is_fresh();
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, TracingAModelOfSeveralOutputsKeepsEveryRootsRecord) {
+TEST_F(TracingEvaluatorIntegrationTest, TracingAModelOfSeveralOutputsKeepsEveryRootsColumn) {
     // y0 = and(x0, x1), y1 = not(x0)
     const expression_t e = make_expression(2);
     const node_id both = call(*e, conjunction, {param(*e, 0), param(*e, 1)});
@@ -324,15 +376,24 @@ TEST_F(TracingEvaluatorIntegrationTest, TracingAModelOfSeveralOutputsKeepsEveryR
     e->roots = {both, negated};
     trace_model(e, {{false, true}, {false, false}, {true, false}});
 
-    ASSERT_EQ(kept.get_records().size(), 3u);
-    for (size_t index = 0; index < samples.size(); ++index) {
-        const record& root = kept.get_records()[index];
-        EXPECT_EQ(root.output, samples[index].outputs[0]);
-        ASSERT_EQ(root.evaluations.size(), 1u);
-        EXPECT_EQ(root.evaluations.front()->records.at(both).output, samples[index].outputs[0]);
-        EXPECT_EQ(root.evaluations.front()->records.at(negated).output, samples[index].outputs[1]);
-        EXPECT_EQ(steps.count_steps(root), 3u);
-    }
+    ASSERT_EQ(kept.get_records().size(), 1u);
+    const record& root = kept.get_records().front();
+    EXPECT_EQ(root.outputs, (bits_t{false, false, true}));
+    ASSERT_EQ(root.evaluations.size(), 1u);
+    EXPECT_EQ(root.evaluations.front()->records.at(both).outputs, (bits_t{false, false, true}));
+    EXPECT_EQ(root.evaluations.front()->records.at(negated).outputs, (bits_t{true, false, false}));
+    EXPECT_EQ(steps.count_steps(root), 3u);
+    expect_trace_is_fresh();
+}
+
+TEST_F(TracingEvaluatorIntegrationTest, TracingAModelOnNoSamplesKeepsTheBudgetAndNoRecord) {
+    const expression_t e = make_expression(2);
+    e->roots = {call(*e, disjunction, {param(*e, 0), call(*e, falsity, {})})};
+    samples.clear();
+    trace_model(e, {});
+
+    EXPECT_EQ(kept.get_budget(), step_budget);
+    EXPECT_TRUE(kept.get_records().empty());
     expect_trace_is_fresh();
 }
 
@@ -361,7 +422,7 @@ TEST_F(TracingEvaluatorIntegrationTest, AModelThatMissesALaterOutputIsNotTraced)
     EXPECT_TRUE(kept.get_records().empty());
 }
 
-TEST_F(TracingEvaluatorIntegrationTest, AModelThatRunsOutOfStepsOnASampleIsNotTracedAndAnEarlierTraceStays) {
+TEST_F(TracingEvaluatorIntegrationTest, AModelThatRunsOutOfStepsIsNotTracedAndAnEarlierTraceStays) {
     const expression_t e = make_expression(2);
     e->roots = {call(*e, disjunction, {param(*e, 0), call(*e, falsity, {})})};
     trace_model(e, {{false}, {true}, {true}});
@@ -369,7 +430,8 @@ TEST_F(TracingEvaluatorIntegrationTest, AModelThatRunsOutOfStepsOnASampleIsNotTr
     // Three steps a sample: a budget of two refuses, and the trace of 60 stays.
     EXPECT_FALSE(tracer.trace_model(*model, samples, 2));
     EXPECT_EQ(kept.get_budget(), step_budget);
-    EXPECT_EQ(kept.get_records().size(), 3u);
+    ASSERT_EQ(kept.get_records().size(), 1u);
+    EXPECT_EQ(slacks.find_slack(kept.get_records().front()), step_budget - 3);
     EXPECT_TRUE(tracer.trace_model(*model, samples, 3));
     EXPECT_EQ(slacks.find_slack(kept.get_records().front()), 0u);
     expect_trace_is_fresh();

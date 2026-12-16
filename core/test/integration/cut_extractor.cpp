@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "infrastructure/column_fitter.hpp"
 #include "infrastructure/cut_copier.hpp"
 #include "infrastructure/cut_extractor.hpp"
 #include "infrastructure/cut_reader.hpp"
@@ -15,7 +16,6 @@
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
-#include "infrastructure/example_fitter.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
@@ -31,6 +31,7 @@
 #include "infrastructure/region_finder.hpp"
 #include "infrastructure/row_reader.hpp"
 #include "infrastructure/sample_fitter.hpp"
+#include "infrastructure/sample_transposer.hpp"
 #include "infrastructure/signature_finder.hpp"
 #include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_counter.hpp"
@@ -44,13 +45,14 @@ namespace {
 
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
+using bits_t = std::vector<bool>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
-using model_tracer_t = model_tracer<sample_fitter, trace, trace>;
+using model_tracer_t = model_tracer<sample_transposer, sample_fitter, trace, trace>;
 using slack_finder_t = slack_finder<trace, trace, step_counter>;
 using row_reader_t = row_reader<step_counter>;
 using cut_reader_t = cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>;
 using candidate_fitter_t =
-    candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t>;
+    candidate_fitter<cycle_detector, slack_finder_t, column_fitter, evaluation_finder, row_reader_t>;
 using node_replacer_t = node_replacer<reach_store, reach_store, reach_store>;
 using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
@@ -84,10 +86,11 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
+    sample_transposer transposer;
     sample_fitter sample_fitting;
-    example_fitter example_fitting;
+    column_fitter column_fitting;
     trace kept;
-    model_tracer_t tracer{sample_fitting, kept, kept};
+    model_tracer_t tracer{transposer, sample_fitting, kept, kept};
     step_counter steps;
     slack_finder_t slacks{kept, kept, steps};
     evaluation_finder evaluations;
@@ -96,7 +99,7 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     signature_finder signatures;
     row_reader_t rows{steps};
     cut_reader_t reader{regions, signatures, kept, evaluations, rows};
-    candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
+    candidate_fitter_t candidate_fitting{cycles, slacks, column_fitting, evaluations, rows};
     syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing, warming};
     record_replacer record_replacing;
     cut_replacer_t replacer{syntax_replacing, record_replacing, steps, kept, kept};
@@ -106,29 +109,33 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
     cut_copier_t cut_copying{ids, definitions};
     syntax_extractor_t syntax_extracting{cut_copying, syntax_replacing};
     record_extractor_t record_extracting{record_replacing};
-    cut_extractor_t sut{regions, signatures, kept, evaluations, rows, slacks, syntax_extracting, record_extracting, kept,
-                          kept};
+    cut_extractor_t sut{regions, signatures, kept, evaluations, rows, slacks, syntax_extracting, record_extracting,
+                        kept, kept};
 
     definition_t one = primitives.make_primitive(
-        "one", 0, [](record&, size_t&, const std::vector<bool>&) { return true; });
+        "one", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, true); });
     definition_t zero = primitives.make_primitive(
-        "zero", 0, [](record&, size_t&, const std::vector<bool>&) { return false; });
-    definition_t exclusive_or = primitives.make_primitive(
-        "xor", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] != arguments[1]; });
+        "zero", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, false); });
+    definition_t exclusive_or = primitives.make_primitive("xor", 2, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = arguments.bits[0][row] != arguments.bits[1][row];
+        return outputs;
+    });
     definition_t first = primitives.make_primitive(
-        "first", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0]; });
-    // No function is a value, so a function is chosen by a bit: apply(s, x) calls `on_true` on x if s holds and
-    // `on_false` otherwise, and apply_twice(s, x) does it twice. Each test sets the two.
+        "first", 2, [](record&, size_t&, const columns& arguments) { return arguments.bits[0]; });
+    // No function is a value, so a function is chosen by a bit: apply(s, x) calls `on_true` on x on the rows where s
+    // holds and `on_false` on the others, and apply_twice(s, x) does it twice. Each test sets the two.
     definition_t on_true;
     definition_t on_false;
     definition_t apply = primitives.make_primitive(
-        "apply", 2, [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
-            return apply_function(arguments[0], owner, remaining_steps, arguments[1]);
+        "apply", 2, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
+            return apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
         });
     definition_t apply_twice = primitives.make_primitive(
-        "apply_twice", 2, [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
-            const bool once = apply_function(arguments[0], owner, remaining_steps, arguments[1]);
-            return apply_function(arguments[0], owner, remaining_steps, once);
+        "apply_twice", 2, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
+            const bits_t once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
+            return apply_function(arguments.bits[0], owner, remaining_steps, once);
         });
 
     definition_t model;
@@ -136,9 +143,27 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
                                 sample{.inputs = {false}, .outputs = {}},
                                 sample{.inputs = {true}, .outputs = {}}};
 
-    bool apply_function(bool selector, record& owner, size_t& remaining_steps, bool value) {
-        const definition_t& applied = selector ? on_true : on_false;
-        return applied->callable(owner, remaining_steps, {value});
+    // Splits the rows by their selector: `on_true` is called on the values of the rows where it holds, then
+    // `on_false` on the others, each on its own rows alone and not at all if it has none (so its evaluation has fewer
+    // rows than the caller's), and each row's bit goes back to its place. Both calls spend from the one counter.
+    bits_t apply_function(const bits_t& selectors, record& owner, size_t& remaining_steps, const bits_t& values) {
+        bits_t outputs(values.size());
+        for (const bool selected : {true, false}) {
+            std::vector<size_t> places;
+            columns chosen{.row_count = 0, .bits = {bits_t{}}};
+            for (size_t row = 0; row < values.size(); ++row) {
+                if (selectors[row] != selected) continue;
+                places.push_back(row);
+                chosen.bits.front().push_back(values[row]);
+            }
+            if (places.empty()) continue;
+            chosen.row_count = places.size();
+            const definition_t& applied = selected ? on_true : on_false;
+            const bits_t applied_outputs = applied->callable(owner, remaining_steps, chosen);
+            for (size_t index = 0; index < places.size(); ++index)
+                outputs[places[index]] = applied_outputs[index];
+        }
+        return outputs;
     }
     expression_t make_expression(size_t parameter_count) {
         return std::make_shared<expression>(
@@ -226,15 +251,16 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
         EXPECT_EQ(kept_helpers, fresh_helpers);
     }
     // The kept trace must be what tracing the model afresh on the same samples gives: record for record, the same
-    // outputs, steps, evaluations (expression, arguments) and node IDs; and each root's kept step total must be a
-    // fresh count of it.
+    // output columns, steps, evaluations (expression, argument columns, owners) and node IDs, all the way down, every
+    // record with a bit for each row of its evaluation; and each root's kept step total must be a fresh count of it.
     void expect_trace_is_fresh() {
         trace fresh;
-        model_tracer_t fresh_tracer{sample_fitting, fresh, fresh};
+        model_tracer_t fresh_tracer{transposer, sample_fitting, fresh, fresh};
         ASSERT_TRUE(fresh_tracer.trace_model(*model, samples, kept.get_budget()));
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
+            EXPECT_EQ(kept_root.outputs.size(), samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -244,7 +270,7 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
         while (!pending.empty()) {
             const auto [kept_record, fresh_record] = pending.back();
             pending.pop_back();
-            EXPECT_EQ(kept_record->output, fresh_record->output);
+            EXPECT_EQ(kept_record->outputs, fresh_record->outputs);
             EXPECT_EQ(kept_record->steps, fresh_record->steps);
             ASSERT_EQ(kept_record->evaluations.size(), fresh_record->evaluations.size());
             for (size_t index = 0; index < fresh_record->evaluations.size(); ++index) {
@@ -257,6 +283,7 @@ struct CutExtractorIntegrationTest : public ::testing::Test {
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_node->first, id);
+                    EXPECT_EQ(kept_node->second.outputs.size(), kept_evaluation.arguments.row_count);
                     pending.emplace_back(&kept_node->second, &fresh_node);
                     ++kept_node;
                 }
@@ -292,8 +319,14 @@ TEST_F(CutExtractorIntegrationTest, ACutBecomesAHelperAndACallToIt) {
     EXPECT_EQ(placed.definition, helper);
     ASSERT_EQ(placed.children.size(), 2u);
     EXPECT_EQ(placed.children.front(), x);
-    EXPECT_EQ(count_evaluations(helper->expression), 3u);
-    EXPECT_EQ(slack_sum(), slack_before - 3);
+    // One evaluation of the helper, on every row: its arguments are what the cut saw, the edge x then the argument x.
+    const std::vector<evaluation*> made =
+        evaluations.find_evaluations(kept.get_records().front(), helper->expression.get(), {});
+    ASSERT_EQ(made.size(), 1u);
+    EXPECT_EQ(made.front()->arguments, (columns{.row_count = 3, .bits = {{true, false, true}, {true, false, true}}}));
+    EXPECT_EQ(made.front()->records.at(helper->expression->roots.front()).outputs, (bits_t{false, true, false}));
+    // The new call's step, on every row of the one trace record.
+    EXPECT_EQ(slack_sum(), slack_before - 1);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -388,7 +421,8 @@ TEST_F(CutExtractorIntegrationTest, ATraceRecordWithNoStepLeftRefusesAndNothingC
 }
 
 TEST_F(CutExtractorIntegrationTest, ATraceRecordNeedsAStepForEachOfItsRows) {
-    // model(x) = increment(increment(x)) spends 7 steps; the cut in increment has two rows under each trace record.
+    // model(x) = increment(increment(x)) spends 7 steps a sample; the cut in increment has two rows under the trace
+    // record, one for each evaluation of increment, each holding all three samples.
     const expression_t increment_expression = make_expression(1);
     const node_id y = param(*increment_expression, 0);
     const node_id flipped = call(*increment_expression, exclusive_or, {y, call(*increment_expression, one, {})});
@@ -410,7 +444,7 @@ TEST_F(CutExtractorIntegrationTest, ATraceRecordNeedsAStepForEachOfItsRows) {
     trace_model(e, {false});
     const definition_t helper = sut.try_extract_cut(extracted, "helper");
     ASSERT_NE(helper, nullptr);
-    EXPECT_EQ(count_evaluations(helper->expression), 6u);
+    EXPECT_EQ(count_evaluations(helper->expression), 2u);
     EXPECT_EQ(slack_sum(), 0u);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
@@ -444,9 +478,9 @@ TEST_F(CutExtractorIntegrationTest, ACutInAnExpressionThatRunsInsideItselfIsExtr
         sut.try_extract_cut(cut{.expression = twice_expression.get(), .root = outer, .frontier = {inner}}, "helper");
     ASSERT_NE(helper, nullptr);
     EXPECT_EQ(helper->parameter_count, 3u);
-    EXPECT_EQ(count_evaluations(helper->expression), 9u);
-    EXPECT_EQ(count_evaluations(twice_expression), 9u);
-    EXPECT_EQ(slack_sum(), slack_before - 9);
+    EXPECT_EQ(count_evaluations(helper->expression), 3u);
+    EXPECT_EQ(count_evaluations(twice_expression), 3u);
+    EXPECT_EQ(slack_sum(), slack_before - 3);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 
@@ -476,7 +510,7 @@ TEST_F(CutExtractorIntegrationTest, AnExtractedHelperCanStandInForAnotherCutThat
         reader.read_cut(cut{.expression = e.get(), .root = root, .frontier = {placed}}), helper);
     ASSERT_TRUE(fitted.has_value());
     replacer.replace_cut(std::move(fitted.value()));
-    EXPECT_EQ(count_evaluations(helper->expression), 6u);
+    EXPECT_EQ(count_evaluations(helper->expression), 2u);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -511,7 +545,7 @@ TEST_F(CutExtractorIntegrationTest, ACutUnderTheSecondRootOfAModelIsExtractedAnd
     e->roots = {first_root, second_root};
     trace_model(e, {true, false});
     // The model's call, then two steps for the first root and four for the second.
-    EXPECT_EQ(slack_sum(), 3 * (step_budget - 7));
+    EXPECT_EQ(slack_sum(), step_budget - 7);
     const size_t slack_before = slack_sum();
     const expression before = *e;
 
@@ -529,8 +563,8 @@ TEST_F(CutExtractorIntegrationTest, ACutUnderTheSecondRootOfAModelIsExtractedAnd
     EXPECT_EQ(std::get<node::call>(e->nodes.at(placed).content).definition, helper);
     EXPECT_EQ(std::get<node::call>(e->nodes.at(placed).content).children.front(), x);
     EXPECT_EQ(e->nodes.at(first_root), before.nodes.at(first_root));
-    EXPECT_EQ(count_evaluations(helper->expression), 3u);
-    EXPECT_EQ(slack_sum(), slack_before - 3);
+    EXPECT_EQ(count_evaluations(helper->expression), 1u);
+    EXPECT_EQ(slack_sum(), slack_before - 1);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 
@@ -546,6 +580,36 @@ TEST_F(CutExtractorIntegrationTest, ACutUnderTheSecondRootOfAModelIsExtractedAnd
     EXPECT_EQ(e->nodes.size(), before.nodes.size());
     EXPECT_EQ(slack_sum(), slack_before);
     EXPECT_TRUE(watched.expired());
+    expect_trace_is_fresh();
+    expect_reach_is_fresh();
+}
+
+TEST_F(CutExtractorIntegrationTest, ACutInAHelperRunOnSomeRowsOfEachCallIsExtractedOnThoseRows) {
+    // model(x) = apply(x, x), where apply runs increment(y) = y ^ 1 on either side: once on the rows where x holds,
+    // once on the row where it does not. The xor in increment is extracted in both evaluations, each on its own rows.
+    const expression_t increment_expression = make_expression(1);
+    const node_id y = param(*increment_expression, 0);
+    const node_id flipped = call(*increment_expression, exclusive_or, {y, call(*increment_expression, one, {})});
+    increment_expression->roots = {flipped};
+    const definition_t increment = definitions.make_definition("increment", increment_expression);
+    on_true = increment;
+    on_false = increment;
+    const expression_t e = make_expression(1);
+    e->roots = {call(*e, apply, {param(*e, 0), param(*e, 0)})};
+    trace_model(e, {true});
+    const size_t slack_before = slack_sum();
+
+    const definition_t helper =
+        sut.try_extract_cut(cut{.expression = increment_expression.get(), .root = flipped, .frontier = {y}}, "helper");
+    ASSERT_NE(helper, nullptr);
+    std::vector<columns> arguments;
+    for (const evaluation* const found :
+         evaluations.find_evaluations(kept.get_records().front(), helper->expression.get(), {}))
+        arguments.push_back(found->arguments);
+    EXPECT_EQ(arguments, (std::vector<columns>{columns{.row_count = 2, .bits = {{true, true}, {true, true}}},
+                                               columns{.row_count = 1, .bits = {{false}, {false}}}}));
+    // Each evaluation spends the new call's step; both count against every row of the one counter.
+    EXPECT_EQ(slack_sum(), slack_before - 2);
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }

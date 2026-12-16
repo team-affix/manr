@@ -39,7 +39,7 @@ using test_enumerating_synthesizer_t =
                                     NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>>;
 
 // The vocabulary handed out is `vocabulary`; every term written is appended to `written`, in order; `not` counts its
-// calls.
+// calls and keeps how many rows each was on.
 struct BooleanEnumeratingSynthesizerTest : public ::testing::Test {
     NiceMock<MockGetDefinitions> get_definitions;
     NiceMock<MockWriteTerms> write_terms;
@@ -47,25 +47,23 @@ struct BooleanEnumeratingSynthesizerTest : public ::testing::Test {
     NiceMock<MockMakeName> make_name;
 
     size_t not_calls = 0;
-    definition_t and_definition = make_primitive(
-        "and", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] && arguments[1]; });
-    definition_t or_definition = make_primitive(
-        "or", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] || arguments[1]; });
+    std::vector<size_t> not_row_counts;
+    definition_t and_definition = make_primitive("and", 2, &and_rows);
+    definition_t or_definition = make_primitive("or", 2, &or_rows);
     definition_t not_definition =
-        make_primitive("not", 1, [this](record&, size_t&, const std::vector<bool>& arguments) {
+        make_primitive("not", 1, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
             ++not_calls;
-            return !arguments[0];
+            not_row_counts.push_back(arguments.row_count);
+            return not_rows(owner, remaining_steps, arguments);
         });
-    definition_t true_definition =
-        make_primitive("true", 0, [](record&, size_t&, const std::vector<bool>&) { return true; });
-    definition_t false_definition =
-        make_primitive("false", 0, [](record&, size_t&, const std::vector<bool>&) { return false; });
+    definition_t true_definition = make_primitive("true", 0, &true_rows);
+    definition_t false_definition = make_primitive("false", 0, &false_rows);
     std::vector<definition_t> vocabulary{and_definition, or_definition, not_definition, true_definition,
                                          false_definition};
 
     std::shared_ptr<expression> expression_written =
         std::make_shared<expression>(expression{.parameter_count = 0, .roots = {}, .nodes = {}});
-    definition_t made = make_primitive("made", 0, [](record&, size_t&, const std::vector<bool>&) { return false; });
+    definition_t made = make_primitive("made", 0, &false_rows);
     std::vector<term> written;
 
     std::vector<example> nand_rows{example{.inputs = {false, false}, .output = true},
@@ -91,8 +89,36 @@ struct BooleanEnumeratingSynthesizerTest : public ::testing::Test {
 
     void expect_every_written_fits(const std::vector<example>& rows) {
         for (const term& found : written)
-            for (const example& row : rows)
-                EXPECT_EQ(evaluate(found, row.inputs), row.output);
+            EXPECT_EQ(evaluate(found, inputs_of(rows)), outputs_of(rows));
+    }
+
+    static std::vector<bool> and_rows(record&, size_t&, const columns& arguments) {
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = arguments.bits[0][row] && arguments.bits[1][row];
+        return given;
+    }
+
+    static std::vector<bool> or_rows(record&, size_t&, const columns& arguments) {
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = arguments.bits[0][row] || arguments.bits[1][row];
+        return given;
+    }
+
+    static std::vector<bool> not_rows(record&, size_t&, const columns& arguments) {
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = !arguments.bits[0][row];
+        return given;
+    }
+
+    static std::vector<bool> true_rows(record&, size_t&, const columns& arguments) {
+        return std::vector<bool>(arguments.row_count, true);
+    }
+
+    static std::vector<bool> false_rows(record&, size_t&, const columns& arguments) {
+        return std::vector<bool>(arguments.row_count, false);
     }
 
     static definition_t make_primitive(const char* name, size_t parameter_count,
@@ -101,15 +127,35 @@ struct BooleanEnumeratingSynthesizerTest : public ::testing::Test {
             .name = name, .parameter_count = parameter_count, .callable = callable, .expression = nullptr});
     }
 
-    static bool evaluate(const term& evaluated, const std::vector<bool>& inputs) {
-        if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return inputs[param->index];
+    // The bits a tree gives on every row of some inputs, all the rows at once.
+    static std::vector<bool> evaluate(const term& evaluated, const columns& inputs) {
+        if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return inputs.bits[param->index];
         const term::call& call = std::get<term::call>(evaluated.content);
-        std::vector<bool> arguments;
+        columns arguments{.row_count = inputs.row_count, .bits = {}};
         for (const term& child : call.children)
-            arguments.push_back(evaluate(child, inputs));
-        record scratch{.output = false, .steps = 0, .evaluations = {}};
+            arguments.bits.push_back(evaluate(child, inputs));
+        record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
         size_t remaining_steps = 1000;
         return call.definition->callable(scratch, remaining_steps, arguments);
+    }
+
+    // The rows' inputs, by column.
+    static columns inputs_of(const std::vector<example>& rows) {
+        const size_t input_count = rows.empty() ? 0 : rows.front().inputs.size();
+        columns made{.row_count = rows.size(),
+                     .bits = std::vector<std::vector<bool>>(input_count, std::vector<bool>(rows.size()))};
+        for (size_t row = 0; row < rows.size(); ++row)
+            for (size_t input = 0; input < input_count; ++input)
+                made.bits[input][row] = rows[row].inputs[input];
+        return made;
+    }
+
+    // The rows' outputs, one per row.
+    static std::vector<bool> outputs_of(const std::vector<example>& rows) {
+        std::vector<bool> outputs;
+        for (const example& row : rows)
+            outputs.push_back(row.output);
+        return outputs;
     }
 
     static size_t count_nodes(const term& counted) {
@@ -211,14 +257,15 @@ TEST_F(BooleanEnumeratingSynthesizerTest, StopsTryingOnceItHasFoundAsManyFitsAsI
 
 TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAFitWhoseOutputsRepeatAnEarlierTreeButDoesNotBuildOnIt) {
     // x0 fits, and `not(not(x0))` repeats it and fits too; it is not built on, so `not(not(not(x0)))` is never tried:
-    // `not` runs on two trees, twice each.
+    // `not` runs once on each of two trees, on both rows at once.
     vocabulary = {not_definition};
     test_enumerating_synthesizer_t sut =
         make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
     const std::vector<example> rows{example{.inputs = {false}, .output = false},
                                     example{.inputs = {true}, .output = true}};
     EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 1}, rows).size(), 2u);
-    EXPECT_EQ(not_calls, 4u);
+    EXPECT_EQ(not_calls, 2u);
+    EXPECT_EQ(not_row_counts, (std::vector<size_t>{2, 2}));
     ASSERT_EQ(written.size(), 2u);
     EXPECT_EQ(count_nodes(written[0]), 1u);
     EXPECT_EQ(count_nodes(written[1]), 3u);
@@ -227,7 +274,7 @@ TEST_F(BooleanEnumeratingSynthesizerTest, ProposesAFitWhoseOutputsRepeatAnEarlie
 
 TEST_F(BooleanEnumeratingSynthesizerTest, DropsTreesWhoseOutputsRepeatAnEarlierTree) {
     // With only `not`, `not(x0)` is new and `not(not(x0))` repeats `x0`, so nothing larger is ever built: `not` runs
-    // twice per row on the two rows, and nothing fits.
+    // twice, each time on both rows at once, and nothing fits.
     vocabulary = {not_definition};
     test_enumerating_synthesizer_t sut =
         make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
@@ -236,7 +283,8 @@ TEST_F(BooleanEnumeratingSynthesizerTest, DropsTreesWhoseOutputsRepeatAnEarlierT
         function_signature{.parameter_count = 1},
         {example{.inputs = {false}, .output = true}, example{.inputs = {true}, .output = true}});
     EXPECT_TRUE(synthesized.empty());
-    EXPECT_EQ(not_calls, 4u);
+    EXPECT_EQ(not_calls, 2u);
+    EXPECT_EQ(not_row_counts, (std::vector<size_t>{2, 2}));
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, ProposesNothingOnceItHasTriedAsManyTreesAsItMay) {
@@ -264,9 +312,10 @@ TEST_F(BooleanEnumeratingSynthesizerTest, ProposesOnlyTreesOfAtMostTheLargestSiz
 }
 
 TEST_F(BooleanEnumeratingSynthesizerTest, SkipsACallWhoseDefinitionFails) {
-    const definition_t failing = make_primitive("failing", 1, [](record&, size_t&, const std::vector<bool>&) -> bool {
-        throw evaluation_failure{.reason = evaluation_failure::reason_t::size_limit_exceeded};
-    });
+    const definition_t failing =
+        make_primitive("failing", 1, [](record&, size_t&, const columns&) -> std::vector<bool> {
+            throw evaluation_failure{.reason = evaluation_failure::reason_t::size_limit_exceeded};
+        });
     vocabulary = {failing, not_definition};
     test_enumerating_synthesizer_t sut =
         make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
@@ -278,4 +327,29 @@ TEST_F(BooleanEnumeratingSynthesizerTest, SkipsACallWhoseDefinitionFails) {
     EXPECT_EQ(call->definition, not_definition);
     for (const term& found : written)
         EXPECT_NE(std::get<term::call>(found.content).definition, failing);
+}
+
+TEST_F(BooleanEnumeratingSynthesizerTest, ProposesNoTreeThatFitsSomeRowsButNotAll) {
+    // On the first three rows x0 gives the outputs, but not on the fourth; with only `not` nothing else fits either.
+    vocabulary = {not_definition};
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
+    EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
+    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2},
+                               {example{.inputs = {false, false}, .output = false},
+                                example{.inputs = {true, false}, .output = true},
+                                example{.inputs = {false, true}, .output = false},
+                                example{.inputs = {true, true}, .output = false}})
+                    .empty());
+}
+
+TEST_F(BooleanEnumeratingSynthesizerTest, CallsADefinitionOncePerTreeOnEveryRowAtOnce) {
+    // With only `not` over one input, `not(x0)` and `not(not(x0))` are the two calls tried, each on all four rows.
+    vocabulary = {not_definition};
+    test_enumerating_synthesizer_t sut =
+        make_sut(k_boolean_default_max_candidates, k_boolean_default_max_size, k_boolean_default_max_fits);
+    sut.synthesize(function_signature{.parameter_count = 1},
+                   {example{.inputs = {false}, .output = true}, example{.inputs = {true}, .output = true},
+                    example{.inputs = {true}, .output = false}, example{.inputs = {false}, .output = false}});
+    EXPECT_EQ(not_row_counts, (std::vector<size_t>{4, 4}));
 }

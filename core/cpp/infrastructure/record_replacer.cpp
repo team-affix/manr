@@ -14,7 +14,7 @@ std::vector<record> record_replacer::replace_records(evaluation& replaced, const
     }
     for (size_t index = 0; index < call.param_nodes.size(); ++index)
         replaced.records.emplace(call.param_nodes[index],
-                                 record{.output = replaced.arguments.at(index), .steps = 0, .evaluations = {}});
+                                 record{.outputs = replaced.arguments.bits.at(index), .steps = 0, .evaluations = {}});
     if (!call_record.evaluations.empty()) replaced.owners.insert(call.call_node);
     replaced.records.emplace(call.call_node, std::move(call_record));
     return taken;

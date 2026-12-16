@@ -4,6 +4,6 @@
 boolean_constant_callable::boolean_constant_callable(bool value)
     : value_(value) {}
 
-bool boolean_constant_callable::operator()(record&, size_t&, const std::vector<bool>&) const {
-    return value_;
+std::vector<bool> boolean_constant_callable::operator()(record&, size_t&, const columns& arguments) const {
+    return std::vector<bool>(arguments.row_count, value_);
 }

@@ -18,7 +18,7 @@ std::vector<record> record_inliner::inline_records(evaluation& inlined_into, nod
     }
     for (const auto& [argument, duplicate] : inlined.duplicated)
         inlined_into.records.emplace(
-            duplicate, record{.output = inlined_into.records.at(argument).output, .steps = 0, .evaluations = {}});
+            duplicate, record{.outputs = inlined_into.records.at(argument).outputs, .steps = 0, .evaluations = {}});
     for (const node_id erased : inlined.erased) {
         inlined_into.owners.erase(erased);
         taken.push_back(std::move(inlined_into.records.extract(erased).mapped()));

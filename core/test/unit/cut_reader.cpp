@@ -48,13 +48,13 @@ struct CutReaderTest : public ::testing::Test {
     cut_region region{.interior = {3, 2}, .edges = {1}, .reads_arguments = true};
     function_signature signature{.parameter_count = 1};
     std::vector<record> records;
-    evaluation first{.expression = nullptr, .arguments = {}, .records = {}};
-    evaluation second{.expression = nullptr, .arguments = {}, .records = {}};
-    evaluation third{.expression = nullptr, .arguments = {}, .records = {}};
+    evaluation first{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
+    evaluation second{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
+    evaluation third{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
 
     void SetUp() override {
-        records.push_back(record{.output = {}, .steps = 0, .evaluations = {}});
-        records.push_back(record{.output = {}, .steps = 0, .evaluations = {}});
+        records.push_back(record{.outputs = {}, .steps = 0, .evaluations = {}});
+        records.push_back(record{.outputs = {}, .steps = 0, .evaluations = {}});
         ON_CALL(find_region, find_region(_)).WillByDefault(Return(region));
         ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(signature));
         ON_CALL(get_records, get_records()).WillByDefault(ReturnRef(records));
@@ -68,7 +68,7 @@ struct CutReaderTest : public ::testing::Test {
                 std::vector<cut_row> rows;
                 for (evaluation* const seen_in : evaluations)
                     rows.push_back(cut_row{.evaluation = seen_in, .trace_record = &root,
-                                           .example = example{.inputs = {}, .output = {}},
+                                           .seen = example_columns{.inputs = {}, .output = {}},
                                            .interior_steps = name_of(seen_in)});
                 return rows;
             });

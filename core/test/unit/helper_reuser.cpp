@@ -28,6 +28,9 @@ struct MockMakeCut {
 struct MockReadCut {
     MOCK_METHOD(traced_cut, read_cut, (const cut&));
 };
+struct MockTransposeColumns {
+    MOCK_METHOD(std::vector<example>, transpose_columns, (const example_columns&), (const));
+};
 struct MockDeduplicate {
     MOCK_METHOD(std::vector<example>, deduplicate, (const std::vector<example>&));
 };
@@ -42,21 +45,24 @@ struct MockTryWriteCandidate {
 };
 
 using reuser_t = helper_reuser<NiceMock<MockGetHelpers>, NiceMock<MockMakeCut>, NiceMock<MockReadCut>,
-                               NiceMock<MockDeduplicate>, NiceMock<MockSynthesize>, NiceMock<MockFindGain>,
-                               NiceMock<MockTryWriteCandidate>>;
+                               NiceMock<MockTransposeColumns>, NiceMock<MockDeduplicate>, NiceMock<MockSynthesize>,
+                               NiceMock<MockFindGain>, NiceMock<MockTryWriteCandidate>>;
 
-// The model has one helper, and three cuts are tried. Each cut made is rooted at 1 and read with one input and three
-// rows, two alike; the deduplicator keeps the first two. The synthesizer proposes two candidates, each with a gain of
+// The model has one helper, and three cuts are tried. Each cut made is rooted at 1 and read with one input over two
+// evaluations: the first sees two rows, the second one row like the first, so the rows transposed from both are three,
+// two alike; the deduplicator keeps the first two. The synthesizer proposes two candidates, each with a gain of
 // 1, and every write succeeds.
 struct HelperReuserTest : public ::testing::Test {
     NiceMock<MockGetHelpers> get_helpers;
     NiceMock<MockMakeCut> make_cut;
     NiceMock<MockReadCut> read_cut;
+    NiceMock<MockTransposeColumns> transpose_columns;
     NiceMock<MockDeduplicate> deduplicate;
     NiceMock<MockSynthesize> synthesize;
     NiceMock<MockFindGain> find_gain;
     NiceMock<MockTryWriteCandidate> try_write_candidate;
-    reuser_t sut{get_helpers, make_cut, read_cut, deduplicate, synthesize, find_gain, try_write_candidate, 3};
+    reuser_t sut{get_helpers, make_cut,   read_cut,  transpose_columns, deduplicate,
+                 synthesize,  find_gain,  try_write_candidate, 3};
 
     std::shared_ptr<const function_definition> helper = make_named("helper");
     std::shared_ptr<const function_definition> first_candidate = make_named("first");
@@ -66,14 +72,14 @@ struct HelperReuserTest : public ::testing::Test {
     cut made{.expression = &model, .root = 1, .frontier = {}};
     example first_row{.inputs = {true}, .output = false};
     example second_row{.inputs = {false}, .output = true};
+    example_columns first_seen{.inputs = columns{.row_count = 2, .bits = {{true, false}}}, .output = {false, true}};
+    example_columns second_seen{.inputs = columns{.row_count = 1, .bits = {{true}}}, .output = {false}};
     traced_cut traced{.cut = made,
                       .region = cut_region{.interior = {1}, .edges = {}, .reads_arguments = true},
                       .signature = function_signature{.parameter_count = 1},
-                      .rows = {cut_row{.evaluation = nullptr, .trace_record = nullptr, .example = first_row,
+                      .rows = {cut_row{.evaluation = nullptr, .trace_record = nullptr, .seen = first_seen,
                                        .interior_steps = 1},
-                               cut_row{.evaluation = nullptr, .trace_record = nullptr, .example = second_row,
-                                       .interior_steps = 1},
-                               cut_row{.evaluation = nullptr, .trace_record = nullptr, .example = first_row,
+                               cut_row{.evaluation = nullptr, .trace_record = nullptr, .seen = second_seen,
                                        .interior_steps = 1}}};
 
     static std::shared_ptr<const function_definition> make_named(const char* name) {
@@ -84,6 +90,10 @@ struct HelperReuserTest : public ::testing::Test {
         ON_CALL(get_helpers, get_helpers()).WillByDefault(ReturnRef(helpers));
         ON_CALL(make_cut, make_cut(_)).WillByDefault(Return(made));
         ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
+        ON_CALL(transpose_columns, transpose_columns(first_seen))
+            .WillByDefault(Return(std::vector<example>{first_row, second_row}));
+        ON_CALL(transpose_columns, transpose_columns(second_seen))
+            .WillByDefault(Return(std::vector<example>{first_row}));
         ON_CALL(deduplicate, deduplicate(_)).WillByDefault(Return(std::vector<example>{first_row, second_row}));
         ON_CALL(synthesize, synthesize(_, _)).WillByDefault(Return(definitions_t{first_candidate, second_candidate}));
         ON_CALL(find_gain, find_gain(_, _)).WillByDefault(Return(std::optional<long long>(1)));
@@ -123,10 +133,28 @@ TEST_F(HelperReuserTest, ACutWithNoRowsIsSkipped) {
     traced.rows.clear();
     ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
     EXPECT_CALL(read_cut, read_cut(_)).Times(3);
+    EXPECT_CALL(transpose_columns, transpose_columns(_)).Times(0);
     EXPECT_CALL(deduplicate, deduplicate(_)).Times(0);
     EXPECT_CALL(synthesize, synthesize(_, _)).Times(0);
     EXPECT_CALL(try_write_candidate, try_write_candidate(_, _)).Times(0);
     EXPECT_FALSE(sut.try_reuse_helpers(model));
+}
+
+TEST_F(HelperReuserTest, TheSeenColumnsOfEveryEvaluationAreTransposed) {
+    EXPECT_CALL(transpose_columns, transpose_columns(first_seen))
+        .Times(3)
+        .WillRepeatedly(Return(std::vector<example>{first_row, second_row}));
+    EXPECT_CALL(transpose_columns, transpose_columns(second_seen))
+        .Times(3)
+        .WillRepeatedly(Return(std::vector<example>{first_row}));
+    sut.try_reuse_helpers(model);
+}
+
+TEST_F(HelperReuserTest, TheRowsOfEveryEvaluationAreConcatenatedInOrderBeforeDeduplication) {
+    EXPECT_CALL(deduplicate, deduplicate(Eq(std::vector<example>{first_row, second_row, first_row})))
+        .Times(3)
+        .WillRepeatedly(Return(std::vector<example>{first_row, second_row}));
+    sut.try_reuse_helpers(model);
 }
 
 TEST_F(HelperReuserTest, CandidatesAreSynthesizedFromTheCutsSignatureAndItsDeduplicatedRows) {

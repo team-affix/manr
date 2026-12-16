@@ -16,16 +16,19 @@
 // place, or keeps the cut as it is, chosen at random with a smaller model likelier: inputs the cut never sees are free,
 // so what comes back may be wider, and larger, than the cut. A cut that is kept as it is cools its root, so it is
 // drawn less. Returns whether the model changed.
-template<typename IMakeCut, typename IReadCut, typename IDeduplicate, typename ICollectCandidates,
+template<typename IMakeCut, typename IReadCut, typename ITransposeColumns, typename IDeduplicate,
+         typename ICollectCandidates,
          typename IChooseCandidate, typename ITryWriteCandidate, typename ICoolNode>
 struct synthesis_perturber {
-    synthesis_perturber(IMakeCut& make_cut, IReadCut& read_cut, IDeduplicate& deduplicate,
+    synthesis_perturber(IMakeCut& make_cut, IReadCut& read_cut, ITransposeColumns& transpose_columns,
+                        IDeduplicate& deduplicate,
                         ICollectCandidates& collect_candidates, IChooseCandidate& choose_candidate,
                         ITryWriteCandidate& try_write_candidate, ICoolNode& cool_node);
     bool perturb_synthesis(expression& model);
 private:
     IMakeCut& make_cut_;
     IReadCut& read_cut_;
+    ITransposeColumns& transpose_columns_;
     IDeduplicate& deduplicate_;
     ICollectCandidates& collect_candidates_;
     IChooseCandidate& choose_candidate_;
@@ -33,20 +36,22 @@ private:
     ICoolNode& cool_node_;
 };
 
-#define SYNTHESIS_PERTURBER_TEMPLATE                                                                               \
-    template<typename IMakeCut, typename IReadCut, typename IDeduplicate, typename ICollectCandidates,           \
-             typename IChooseCandidate, typename ITryWriteCandidate, typename ICoolNode>
-#define SYNTHESIS_PERTURBER                                                                                        \
-    synthesis_perturber<IMakeCut, IReadCut, IDeduplicate, ICollectCandidates, IChooseCandidate, ITryWriteCandidate, \
-                        ICoolNode>
+#define SYNTHESIS_PERTURBER_TEMPLATE                                                                                 \
+    template<typename IMakeCut, typename IReadCut, typename ITransposeColumns, typename IDeduplicate,                \
+             typename ICollectCandidates, typename IChooseCandidate, typename ITryWriteCandidate, typename ICoolNode>
+#define SYNTHESIS_PERTURBER                                                                                          \
+    synthesis_perturber<IMakeCut, IReadCut, ITransposeColumns, IDeduplicate, ICollectCandidates, IChooseCandidate,   \
+                        ITryWriteCandidate, ICoolNode>
 
 SYNTHESIS_PERTURBER_TEMPLATE
-SYNTHESIS_PERTURBER::synthesis_perturber(IMakeCut& make_cut, IReadCut& read_cut, IDeduplicate& deduplicate,
+SYNTHESIS_PERTURBER::synthesis_perturber(IMakeCut& make_cut, IReadCut& read_cut,
+                                         ITransposeColumns& transpose_columns, IDeduplicate& deduplicate,
                                          ICollectCandidates& collect_candidates,
                                          IChooseCandidate& choose_candidate,
                                          ITryWriteCandidate& try_write_candidate, ICoolNode& cool_node)
     : make_cut_(make_cut)
     , read_cut_(read_cut)
+    , transpose_columns_(transpose_columns)
     , deduplicate_(deduplicate)
     , collect_candidates_(collect_candidates)
     , choose_candidate_(choose_candidate)
@@ -59,8 +64,10 @@ bool SYNTHESIS_PERTURBER::perturb_synthesis(expression& model) {
     if (!made.has_value()) return false;
     const traced_cut traced = read_cut_.read_cut(made.value());
     std::vector<example> rows;
-    for (const cut_row& row : traced.rows)
-        rows.push_back(row.example);
+    for (const cut_row& row : traced.rows) {
+        const std::vector<example> transposed = transpose_columns_.transpose_columns(row.seen);
+        rows.insert(rows.end(), transposed.begin(), transposed.end());
+    }
     std::vector<std::shared_ptr<const function_definition>> candidates;
     if (!rows.empty())
         candidates = collect_candidates_.collect_candidates(traced.signature, deduplicate_.deduplicate(rows));

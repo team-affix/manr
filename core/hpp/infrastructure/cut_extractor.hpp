@@ -18,9 +18,9 @@
 
 // Extracts a cut into a helper, with no evaluation: a law, the mirror image of inlining a call. The cut's syntax
 // moves into a new expression and a call to it takes its place; in every evaluation of the cut's expression, none
-// excepted since nothing is removed, the interior's records move into an evaluation of the helper. Each row then
-// spends one call more, and its trace record that many steps more. Returns the helper's definition, or null, changing
-// nothing, when a trace record does not have a step left for each of its rows.
+// excepted since nothing is removed, the interior's records move into an evaluation of the helper. Each evaluation
+// then spends one call more on each of its rows, and its trace record that many steps more. Returns the helper's
+// definition, or null, changing nothing, when a trace record does not have a step left for each such evaluation.
 template<typename IFindRegion, typename IFindSignature, typename IGetRecords, typename IFindEvaluations,
          typename IReadRows, typename IFindSlack, typename IExtractSyntax, typename IExtractRecords,
          typename IGetSteps, typename ISetSteps>

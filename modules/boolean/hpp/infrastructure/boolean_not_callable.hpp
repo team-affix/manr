@@ -3,11 +3,12 @@
 
 #include <cstddef>
 #include <vector>
+#include "value_objects/columns.hpp"
 #include "value_objects/evaluation.hpp"
 
-// The callable of `not`.
+// The callable of `not`, on every row at once.
 struct boolean_not_callable {
-    bool operator()(record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) const;
+    std::vector<bool> operator()(record& owner, size_t& remaining_steps, const columns& arguments) const;
 };
 
 #endif

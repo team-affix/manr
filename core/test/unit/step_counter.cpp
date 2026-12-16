@@ -10,15 +10,15 @@ struct StepCounterTest : public ::testing::Test {
 
     // An evaluation (its expression is not read) with one record per given step count.
     std::unique_ptr<evaluation> make_evaluation(std::vector<record> records) {
-        std::unique_ptr<evaluation> made =
-            std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
+        std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
+            evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}});
         node_id id = 0;
         for (record& inner : records)
             made->records.emplace(id++, std::move(inner));
         return made;
     }
     record make_record(size_t steps) {
-        return record{.output = {}, .steps = steps, .evaluations = {}};
+        return record{.outputs = {}, .steps = steps, .evaluations = {}};
     }
 };
 
@@ -70,4 +70,13 @@ TEST_F(StepCounterTest, StepsAreCountedAllTheWayDown) {
     record counted = make_record(1);
     counted.evaluations.push_back(make_evaluation(std::move(top)));
     EXPECT_EQ(sut.count_steps(counted), 10u);
+}
+
+TEST_F(StepCounterTest, StepsArePerRowSoManyRowsCountNoMoreThanOne) {
+    record counted{.outputs = {true, false, true, false}, .steps = 1, .evaluations = {}};
+    std::vector<record> inner;
+    inner.push_back(record{.outputs = {false, true, false, true}, .steps = 2, .evaluations = {}});
+    counted.evaluations.push_back(make_evaluation(std::move(inner)));
+    counted.evaluations.back()->arguments = columns{.row_count = 4, .bits = {{true, true, false, false}}};
+    EXPECT_EQ(sut.count_steps(counted), 3u);
 }

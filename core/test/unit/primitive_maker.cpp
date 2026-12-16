@@ -7,22 +7,28 @@
 
 namespace {
 
-// The domain's callable gives its first argument and not its second, and notes what it was handed.
+// The domain's callable gives its first argument and not its second on every row, and notes what it was handed.
+// `arguments` is four rows covering every pair of bits.
 struct PrimitiveMakerTest : public ::testing::Test {
     primitive_maker sut;
 
     size_t calls = 0;
     size_t steps_seen = 0;
     record* owner_seen = nullptr;
+    std::vector<columns> arguments_seen;
     function_definition::callable_t and_not = [this](record& owner, size_t& remaining_steps,
-                                                     const std::vector<bool>& arguments) {
+                                                     const columns& arguments) {
         ++calls;
         steps_seen = remaining_steps;
         owner_seen = &owner;
-        return arguments[0] && !arguments[1];
+        arguments_seen.push_back(arguments);
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = arguments.bits[0][row] && !arguments.bits[1][row];
+        return given;
     };
-    record owner{.output = false, .steps = 0, .evaluations = {}};
-    std::vector<bool> arguments{true, false};
+    record owner{.outputs = {}, .steps = 0, .evaluations = {}};
+    columns arguments{.row_count = 4, .bits = {{false, false, true, true}, {false, true, false, true}}};
 };
 
 }
@@ -40,10 +46,13 @@ TEST_F(PrimitiveMakerTest, ThePrimitiveHasNoExpression) {
 TEST_F(PrimitiveMakerTest, CallingThePrimitiveRunsTheDomainsCallableOnTheArguments) {
     const std::shared_ptr<const function_definition> made = sut.make_primitive("and_not", 2, and_not);
     size_t remaining_steps = 5;
-    EXPECT_TRUE(made->callable(owner, remaining_steps, arguments));
-    EXPECT_FALSE(made->callable(owner, remaining_steps, std::vector<bool>{true, true}));
+    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), (std::vector<bool>{false, false, true, false}));
+    EXPECT_EQ(made->callable(owner, remaining_steps, columns{.row_count = 1, .bits = {{true}, {true}}}),
+              (std::vector<bool>{false}));
     EXPECT_EQ(calls, 2u);
     EXPECT_EQ(owner_seen, &owner);
+    ASSERT_EQ(arguments_seen.size(), 2u);
+    EXPECT_EQ(arguments_seen[0], arguments);
 }
 
 TEST_F(PrimitiveMakerTest, CallingThePrimitiveChargesOneStepFirst) {

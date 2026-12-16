@@ -14,9 +14,9 @@ struct EvaluationFinderTest : public ::testing::Test {
         std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {1}, .nodes = {}});
     std::shared_ptr<const expression> other =
         std::make_shared<const expression>(expression{.parameter_count = 0, .roots = {5}, .nodes = {}});
-    record from{.output = {}, .steps = 0, .evaluations = {}};
+    record from{.outputs = {}, .steps = 0, .evaluations = {}};
 
-    static record make_record() { return record{.output = {}, .steps = 0, .evaluations = {}}; }
+    static record make_record() { return record{.outputs = {}, .steps = 0, .evaluations = {}}; }
     static evaluation* add_evaluation(record& owner, std::shared_ptr<const expression> evaluated) {
         owner.evaluations.push_back(std::make_unique<evaluation>(
             evaluation{.expression = std::move(evaluated), .arguments = {}, .records = {}, .owners = {}}));

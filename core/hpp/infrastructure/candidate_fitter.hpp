@@ -15,18 +15,18 @@
 #include "value_objects/replacement.hpp"
 #include "value_objects/traced_cut.hpp"
 
-// Shows that a candidate can replace a cut, without touching the model: the candidate is called on what the cut saw
-// in every row and must give what the cut gave. Each trace record has one counter for all of its rows: its slack plus
-// the steps the cut's interior took there, so the candidate may spend what the cut frees and what the record had
-// left, and no more. A candidate can run the cut's expression again, through a function it is handed; those
-// evaluations hold the cut too, so the candidate is called on them as well, under the same counter, which first gets
-// back what their interiors took. That refund comes after the call that made them, so a candidate that only fits
-// once it is refunded is refused: the counter is conservative, never generous. Returns nothing if the candidate has
-// the wrong number of inputs, would make a cycle, disagrees anywhere, or runs out of steps.
-template<typename IDetectCycle, typename IFindSlack, typename IFitExample, typename IFindEvaluations,
+// Shows that a candidate can replace a cut, without touching the model: the candidate is called on what the cut saw in
+// every row, all the rows of one evaluation at once, and must give what the cut gave. Each trace record has one counter
+// for all of its rows: its slack plus the steps the cut's interior took there, so the candidate may spend what the cut
+// frees and what the record had left, and no more. A candidate can run the cut's expression again, through a function
+// it is handed; those evaluations hold the cut too, so the candidate is called on them as well, under the same counter,
+// which first gets back what their interiors took. That refund comes after the call that made them, so a candidate that
+// only fits once it is refunded is refused: the counter is conservative, never generous. Returns nothing if the
+// candidate has the wrong number of inputs, would make a cycle, disagrees anywhere, or runs out of steps.
+template<typename IDetectCycle, typename IFindSlack, typename IFitColumns, typename IFindEvaluations,
          typename IReadRows>
 struct candidate_fitter {
-    candidate_fitter(IDetectCycle& detect_cycle, IFindSlack& find_slack, IFitExample& fit_example,
+    candidate_fitter(IDetectCycle& detect_cycle, IFindSlack& find_slack, IFitColumns& fit_columns,
                      IFindEvaluations& find_evaluations, IReadRows& read_rows);
     std::optional<replacement> fit_candidate(const traced_cut& traced,
                                              std::shared_ptr<const function_definition> candidate) const;
@@ -35,22 +35,22 @@ private:
 
     IDetectCycle& detect_cycle_;
     IFindSlack& find_slack_;
-    IFitExample& fit_example_;
+    IFitColumns& fit_columns_;
     IFindEvaluations& find_evaluations_;
     IReadRows& read_rows_;
 };
 
 #define CANDIDATE_FITTER_TEMPLATE                                                                          \
-    template<typename IDetectCycle, typename IFindSlack, typename IFitExample, typename IFindEvaluations, \
+    template<typename IDetectCycle, typename IFindSlack, typename IFitColumns, typename IFindEvaluations, \
              typename IReadRows>
-#define CANDIDATE_FITTER candidate_fitter<IDetectCycle, IFindSlack, IFitExample, IFindEvaluations, IReadRows>
+#define CANDIDATE_FITTER candidate_fitter<IDetectCycle, IFindSlack, IFitColumns, IFindEvaluations, IReadRows>
 
 CANDIDATE_FITTER_TEMPLATE
-CANDIDATE_FITTER::candidate_fitter(IDetectCycle& detect_cycle, IFindSlack& find_slack, IFitExample& fit_example,
+CANDIDATE_FITTER::candidate_fitter(IDetectCycle& detect_cycle, IFindSlack& find_slack, IFitColumns& fit_columns,
                                    IFindEvaluations& find_evaluations, IReadRows& read_rows)
     : detect_cycle_(detect_cycle)
     , find_slack_(find_slack)
-    , fit_example_(fit_example)
+    , fit_columns_(fit_columns)
     , find_evaluations_(find_evaluations)
     , read_rows_(read_rows) {}
 
@@ -72,10 +72,11 @@ std::optional<replacement> CANDIDATE_FITTER::fit_candidate(
     return fitted;
 }
 
-// Fits the candidate on one row, then on the rows of the cut's expression that its call evaluated.
+// Fits the candidate on one cut row (one evaluation, all of its rows at once), then on the rows of the cut's expression
+// that its call evaluated.
 CANDIDATE_FITTER_TEMPLATE
 bool CANDIDATE_FITTER::fit_row(replacement& fitted, const cut_row& row, size_t& counter) const {
-    std::optional<record> call = fit_example_.fit_example(*fitted.candidate, row.example, counter);
+    std::optional<record> call = fit_columns_.fit_columns(*fitted.candidate, row.seen, counter);
     if (!call.has_value()) return false;
     const std::vector<cut_row> nested = read_rows_.read_rows(
         fitted.cut, fitted.region, *row.trace_record,

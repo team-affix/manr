@@ -13,27 +13,29 @@ using ::testing::_;
 using ::testing::NiceMock;
 
 struct MockEvaluate {
-    MOCK_METHOD(std::unique_ptr<evaluation>, evaluate,
-                (std::shared_ptr<const expression>, std::vector<bool>, size_t&), (const));
+    MOCK_METHOD(std::unique_ptr<evaluation>, evaluate, (std::shared_ptr<const expression>, columns, size_t&),
+                (const));
 };
 
-// e(x0, x1) has its root at node 5.
+// e(x0, x1) has its root at node 5. By default its evaluation gives true on every row it is handed.
 struct DefinitionMakerTest : public ::testing::Test {
     NiceMock<MockEvaluate> evaluate;
     definition_maker<NiceMock<MockEvaluate>> sut{evaluate};
 
     std::shared_ptr<expression> e =
         std::make_shared<expression>(expression{.parameter_count = 2, .roots = {5}, .nodes = {}});
-    record owner{.output = false, .steps = 0, .evaluations = {}};
-    std::vector<bool> arguments{true, false};
+    record owner{.outputs = {}, .steps = 0, .evaluations = {}};
+    columns arguments{.row_count = 3, .bits = {{true, false, true}, {false, false, true}}};
 
     void SetUp() override {
         ON_CALL(evaluate, evaluate(_, _, _))
-            .WillByDefault([](std::shared_ptr<const expression> evaluated, std::vector<bool> values, size_t&) {
+            .WillByDefault([](std::shared_ptr<const expression> evaluated, columns values, size_t&) {
+                const size_t row_count = values.row_count;
                 std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
                     evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}, .owners = {}});
-                made->records.emplace(evaluated->roots.front(),
-                                      record{.output = true, .steps = 0, .evaluations = {}});
+                made->records.emplace(evaluated->roots.front(), record{.outputs = std::vector<bool>(row_count, true),
+                                                                       .steps = 0,
+                                                                       .evaluations = {}});
                 return made;
             });
     }
@@ -56,14 +58,15 @@ TEST_F(DefinitionMakerTest, TheDefinitionTakesAsManyBitsAsTheExpression) {
 TEST_F(DefinitionMakerTest, CallingTheDefinitionEvaluatesTheExpressionOnTheArguments) {
     const std::shared_ptr<const function_definition> made = sut.make_definition("f", e);
     size_t remaining_steps = 10;
-    EXPECT_CALL(evaluate, evaluate(std::shared_ptr<const expression>(e), std::vector<bool>{true, false}, _))
-        .WillOnce([](std::shared_ptr<const expression> evaluated, std::vector<bool> values, size_t&) {
+    EXPECT_CALL(evaluate, evaluate(std::shared_ptr<const expression>(e), arguments, _))
+        .WillOnce([](std::shared_ptr<const expression> evaluated, columns values, size_t&) {
             std::unique_ptr<evaluation> made_evaluation = std::make_unique<evaluation>(
                 evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}, .owners = {}});
-            made_evaluation->records.emplace(5, record{.output = false, .steps = 0, .evaluations = {}});
+            made_evaluation->records.emplace(
+                5, record{.outputs = {false, true, false}, .steps = 0, .evaluations = {}});
             return made_evaluation;
         });
-    EXPECT_FALSE(made->callable(owner, remaining_steps, arguments));
+    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), (std::vector<bool>{false, true, false}));
     EXPECT_EQ(owner.evaluations.size(), 1u);
 }
 
@@ -71,16 +74,27 @@ TEST_F(DefinitionMakerTest, CallingTheDefinitionChargesOneStepToTheRecordAndTheC
     const std::shared_ptr<const function_definition> made = sut.make_definition("f", e);
     size_t remaining_steps = 10;
     EXPECT_CALL(evaluate, evaluate(_, _, _))
-        .WillOnce([](std::shared_ptr<const expression> evaluated, std::vector<bool>, size_t& remaining) {
+        .WillOnce([](std::shared_ptr<const expression> evaluated, columns values, size_t& remaining) {
             EXPECT_EQ(remaining, 9u);
-            std::unique_ptr<evaluation> made_evaluation =
-                std::make_unique<evaluation>(evaluation{.expression = evaluated, .arguments = {}, .records = {}, .owners = {}});
-            made_evaluation->records.emplace(5, record{.output = true, .steps = 0, .evaluations = {}});
+            std::unique_ptr<evaluation> made_evaluation = std::make_unique<evaluation>(
+                evaluation{.expression = evaluated, .arguments = values, .records = {}, .owners = {}});
+            made_evaluation->records.emplace(
+                5, record{.outputs = std::vector<bool>(values.row_count, true), .steps = 0, .evaluations = {}});
             return made_evaluation;
         });
     made->callable(owner, remaining_steps, arguments);
     EXPECT_EQ(owner.steps, 1u);
     EXPECT_EQ(remaining_steps, 9u);
+}
+
+TEST_F(DefinitionMakerTest, AnExpressionWithNoParametersIsEvaluatedOnTheRowCountItIsHanded) {
+    const std::shared_ptr<expression> nullary =
+        std::make_shared<expression>(expression{.parameter_count = 0, .roots = {5}, .nodes = {}});
+    const std::shared_ptr<const function_definition> made = sut.make_definition("c", nullary);
+    size_t remaining_steps = 10;
+    const columns no_arguments{.row_count = 4, .bits = {}};
+    EXPECT_CALL(evaluate, evaluate(_, no_arguments, _));
+    EXPECT_EQ(made->callable(owner, remaining_steps, no_arguments), std::vector<bool>(4, true));
 }
 
 TEST_F(DefinitionMakerTest, WithNoStepLeftCallingTheDefinitionThrowsWithoutEvaluating) {
@@ -97,5 +111,5 @@ TEST_F(DefinitionMakerTest, TheDefinitionKeepsItsExpressionAlive) {
     e.reset();
     EXPECT_FALSE(watched.expired());
     size_t remaining_steps = 10;
-    EXPECT_TRUE(made->callable(owner, remaining_steps, arguments));
+    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), (std::vector<bool>{true, true, true}));
 }

@@ -17,6 +17,8 @@
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/candidate_writer.hpp"
+#include "infrastructure/column_fitter.hpp"
+#include "infrastructure/column_transposer.hpp"
 #include "infrastructure/cut_copier.hpp"
 #include "infrastructure/cut_extractor.hpp"
 #include "infrastructure/cut_index.hpp"
@@ -27,7 +29,7 @@
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/example_deduplicator.hpp"
-#include "infrastructure/example_fitter.hpp"
+#include "infrastructure/example_transposer.hpp"
 #include "infrastructure/expression_finder.hpp"
 #include "infrastructure/flat_heat_store.hpp"
 #include "infrastructure/gain_finder.hpp"
@@ -62,6 +64,7 @@
 #include "infrastructure/region_finder.hpp"
 #include "infrastructure/row_reader.hpp"
 #include "infrastructure/sample_fitter.hpp"
+#include "infrastructure/sample_transposer.hpp"
 #include "infrastructure/signature_finder.hpp"
 #include "infrastructure/size_counter.hpp"
 #include "infrastructure/slack_finder.hpp"
@@ -101,8 +104,8 @@ struct richter_manifest {
     struct slack_finder_t : slack_finder<trace, trace, step_counter> {
         using slack_finder<trace, trace, step_counter>::slack_finder;
     };
-    struct model_tracer_t : model_tracer<sample_fitter, trace, trace> {
-        using model_tracer<sample_fitter, trace, trace>::model_tracer;
+    struct model_tracer_t : model_tracer<sample_transposer, sample_fitter, trace, trace> {
+        using model_tracer<sample_transposer, sample_fitter, trace, trace>::model_tracer;
     };
     struct row_reader_t : row_reader<step_counter> {
         using row_reader<step_counter>::row_reader;
@@ -111,8 +114,8 @@ struct richter_manifest {
         using cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>::cut_reader;
     };
     struct candidate_fitter_t
-        : candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t> {
-        using candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder,
+        : candidate_fitter<cycle_detector, slack_finder_t, column_fitter, evaluation_finder, row_reader_t> {
+        using candidate_fitter<cycle_detector, slack_finder_t, column_fitter, evaluation_finder,
                                row_reader_t>::candidate_fitter;
     };
     struct node_replacer_t : node_replacer<reach_store, reach_store, reach_store> {
@@ -175,22 +178,25 @@ struct richter_manifest {
                                               name_maker>::boolean_enumerating_synthesizer;
     };
     struct helper_synthesizer_t
-        : boolean_helper_synthesizer<vocabulary_store, term_writer_t, definition_maker_t, name_maker> {
-        using boolean_helper_synthesizer<vocabulary_store, term_writer_t, definition_maker_t,
+        : boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t,
+                                     name_maker> {
+        using boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t,
                                          name_maker>::boolean_helper_synthesizer;
     };
     struct random_synthesizer_t
-        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, definition_maker_t, name_maker> {
-        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, definition_maker_t,
+        : boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
+                                     name_maker> {
+        using boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
                                          name_maker>::boolean_random_synthesizer;
     };
     struct candidate_collector_t : candidate_collector<synthesizer_registry> {
         using candidate_collector<synthesizer_registry>::candidate_collector;
     };
-    struct model_synthesizer_t : model_synthesizer<example_deduplicator, candidate_collector_t, example_fitter,
-                                                   size_counter_t, term_reader_t, term_writer_t, definition_maker_t> {
-        using model_synthesizer<example_deduplicator, candidate_collector_t, example_fitter, size_counter_t,
-                                term_reader_t, term_writer_t, definition_maker_t>::model_synthesizer;
+    struct model_synthesizer_t
+        : model_synthesizer<example_deduplicator, candidate_collector_t, example_transposer, column_fitter,
+                            size_counter_t, term_reader_t, term_writer_t, definition_maker_t> {
+        using model_synthesizer<example_deduplicator, candidate_collector_t, example_transposer, column_fitter,
+                                size_counter_t, term_reader_t, term_writer_t, definition_maker_t>::model_synthesizer;
     };
     struct candidate_writer_t
         : candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t> {
@@ -209,10 +215,11 @@ struct richter_manifest {
         using random_cut_maker<reach_store, reach_store, flat_heat_store, random_source>::random_cut_maker;
     };
     struct synthesis_perturber_t
-        : synthesis_perturber<random_cut_maker_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                              candidate_chooser_t, candidate_writer_t, node_cooler_t> {
-        using synthesis_perturber<random_cut_maker_t, cut_reader_t, example_deduplicator, candidate_collector_t,
-                                  candidate_chooser_t, candidate_writer_t, node_cooler_t>::synthesis_perturber;
+        : synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+                              candidate_collector_t, candidate_chooser_t, candidate_writer_t, node_cooler_t> {
+        using synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+                                  candidate_collector_t, candidate_chooser_t, candidate_writer_t,
+                                  node_cooler_t>::synthesis_perturber;
     };
     struct record_extractor_t : record_extractor<record_replacer> {
         using record_extractor<record_replacer>::record_extractor;
@@ -246,9 +253,9 @@ struct richter_manifest {
                              wired_call_maker_t, candidate_writer_t, name_maker>::helper_creator;
     };
     struct helper_reuser_t
-        : helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, example_deduplicator, helper_synthesizer_t,
-                        gain_finder_t, candidate_writer_t> {
-        using helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, example_deduplicator,
+        : helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+                        helper_synthesizer_t, gain_finder_t, candidate_writer_t> {
+        using helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
                             helper_synthesizer_t, gain_finder_t, candidate_writer_t>::helper_reuser;
     };
     struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, random_source> {
@@ -296,7 +303,10 @@ struct richter_manifest {
     trace trace_;
     step_counter step_counter_;
     slack_finder_t slack_finder_;
-    example_fitter example_fitter_;
+    sample_transposer sample_transposer_;
+    example_transposer example_transposer_;
+    column_transposer column_transposer_;
+    column_fitter column_fitter_;
     sample_fitter sample_fitter_;
     model_tracer_t model_tracer_;
     region_finder region_finder_;
@@ -367,7 +377,7 @@ struct richter_manifest {
     model_printer model_printer_;
     best_model_store best_model_store_;
     model_searcher_t model_searcher_;
-    accuracy_measurer accuracy_measurer_;
+    accuracy_measurer<sample_transposer> accuracy_measurer_;
 };
 
 #endif

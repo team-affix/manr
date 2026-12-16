@@ -9,8 +9,9 @@
 
 namespace {
 
-// model(x0, x1) has two roots: node 3 gives x0 and x1, node 4 gives x0 or x1. Its callable charges four steps to its
-// call and makes there an evaluation holding only the roots' records.
+// model(x0, x1) has two roots: node 3 gives x0 and x1, node 4 gives x0 or x1, on every row. Its callable charges four
+// steps to its call and makes there an evaluation holding only the roots' records, and returns its first root's bits.
+// `seen` is three rows, each different, that the model fits.
 struct SampleFitterTest : public ::testing::Test {
     sample_fitter sut;
 
@@ -20,18 +21,24 @@ struct SampleFitterTest : public ::testing::Test {
         remaining_steps -= 4;
         owner.steps += 4;
     }
+    std::vector<columns> handed_arguments;
     function_definition model{
         .name = "model",
         .parameter_count = 2,
         .callable =
-            [this](record& owner, size_t& remaining_steps, const std::vector<bool>& arguments) {
+            [this](record& owner, size_t& remaining_steps, const columns& arguments) {
                 charge(owner, remaining_steps);
-                std::unique_ptr<evaluation> made =
-                    std::make_unique<evaluation>(evaluation{.expression = body, .arguments = arguments, .records = {}, .owners = {}});
-                const bool both = arguments[0] && arguments[1];
-                const bool either = arguments[0] || arguments[1];
-                made->records.emplace(3, record{.output = both, .steps = 1, .evaluations = {}});
-                made->records.emplace(4, record{.output = either, .steps = 1, .evaluations = {}});
+                handed_arguments.push_back(arguments);
+                std::vector<bool> both(arguments.row_count);
+                std::vector<bool> either(arguments.row_count);
+                for (size_t row = 0; row < arguments.row_count; ++row) {
+                    both[row] = arguments.bits[0][row] && arguments.bits[1][row];
+                    either[row] = arguments.bits[0][row] || arguments.bits[1][row];
+                }
+                std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
+                    evaluation{.expression = body, .arguments = arguments, .records = {}, .owners = {}});
+                made->records.emplace(3, record{.outputs = both, .steps = 1, .evaluations = {}});
+                made->records.emplace(4, record{.outputs = either, .steps = 1, .evaluations = {}});
                 owner.evaluations.push_back(std::move(made));
                 return both;
             },
@@ -39,7 +46,7 @@ struct SampleFitterTest : public ::testing::Test {
     function_definition abandoned{
         .name = "abandoned",
         .parameter_count = 2,
-        .callable = [](record& owner, size_t& remaining_steps, const std::vector<bool>&) -> bool {
+        .callable = [](record& owner, size_t& remaining_steps, const columns&) -> std::vector<bool> {
             charge(owner, remaining_steps);
             throw evaluation_failure{.reason = evaluation_failure::reason_t::step_budget_exhausted};
         },
@@ -47,55 +54,80 @@ struct SampleFitterTest : public ::testing::Test {
     function_definition broken{
         .name = "broken",
         .parameter_count = 2,
-        .callable = [](record&, size_t&, const std::vector<bool>&) -> bool { throw std::logic_error("broken"); },
+        .callable = [](record&, size_t&, const columns&) -> std::vector<bool> { throw std::logic_error("broken"); },
         .expression = body};
-    sample seen{.inputs = {true, false}, .outputs = {false, true}};
+    // Rows (1, 0), (1, 1), (0, 0): both gives 0, 1, 0 and either 1, 1, 0.
+    sample_columns seen{.inputs = columns{.row_count = 3, .bits = {{true, true, false}, {false, true, false}}},
+                        .outputs = columns{.row_count = 3, .bits = {{false, true, false}, {true, true, false}}}};
     size_t remaining_steps = 20;
 };
 
 }
 
-TEST_F(SampleFitterTest, ItReturnsTheRecordOfTheCallWhenEveryRootAgrees) {
-    const std::optional<record> fitted = sut.fit_sample(model, seen, remaining_steps);
+TEST_F(SampleFitterTest, ItReturnsTheRecordOfTheCallWhenEveryRootAgreesOnEveryRow) {
+    const std::optional<record> fitted = sut.fit_samples(model, seen, remaining_steps);
     ASSERT_TRUE(fitted.has_value());
     EXPECT_EQ(fitted.value().steps, 4u);
     ASSERT_EQ(fitted.value().evaluations.size(), 1u);
     EXPECT_EQ(fitted.value().evaluations[0]->expression, body);
 }
 
-TEST_F(SampleFitterTest, TheRecordsOutputIsTheFirstRootsBit) {
-    const sample all{.inputs = {true, true}, .outputs = {true, true}};
-    const std::optional<record> fitted = sut.fit_sample(model, all, remaining_steps);
+TEST_F(SampleFitterTest, TheModelIsCalledOnceOnTheInputColumnsOfEverySample) {
+    sut.fit_samples(model, seen, remaining_steps);
+    EXPECT_EQ(handed_arguments, (std::vector<columns>{seen.inputs}));
+}
+
+TEST_F(SampleFitterTest, TheRecordsOutputsAreTheFirstRootsBitsOnEveryRow) {
+    const std::optional<record> fitted = sut.fit_samples(model, seen, remaining_steps);
     ASSERT_TRUE(fitted.has_value());
-    EXPECT_TRUE(fitted.value().output);
+    EXPECT_EQ(fitted.value().outputs, (std::vector<bool>{false, true, false}));
+}
+
+TEST_F(SampleFitterTest, OneSampleFitsOnItsOwn) {
+    const sample_columns one{.inputs = columns{.row_count = 1, .bits = {{true}, {true}}},
+                             .outputs = columns{.row_count = 1, .bits = {{true}, {true}}}};
+    const std::optional<record> fitted = sut.fit_samples(model, one, remaining_steps);
+    ASSERT_TRUE(fitted.has_value());
+    EXPECT_EQ(fitted.value().outputs, (std::vector<bool>{true}));
 }
 
 TEST_F(SampleFitterTest, TheCounterKeepsWhatTheCallSpent) {
-    sut.fit_sample(model, seen, remaining_steps);
+    sut.fit_samples(model, seen, remaining_steps);
     EXPECT_EQ(remaining_steps, 16u);
 }
 
 TEST_F(SampleFitterTest, ADifferentFirstOutputGivesNothingButTheCounterKeepsWhatWasSpent) {
-    const sample contradicted{.inputs = {true, false}, .outputs = {true, true}};
-    EXPECT_FALSE(sut.fit_sample(model, contradicted, remaining_steps).has_value());
+    seen.outputs.bits[0][0] = true;
+    EXPECT_FALSE(sut.fit_samples(model, seen, remaining_steps).has_value());
     EXPECT_EQ(remaining_steps, 16u);
 }
 
 TEST_F(SampleFitterTest, ADifferentLaterOutputGivesNothing) {
-    const sample contradicted{.inputs = {true, false}, .outputs = {false, false}};
-    EXPECT_FALSE(sut.fit_sample(model, contradicted, remaining_steps).has_value());
+    seen.outputs.bits[1][0] = false;
+    EXPECT_FALSE(sut.fit_samples(model, seen, remaining_steps).has_value());
+}
+
+TEST_F(SampleFitterTest, ADifferentBitOnTheLastRowAloneGivesNothing) {
+    seen.outputs.bits[1][2] = true;
+    EXPECT_FALSE(sut.fit_samples(model, seen, remaining_steps).has_value());
 }
 
 TEST_F(SampleFitterTest, EachRootIsComparedWithTheOutputOfItsPlace) {
-    const sample swapped{.inputs = {true, false}, .outputs = {true, false}};
-    EXPECT_FALSE(sut.fit_sample(model, swapped, remaining_steps).has_value());
+    std::swap(seen.outputs.bits[0], seen.outputs.bits[1]);
+    EXPECT_FALSE(sut.fit_samples(model, seen, remaining_steps).has_value());
+}
+
+TEST_F(SampleFitterTest, EachRowIsComparedWithItsOwnOutputs) {
+    // The rows' outputs, reversed: right bits in every column, but on the wrong rows.
+    seen.outputs.bits = {{false, true, false}, {false, true, true}};
+    EXPECT_FALSE(sut.fit_samples(model, seen, remaining_steps).has_value());
 }
 
 TEST_F(SampleFitterTest, AnAbandonedCallGivesNothing) {
-    EXPECT_FALSE(sut.fit_sample(abandoned, seen, remaining_steps).has_value());
+    EXPECT_FALSE(sut.fit_samples(abandoned, seen, remaining_steps).has_value());
     EXPECT_EQ(remaining_steps, 16u);
 }
 
 TEST_F(SampleFitterTest, AnErrorThatIsNotAnEvaluationFailureComesThrough) {
-    EXPECT_THROW(sut.fit_sample(broken, seen, remaining_steps), std::logic_error);
+    EXPECT_THROW(sut.fit_samples(broken, seen, remaining_steps), std::logic_error);
 }

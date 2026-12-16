@@ -23,7 +23,7 @@ struct SlackFinderTest : public ::testing::Test {
     MockGetSteps get_steps;
     MockCountSteps count_steps;
     slack_finder<MockGetBudget, MockGetSteps, MockCountSteps> sut{get_budget, get_steps, count_steps};
-    record root{.output = {}, .steps = 0, .evaluations = {}};
+    record root{.outputs = {}, .steps = 0, .evaluations = {}};
 };
 
 }

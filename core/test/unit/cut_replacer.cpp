@@ -30,9 +30,10 @@ struct MockSetSteps {
     MOCK_METHOD(void, set_steps, (const record&, size_t));
 };
 
-// A replacement with two rows; the first row's call record gives true and the second's false. The syntax replacer
-// answers call node 100 with param node 101. The record replacer keeps the output of each call record it is handed.
-// The first row is under the first trace record, the second under the second; a record's count is its own steps.
+// A replacement with two rows, each an evaluation of three data rows; the first row's call record gives the column
+// 1, 0, 1 and the second's 0, 1, 1. The syntax replacer answers call node 100 with param node 101. The record replacer
+// keeps the outputs column of each call record it is handed. The first row is under the first trace record, the
+// second under the second; a record's count is its own steps.
 struct CutReplacerTest : public ::testing::Test {
     NiceMock<MockReplaceSyntax> replace_syntax;
     NiceMock<MockReplaceRecords> replace_records;
@@ -51,15 +52,15 @@ struct CutReplacerTest : public ::testing::Test {
     cut_call call{.call_node = 100, .param_nodes = {101}};
     evaluation first{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     evaluation second{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
-    record first_root{.output = false, .steps = 0, .evaluations = {}};
-    record second_root{.output = false, .steps = 0, .evaluations = {}};
-    std::vector<bool> placed_outputs;
+    record first_root{.outputs = {}, .steps = 0, .evaluations = {}};
+    record second_root{.outputs = {}, .steps = 0, .evaluations = {}};
+    std::vector<std::vector<bool>> placed_outputs;
 
     void SetUp() override {
         ON_CALL(replace_syntax, replace_syntax(_, _, _)).WillByDefault(Return(call));
         ON_CALL(replace_records, replace_records(_, _, _, _))
             .WillByDefault([this](evaluation&, const cut_region&, const cut_call&, record call_record) {
-                placed_outputs.push_back(call_record.output);
+                placed_outputs.push_back(call_record.outputs);
                 return std::vector<record>{};
             });
         ON_CALL(count_steps, count_steps(_)).WillByDefault([](const record& counted) { return counted.steps; });
@@ -68,10 +69,12 @@ struct CutReplacerTest : public ::testing::Test {
         replacement written{.cut = replaced, .region = region, .candidate = candidate, .rows = {}};
         written.rows.push_back(replacement_row{.evaluation = &first,
                                                .trace_record = &first_root,
-                                               .call = record{.output = true, .steps = 4, .evaluations = {}}});
+                                               .call = record{
+                                                   .outputs = {true, false, true}, .steps = 4, .evaluations = {}}});
         written.rows.push_back(replacement_row{.evaluation = &second,
                                                .trace_record = &second_root,
-                                               .call = record{.output = false, .steps = 1, .evaluations = {}}});
+                                               .call = record{
+                                                   .outputs = {false, true, true}, .steps = 1, .evaluations = {}}});
         return written;
     }
 };
@@ -93,7 +96,7 @@ TEST_F(CutReplacerTest, EveryRowsRecordsAreReplacedWithTheCallAfterTheSyntax) {
 
 TEST_F(CutReplacerTest, EachRowIsHandedItsOwnCallRecordInTheReplacementsOrder) {
     sut.replace_cut(make_replacement());
-    EXPECT_EQ(placed_outputs, (std::vector<bool>{true, false}));
+    EXPECT_EQ(placed_outputs, (std::vector<std::vector<bool>>{{true, false, true}, {false, true, true}}));
 }
 
 TEST_F(CutReplacerTest, AReplacementWithNoRowsOnlyReplacesTheSyntax) {
@@ -106,13 +109,13 @@ TEST_F(CutReplacerTest, AReplacementWithNoRowsOnlyReplacesTheSyntax) {
 TEST_F(CutReplacerTest, EachRowsTraceRecordTakesTheCallsStepsInsteadOfTheRecordsTakenOut) {
     EXPECT_CALL(replace_records, replace_records(Ref(first), _, _, _)).WillOnce([] {
         std::vector<record> taken;
-        taken.push_back(record{.output = false, .steps = 2, .evaluations = {}});
-        taken.push_back(record{.output = false, .steps = 3, .evaluations = {}});
+        taken.push_back(record{.outputs = {}, .steps = 2, .evaluations = {}});
+        taken.push_back(record{.outputs = {}, .steps = 3, .evaluations = {}});
         return taken;
     });
     EXPECT_CALL(replace_records, replace_records(Ref(second), _, _, _)).WillOnce([] {
         std::vector<record> taken;
-        taken.push_back(record{.output = false, .steps = 5, .evaluations = {}});
+        taken.push_back(record{.outputs = {}, .steps = 5, .evaluations = {}});
         return taken;
     });
     ON_CALL(get_steps, get_steps(Ref(first_root))).WillByDefault(Return(20));
@@ -126,10 +129,10 @@ TEST_F(CutReplacerTest, ARowWhoseRecordsTakeAsManyStepsAsTheCallLeavesItsTraceRe
     replacement written{.cut = replaced, .region = region, .candidate = candidate, .rows = {}};
     written.rows.push_back(replacement_row{.evaluation = &first,
                                            .trace_record = &first_root,
-                                           .call = record{.output = true, .steps = 3, .evaluations = {}}});
+                                           .call = record{.outputs = {}, .steps = 3, .evaluations = {}}});
     EXPECT_CALL(replace_records, replace_records(_, _, _, _)).WillOnce([] {
         std::vector<record> taken;
-        taken.push_back(record{.output = false, .steps = 3, .evaluations = {}});
+        taken.push_back(record{.outputs = {}, .steps = 3, .evaluations = {}});
         return taken;
     });
     ON_CALL(get_steps, get_steps(Ref(first_root))).WillByDefault(Return(20));

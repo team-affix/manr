@@ -8,13 +8,13 @@
 #include <gtest/gtest.h>
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "infrastructure/column_fitter.hpp"
 #include "infrastructure/candidate_writer.hpp"
 #include "infrastructure/cut_reader.hpp"
 #include "infrastructure/cut_replacer.hpp"
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
-#include "infrastructure/example_fitter.hpp"
 #include "infrastructure/gain_finder.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/law_applier.hpp"
@@ -33,6 +33,7 @@
 #include "infrastructure/region_finder.hpp"
 #include "infrastructure/row_reader.hpp"
 #include "infrastructure/sample_fitter.hpp"
+#include "infrastructure/sample_transposer.hpp"
 #include "infrastructure/signature_finder.hpp"
 #include "infrastructure/slack_finder.hpp"
 #include "infrastructure/step_counter.hpp"
@@ -55,13 +56,14 @@ struct MockDraw {
 
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
+using bits_t = std::vector<bool>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
-using model_tracer_t = model_tracer<sample_fitter, trace, trace>;
+using model_tracer_t = model_tracer<sample_transposer, sample_fitter, trace, trace>;
 using slack_finder_t = slack_finder<trace, trace, step_counter>;
 using row_reader_t = row_reader<step_counter>;
 using cut_reader_t = cut_reader<region_finder, signature_finder, trace, evaluation_finder, row_reader_t>;
 using candidate_fitter_t =
-    candidate_fitter<cycle_detector, slack_finder_t, example_fitter, evaluation_finder, row_reader_t>;
+    candidate_fitter<cycle_detector, slack_finder_t, column_fitter, evaluation_finder, row_reader_t>;
 using node_replacer_t = node_replacer<reach_store, reach_store, reach_store>;
 using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
@@ -102,10 +104,11 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
+    sample_transposer transposer;
     sample_fitter sample_fitting;
-    example_fitter example_fitting;
+    column_fitter column_fitting;
     trace kept;
-    model_tracer_t tracer{sample_fitting, kept, kept};
+    model_tracer_t tracer{transposer, sample_fitting, kept, kept};
     step_counter steps;
     slack_finder_t slacks{kept, kept, steps};
     evaluation_finder evaluations;
@@ -114,7 +117,7 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     signature_finder signatures;
     row_reader_t rows{steps};
     cut_reader_t reader{regions, signatures, kept, evaluations, rows};
-    candidate_fitter_t candidate_fitting{cycles, slacks, example_fitting, evaluations, rows};
+    candidate_fitter_t candidate_fitting{cycles, slacks, column_fitting, evaluations, rows};
     syntax_replacer_t syntax_replacing{ids, nodes, node_indexing, node_unindexing, warming};
     record_replacer record_replacing;
     cut_replacer_t replacer{syntax_replacing, record_replacing, steps, kept, kept};
@@ -128,12 +131,24 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     law_matcher_t matcher{subtrees};
     law_applier_t sut{reach, reach, matcher, reader, term_writing, definitions, names, gains, writer, draw};
 
-    definition_t and_definition = primitives.make_primitive(
-        "and", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] && arguments[1]; });
-    definition_t or_definition = primitives.make_primitive(
-        "or", 2, [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] || arguments[1]; });
-    definition_t not_definition = primitives.make_primitive(
-        "not", 1, [](record&, size_t&, const std::vector<bool>& arguments) { return !arguments[0]; });
+    definition_t and_definition = primitives.make_primitive("and", 2, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = arguments.bits[0][row] && arguments.bits[1][row];
+        return outputs;
+    });
+    definition_t or_definition = primitives.make_primitive("or", 2, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = arguments.bits[0][row] || arguments.bits[1][row];
+        return outputs;
+    });
+    definition_t not_definition = primitives.make_primitive("not", 1, [](record&, size_t&, const columns& arguments) {
+        bits_t outputs(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            outputs[row] = !arguments.bits[0][row];
+        return outputs;
+    });
 
     // not(not(x)) → x, and(x, x) → x, and x → not(not(x)).
     law double_negation{.pattern = apply(not_definition, {apply(not_definition, {variable(0)})}),
@@ -183,12 +198,13 @@ struct LawApplierIntegrationTest : public ::testing::Test {
         ASSERT_TRUE(tracer.trace_model(*model, samples, step_budget));
         if (reach.get_callers(e.get()) == 0) model_indexing.index_model(*e);
     }
-    // The model's output on each row, as the kept trace holds it.
-    std::vector<bool> kept_outputs() {
-        std::vector<bool> outputs;
-        for (const record& root : kept.get_records())
-            outputs.push_back(root.output);
-        return outputs;
+    // The model's output on each row, as the kept trace holds it: the column of its one record for all the rows.
+    bits_t kept_outputs() {
+        if (kept.get_records().size() != 1) {
+            ADD_FAILURE() << kept.get_records().size() << " trace records";
+            return {};
+        }
+        return kept.get_records().front().outputs;
     }
     // Where the store lists a node of the model, for `draw` to give.
     size_t find_index(const expression_t& e, node_id id) {
@@ -248,15 +264,16 @@ struct LawApplierIntegrationTest : public ::testing::Test {
         EXPECT_EQ(kept_helpers, fresh_helpers);
     }
     // The kept trace must be what tracing the model afresh on the same samples gives: record for record, the same
-    // outputs, steps, evaluations (expression, arguments) and node IDs; and each root's kept step total must be a
-    // fresh count of it.
+    // output columns, steps, evaluations (expression, argument columns, owners) and node IDs, all the way down, every
+    // record with a bit for each row of its evaluation; and each root's kept step total must be a fresh count of it.
     void expect_trace_is_fresh() {
         trace fresh;
-        model_tracer_t fresh_tracer{sample_fitting, fresh, fresh};
+        model_tracer_t fresh_tracer{transposer, sample_fitting, fresh, fresh};
         ASSERT_TRUE(fresh_tracer.trace_model(*model, samples, kept.get_budget()));
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
+            EXPECT_EQ(kept_root.outputs.size(), samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -266,7 +283,7 @@ struct LawApplierIntegrationTest : public ::testing::Test {
         while (!pending.empty()) {
             const auto [kept_record, fresh_record] = pending.back();
             pending.pop_back();
-            EXPECT_EQ(kept_record->output, fresh_record->output);
+            EXPECT_EQ(kept_record->outputs, fresh_record->outputs);
             EXPECT_EQ(kept_record->steps, fresh_record->steps);
             ASSERT_EQ(kept_record->evaluations.size(), fresh_record->evaluations.size());
             for (size_t index = 0; index < fresh_record->evaluations.size(); ++index) {
@@ -279,6 +296,7 @@ struct LawApplierIntegrationTest : public ::testing::Test {
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_node->first, id);
+                    EXPECT_EQ(kept_node->second.outputs.size(), kept_evaluation.arguments.row_count);
                     pending.emplace_back(&kept_node->second, &fresh_node);
                     ++kept_node;
                 }

@@ -1,6 +1,9 @@
 #include "infrastructure/boolean_and_callable.hpp"
 
 
-bool boolean_and_callable::operator()(record&, size_t&, const std::vector<bool>& arguments) const {
-    return arguments[0] && arguments[1];
+std::vector<bool> boolean_and_callable::operator()(record&, size_t&, const columns& arguments) const {
+    std::vector<bool> given(arguments.row_count);
+    for (size_t row = 0; row < arguments.row_count; ++row)
+        given[row] = arguments.bits[0][row] && arguments.bits[1][row];
+    return given;
 }

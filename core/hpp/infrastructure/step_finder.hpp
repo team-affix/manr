@@ -17,16 +17,18 @@
 // cut sees and the outputs it gives there, and the rewrites read from the cut's own syntax, each weighed by its gain
 // and, if it gains, fitted by the one rule. The stopper decides whether the first gaining step is taken or every one
 // is weighed.
-template<typename IFindCuts, typename IReadCut, typename IDeduplicate, typename ICollectCandidates,
-         typename IRewriteCut, typename IFindGain, typename IFitCandidate, typename IStopSearch>
+template<typename IFindCuts, typename IReadCut, typename ITransposeColumns, typename IDeduplicate,
+         typename ICollectCandidates, typename IRewriteCut, typename IFindGain, typename IFitCandidate,
+         typename IStopSearch>
 struct step_finder {
-    step_finder(IFindCuts& find_cuts, IReadCut& read_cut, IDeduplicate& deduplicate,
-                ICollectCandidates& collect_candidates, IRewriteCut& rewrite_cut, IFindGain& find_gain,
-                IFitCandidate& fit_candidate, IStopSearch& stop_search);
+    step_finder(IFindCuts& find_cuts, IReadCut& read_cut, ITransposeColumns& transpose_columns,
+                IDeduplicate& deduplicate, ICollectCandidates& collect_candidates, IRewriteCut& rewrite_cut,
+                IFindGain& find_gain, IFitCandidate& fit_candidate, IStopSearch& stop_search);
     std::optional<step> find_step(expression& model) const;
 private:
     IFindCuts& find_cuts_;
     IReadCut& read_cut_;
+    ITransposeColumns& transpose_columns_;
     IDeduplicate& deduplicate_;
     ICollectCandidates& collect_candidates_;
     IRewriteCut& rewrite_cut_;
@@ -35,19 +37,22 @@ private:
     IStopSearch& stop_search_;
 };
 
-#define STEP_FINDER_TEMPLATE                                                                                        \
-    template<typename IFindCuts, typename IReadCut, typename IDeduplicate, typename ICollectCandidates,             \
-             typename IRewriteCut, typename IFindGain, typename IFitCandidate, typename IStopSearch>
-#define STEP_FINDER                                                                                                 \
-    step_finder<IFindCuts, IReadCut, IDeduplicate, ICollectCandidates, IRewriteCut, IFindGain, IFitCandidate,      \
-                IStopSearch>
+#define STEP_FINDER_TEMPLATE                                                                                         \
+    template<typename IFindCuts, typename IReadCut, typename ITransposeColumns, typename IDeduplicate,               \
+             typename ICollectCandidates, typename IRewriteCut, typename IFindGain, typename IFitCandidate,          \
+             typename IStopSearch>
+#define STEP_FINDER                                                                                                  \
+    step_finder<IFindCuts, IReadCut, ITransposeColumns, IDeduplicate, ICollectCandidates, IRewriteCut, IFindGain,    \
+                IFitCandidate, IStopSearch>
 
 STEP_FINDER_TEMPLATE
-STEP_FINDER::step_finder(IFindCuts& find_cuts, IReadCut& read_cut, IDeduplicate& deduplicate,
-                         ICollectCandidates& collect_candidates, IRewriteCut& rewrite_cut, IFindGain& find_gain,
-                         IFitCandidate& fit_candidate, IStopSearch& stop_search)
+STEP_FINDER::step_finder(IFindCuts& find_cuts, IReadCut& read_cut, ITransposeColumns& transpose_columns,
+                         IDeduplicate& deduplicate, ICollectCandidates& collect_candidates,
+                         IRewriteCut& rewrite_cut, IFindGain& find_gain, IFitCandidate& fit_candidate,
+                         IStopSearch& stop_search)
     : find_cuts_(find_cuts)
     , read_cut_(read_cut)
+    , transpose_columns_(transpose_columns)
     , deduplicate_(deduplicate)
     , collect_candidates_(collect_candidates)
     , rewrite_cut_(rewrite_cut)
@@ -62,8 +67,10 @@ std::optional<step> STEP_FINDER::find_step(expression& model) const {
         const traced_cut traced = read_cut_.read_cut(found);
         if (traced.rows.empty()) continue;
         std::vector<example> rows;
-        for (const cut_row& row : traced.rows)
-            rows.push_back(row.example);
+        for (const cut_row& row : traced.rows) {
+            const std::vector<example> transposed = transpose_columns_.transpose_columns(row.seen);
+            rows.insert(rows.end(), transposed.begin(), transposed.end());
+        }
         const std::vector<example> seen = deduplicate_.deduplicate(rows);
         std::vector<std::shared_ptr<const function_definition>> candidates = rewrite_cut_.rewrite_cut(traced);
         for (std::shared_ptr<const function_definition>& collected :

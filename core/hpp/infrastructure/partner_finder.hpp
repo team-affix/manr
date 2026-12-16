@@ -23,10 +23,11 @@
 #include "value_objects/wired_cut.hpp"
 
 // Finds a cut and a wiring that give what a traced cut gives on every row it sees, among the entries the cut index
-// keeps with as many inputs: each kept cut is copied once as it is now, touching nothing, then the rows are gone
-// through one by one, each dropping the entries whose copy, called on the row's inputs as its wiring hands them,
-// disagrees with the row's output, until none are left or the rows run out. A kept cut that has left the model, or
-// no longer takes as many inputs, is dropped from the index with all its entries, and so is the one found.
+// keeps with as many inputs: each kept cut is copied once as it is now, touching nothing, then the cut rows are gone
+// through one by one, each dropping the entries whose copy, called on the cut row's inputs as its wiring hands them,
+// disagrees with the cut row's output on some row, until none are left or the cut rows run out. A kept cut that has
+// left the model, or no longer takes as many inputs, is dropped from the index with all its entries, and so is the one
+// found.
 template<typename IGetCuts, typename ISetCuts, typename IHasNode, typename IFindRegion, typename IFindSignature,
          typename ICopyCut, typename IMakeName>
 struct partner_finder {
@@ -127,16 +128,17 @@ bool PARTNER_FINDER::overlap(const traced_cut& first, const cut& kept, const cut
     return false;
 }
 
-// Whether a copy, called into scratch on a row's inputs as the wiring hands them, gives the row's output.
+// Whether a copy, called into scratch on a cut row's input columns as the wiring hands them, gives its output on
+// every row.
 PARTNER_FINDER_TEMPLATE
 bool PARTNER_FINDER::agree(const function_definition& copy, const std::vector<size_t>& wiring, const cut_row& row) {
-    std::vector<bool> arguments;
+    columns arguments{.row_count = row.seen.inputs.row_count, .bits = {}};
     for (const size_t input : wiring)
-        arguments.push_back(row.example.inputs[input]);
-    record scratch{.output = false, .steps = 0, .evaluations = {}};
+        arguments.bits.push_back(row.seen.inputs.bits[input]);
+    record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
     size_t remaining_steps = std::numeric_limits<size_t>::max();
     try {
-        return copy.callable(scratch, remaining_steps, arguments) == row.example.output;
+        return copy.callable(scratch, remaining_steps, arguments) == row.seen.output;
     } catch (const evaluation_failure&) {
         return false;
     }

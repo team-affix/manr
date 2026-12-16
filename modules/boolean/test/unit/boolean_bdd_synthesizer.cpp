@@ -64,31 +64,76 @@ struct BooleanBddSynthesizerTest : public ::testing::Test {
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(made));
     }
 
+    static std::vector<bool> and_rows(record&, size_t&, const columns& arguments) {
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = arguments.bits[0][row] && arguments.bits[1][row];
+        return given;
+    }
+
+    static std::vector<bool> or_rows(record&, size_t&, const columns& arguments) {
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = arguments.bits[0][row] || arguments.bits[1][row];
+        return given;
+    }
+
+    static std::vector<bool> not_rows(record&, size_t&, const columns& arguments) {
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = !arguments.bits[0][row];
+        return given;
+    }
+
+    static std::vector<bool> true_rows(record&, size_t&, const columns& arguments) {
+        return std::vector<bool>(arguments.row_count, true);
+    }
+
+    static std::vector<bool> false_rows(record&, size_t&, const columns& arguments) {
+        return std::vector<bool>(arguments.row_count, false);
+    }
+
     static definition_t make_primitive(const char* name, size_t parameter_count) {
         function_definition::callable_t callable;
         const std::string spelled = name;
-        if (spelled == "and")
-            callable = [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] && arguments[1]; };
-        if (spelled == "or")
-            callable = [](record&, size_t&, const std::vector<bool>& arguments) { return arguments[0] || arguments[1]; };
-        if (spelled == "not")
-            callable = [](record&, size_t&, const std::vector<bool>& arguments) { return !arguments[0]; };
-        if (spelled == "true") callable = [](record&, size_t&, const std::vector<bool>&) { return true; };
-        if (spelled == "false" || spelled == "made")
-            callable = [](record&, size_t&, const std::vector<bool>&) { return false; };
+        if (spelled == "and") callable = &and_rows;
+        if (spelled == "or") callable = &or_rows;
+        if (spelled == "not") callable = &not_rows;
+        if (spelled == "true") callable = &true_rows;
+        if (spelled == "false" || spelled == "made") callable = &false_rows;
         return std::make_shared<const function_definition>(function_definition{
             .name = name, .parameter_count = parameter_count, .callable = callable, .expression = nullptr});
     }
 
-    static bool evaluate(const term& evaluated, const std::vector<bool>& inputs) {
-        if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return inputs[param->index];
+    // The bits a tree gives on every row of some inputs, all the rows at once.
+    static std::vector<bool> evaluate(const term& evaluated, const columns& inputs) {
+        if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return inputs.bits[param->index];
         const term::call& call = std::get<term::call>(evaluated.content);
-        std::vector<bool> arguments;
+        columns arguments{.row_count = inputs.row_count, .bits = {}};
         for (const term& child : call.children)
-            arguments.push_back(evaluate(child, inputs));
-        record scratch{.output = false, .steps = 0, .evaluations = {}};
+            arguments.bits.push_back(evaluate(child, inputs));
+        record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
         size_t remaining_steps = 1000;
         return call.definition->callable(scratch, remaining_steps, arguments);
+    }
+
+    // The rows' inputs, by column.
+    static columns inputs_of(const std::vector<example>& rows) {
+        const size_t input_count = rows.empty() ? 0 : rows.front().inputs.size();
+        columns made{.row_count = rows.size(),
+                     .bits = std::vector<std::vector<bool>>(input_count, std::vector<bool>(rows.size()))};
+        for (size_t row = 0; row < rows.size(); ++row)
+            for (size_t input = 0; input < input_count; ++input)
+                made.bits[input][row] = rows[row].inputs[input];
+        return made;
+    }
+
+    // The rows' outputs, one per row.
+    static std::vector<bool> outputs_of(const std::vector<example>& rows) {
+        std::vector<bool> outputs;
+        for (const example& row : rows)
+            outputs.push_back(row.output);
+        return outputs;
     }
 
     static bool is_param(const term& checked, size_t index) {
@@ -126,8 +171,7 @@ struct BooleanBddSynthesizerTest : public ::testing::Test {
     void expect_fits(const std::vector<example>& rows) {
         ASSERT_FALSE(written.empty());
         for (const term& tree : written)
-            for (const example& row : rows)
-                EXPECT_EQ(evaluate(tree, row.inputs), row.output);
+            EXPECT_EQ(evaluate(tree, inputs_of(rows)), outputs_of(rows));
     }
 
     size_t count_smallest() const {
