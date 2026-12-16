@@ -27,7 +27,6 @@
 #include "infrastructure/example_deduplicator.hpp"
 #include "infrastructure/example_fitter.hpp"
 #include "infrastructure/expression_finder.hpp"
-#include "infrastructure/fingerprint_finder.hpp"
 #include "infrastructure/flat_heat_store.hpp"
 #include "infrastructure/gain_finder.hpp"
 #include "infrastructure/helper_creator.hpp"
@@ -77,7 +76,6 @@
 #include "infrastructure/trace.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/vocabulary_store.hpp"
-#include "infrastructure/wired_call_maker.hpp"
 #include "rules/boolean_law_maker.hpp"
 #include "synthesizers/boolean_bdd_synthesizer.hpp"
 #include "synthesizers/boolean_dnf_synthesizer.hpp"
@@ -227,23 +225,19 @@ struct richter_manifest {
         using cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t, slack_finder_t,
                             syntax_extractor_t, record_extractor_t, trace, trace>::cut_extractor;
     };
-    struct cut_indexer_t : cut_indexer<cut_index, cut_index, cut_index, cut_index> {
-        using cut_indexer<cut_index, cut_index, cut_index, cut_index>::cut_indexer;
+    struct cut_indexer_t : cut_indexer<cut_index, cut_index> {
+        using cut_indexer<cut_index, cut_index>::cut_indexer;
     };
     struct partner_finder_t : partner_finder<cut_index, cut_index, reach_store, region_finder, signature_finder,
-                                             cut_copier_t, fingerprint_finder, name_maker> {
+                                             cut_copier_t, name_maker> {
         using partner_finder<cut_index, cut_index, reach_store, region_finder, signature_finder, cut_copier_t,
-                             fingerprint_finder, name_maker>::partner_finder;
-    };
-    struct wired_call_maker_t : wired_call_maker<term_writer_t, definition_maker_t, name_maker> {
-        using wired_call_maker<term_writer_t, definition_maker_t, name_maker>::wired_call_maker;
+                             name_maker>::partner_finder;
     };
     struct helper_creator_t
-        : helper_creator<uniform_cut_maker_t, cut_reader_t, cut_copier_t, fingerprint_finder, partner_finder_t,
-                         cut_indexer_t, cut_extractor_t, wired_call_maker_t, candidate_writer_t, name_maker> {
-        using helper_creator<uniform_cut_maker_t, cut_reader_t, cut_copier_t, fingerprint_finder, partner_finder_t,
-                             cut_indexer_t, cut_extractor_t, wired_call_maker_t, candidate_writer_t,
-                             name_maker>::helper_creator;
+        : helper_creator<uniform_cut_maker_t, cut_reader_t, partner_finder_t, cut_indexer_t, cut_extractor_t,
+                         candidate_fitter_t, cut_replacer_t, name_maker> {
+        using helper_creator<uniform_cut_maker_t, cut_reader_t, partner_finder_t, cut_indexer_t, cut_extractor_t,
+                             candidate_fitter_t, cut_replacer_t, name_maker>::helper_creator;
     };
     struct helper_reuser_t
         : helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, example_deduplicator, helper_synthesizer_t,
@@ -350,11 +344,9 @@ struct richter_manifest {
     cut_copier_t cut_copier_;
     syntax_extractor_t syntax_extractor_;
     cut_extractor_t cut_extractor_;
-    fingerprint_finder fingerprint_finder_;
     cut_index cut_index_;
     cut_indexer_t cut_indexer_;
     partner_finder_t partner_finder_;
-    wired_call_maker_t wired_call_maker_;
     helper_creator_t helper_creator_;
     helper_reuser_t helper_reuser_;
     helper_perturber_t helper_perturber_;

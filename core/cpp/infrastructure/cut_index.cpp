@@ -4,30 +4,18 @@
 
 cut_index::cut_index()
     : cuts_()
-    , cut_count_(0) {}
+    , none_() {}
 
-std::vector<cut> cut_index::get_cuts(const std::vector<bool>& table) const {
-    const map_t::const_iterator found = cuts_.find(table);
-    if (found == cuts_.end()) return {};
+const std::deque<cut>& cut_index::get_cuts(size_t input_count) const {
+    const map_t::const_iterator found = cuts_.find(input_count);
+    if (found == cuts_.end()) return none_;
     return found->second;
 }
 
-void cut_index::set_cuts(const std::vector<bool>& table, std::vector<cut> cuts) {
-    const map_t::iterator found = cuts_.find(table);
-    if (found != cuts_.end()) {
-        cut_count_ -= found->second.size();
-        cuts_.erase(found);
+void cut_index::set_cuts(size_t input_count, std::deque<cut> cuts) {
+    if (cuts.empty()) {
+        cuts_.erase(input_count);
+        return;
     }
-    if (cuts.empty()) return;
-    cut_count_ += cuts.size();
-    cuts_.emplace(table, std::move(cuts));
-}
-
-size_t cut_index::get_cut_count() const {
-    return cut_count_;
-}
-
-void cut_index::clear_cuts() {
-    cuts_.clear();
-    cut_count_ = 0;
+    cuts_.insert_or_assign(input_count, std::move(cuts));
 }

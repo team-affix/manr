@@ -1,4 +1,5 @@
 #include <cstddef>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -6,6 +7,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/partner_finder.hpp"
+#include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 
 namespace {
@@ -15,17 +17,17 @@ using ::testing::AnyNumber;
 using ::testing::InSequence;
 using ::testing::NiceMock;
 using ::testing::Return;
+using ::testing::ReturnRef;
 
-using cuts_t = std::vector<cut>;
-using table_t = std::vector<bool>;
-using wiring_t = std::vector<size_t>;
+using cuts_t = std::deque<cut>;
+using bits_t = std::vector<bool>;
 using definition_t = std::shared_ptr<const function_definition>;
 
 struct MockGetCuts {
-    MOCK_METHOD(cuts_t, get_cuts, (const table_t&), (const));
+    MOCK_METHOD(const cuts_t&, get_cuts, (size_t), (const));
 };
 struct MockSetCuts {
-    MOCK_METHOD(void, set_cuts, (const table_t&, cuts_t));
+    MOCK_METHOD(void, set_cuts, (size_t, cuts_t));
 };
 struct MockHasNode {
     MOCK_METHOD(bool, has_node, (node_id), (const));
@@ -40,21 +42,24 @@ struct MockCopyCut {
     MOCK_METHOD(copied_cut, copy_cut, (const cut&, const cut_region&, const function_signature&, std::string),
                 (const));
 };
-struct MockFindFingerprint {
-    MOCK_METHOD(std::optional<fingerprint>, find_fingerprint, (const function_definition&), (const));
-};
 struct MockMakeName {
     MOCK_METHOD(std::string, make_name, ());
+};
+// What the copy of the kept cut rooted at `root` gives on some inputs: each copy's callable asks it, so a test sees
+// which copies are called on which rows.
+struct MockCallCopy {
+    MOCK_METHOD(bool, call_copy, (node_id root, const bits_t& inputs));
 };
 
 using finder_t = partner_finder<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>, NiceMock<MockHasNode>,
                                 NiceMock<MockFindRegion>, NiceMock<MockFindSignature>, NiceMock<MockCopyCut>,
-                                NiceMock<MockFindFingerprint>, NiceMock<MockMakeName>>;
+                                NiceMock<MockMakeName>>;
 
-// The first cut is rooted at 1, with interior {1, 2, 3} and the edge 4. The index keeps `near` (rooted at 10, edge
-// 12) and `far` (rooted at 20, edge 22) under the first cut's table, in that order. By default every node is listed,
-// each kept cut's region is its root and one more node with its frontier as edges, its signature takes two inputs,
-// and its copy, `copy_helper`, has the table again with its inputs in the first's order. Names are "name".
+// The first cut is rooted at 1, with interior {1, 2, 3}, the edge 4 and two inputs; it sees three rows, (0, 0) → 0,
+// (0, 1) → 1 and (1, 1) → 0, so !a && b. The index keeps `near` (rooted at 10, edge 12), `mid` (rooted at 20, edge
+// 22) and `far` (rooted at 30, edge 32) with two inputs, in that order. By default every node is listed, each kept
+// cut's region is its root and one more node with its frontier as edges, its signature takes two inputs, and its
+// copy calls `call_copy` with its root, which gives !a && b. Names are "name".
 struct PartnerFinderTest : public ::testing::Test {
     NiceMock<MockGetCuts> get_cuts;
     NiceMock<MockSetCuts> set_cuts;
@@ -62,25 +67,43 @@ struct PartnerFinderTest : public ::testing::Test {
     NiceMock<MockFindRegion> find_region;
     NiceMock<MockFindSignature> find_signature;
     NiceMock<MockCopyCut> copy_cut;
-    NiceMock<MockFindFingerprint> find_fingerprint;
     NiceMock<MockMakeName> make_name;
-    finder_t sut{get_cuts, set_cuts, has_node, find_region, find_signature, copy_cut, find_fingerprint, make_name};
+    NiceMock<MockCallCopy> call_copy;
+    finder_t sut{get_cuts, set_cuts, has_node, find_region, find_signature, copy_cut, make_name};
 
     expression model{.parameter_count = 2, .roots = {1}, .nodes = {}};
     cut first{.expression = &model, .root = 1, .frontier = {4}};
     traced_cut traced{.cut = first,
                       .region = cut_region{.interior = {1, 2, 3}, .edges = {4}, .reads_arguments = true},
                       .signature = function_signature{.parameter_count = 2},
-                      .rows = {}};
-    fingerprint print{.table = {false, false, true, false}, .order = {0, 1}};
+                      .rows = {make_row({false, false}, false), make_row({false, true}, true),
+                               make_row({true, true}, false)}};
     cut near{.expression = &model, .root = 10, .frontier = {12}};
-    cut far{.expression = &model, .root = 20, .frontier = {22}};
+    cut mid{.expression = &model, .root = 20, .frontier = {22}};
+    cut far{.expression = &model, .root = 30, .frontier = {32}};
+    cuts_t kept{near, mid, far};
     function_signature signature{.parameter_count = 2};
-    definition_t copy_helper = std::make_shared<const function_definition>(
-        function_definition{.name = "copy", .parameter_count = 2, .callable = {}, .expression = nullptr});
 
-    static cut_region region_of(const cut& kept) {
-        return cut_region{.interior = {kept.root, kept.root + 1}, .edges = kept.frontier, .reads_arguments = true};
+    static cut_row make_row(bits_t inputs, bool output) {
+        return cut_row{.evaluation = nullptr,
+                       .trace_record = nullptr,
+                       .example = example{.inputs = std::move(inputs), .output = output},
+                       .interior_steps = 1};
+    }
+    static cut_region region_of(const cut& indexed) {
+        return cut_region{.interior = {indexed.root, indexed.root + 1}, .edges = indexed.frontier,
+                          .reads_arguments = true};
+    }
+    copied_cut make_copy(const cut& indexed) {
+        const node_id root = indexed.root;
+        const definition_t helper = std::make_shared<const function_definition>(function_definition{
+            .name = "copy",
+            .parameter_count = 2,
+            .callable = [this, root](record&, size_t&, const bits_t& arguments) {
+                return call_copy.call_copy(root, arguments);
+            },
+            .expression = nullptr});
+        return copied_cut{.helper = helper, .copied = {}, .edge_params = {}};
     }
 
     void SetUp() override {
@@ -88,171 +111,231 @@ struct PartnerFinderTest : public ::testing::Test {
         EXPECT_CALL(has_node, has_node(_)).Times(AnyNumber());
         EXPECT_CALL(find_region, find_region(_)).Times(AnyNumber());
         EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(AnyNumber());
-        EXPECT_CALL(find_fingerprint, find_fingerprint(_)).Times(AnyNumber());
-        ON_CALL(get_cuts, get_cuts(_)).WillByDefault(Return(cuts_t{near, far}));
+        EXPECT_CALL(call_copy, call_copy(_, _)).Times(AnyNumber());
+        ON_CALL(get_cuts, get_cuts(_)).WillByDefault(ReturnRef(kept));
         ON_CALL(has_node, has_node(_)).WillByDefault(Return(true));
-        ON_CALL(find_region, find_region(_)).WillByDefault([](const cut& kept) { return region_of(kept); });
+        ON_CALL(find_region, find_region(_)).WillByDefault([](const cut& indexed) { return region_of(indexed); });
         ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(signature));
         ON_CALL(copy_cut, copy_cut(_, _, _, _))
-            .WillByDefault(Return(copied_cut{.helper = copy_helper, .copied = {}, .edge_params = {}}));
-        ON_CALL(find_fingerprint, find_fingerprint(_)).WillByDefault(Return(print));
+            .WillByDefault([this](const cut& indexed, const cut_region&, const function_signature&, std::string) {
+                return make_copy(indexed);
+            });
+        ON_CALL(call_copy, call_copy(_, _)).WillByDefault([](node_id, const bits_t& inputs) {
+            return !inputs[0] && inputs[1];
+        });
         ON_CALL(make_name, make_name()).WillByDefault(Return("name"));
     }
 };
 
 }
 
-TEST_F(PartnerFinderTest, TheCutsKeptUnderTheFirstsTableAreLookedUp) {
-    EXPECT_CALL(get_cuts, get_cuts(print.table)).WillOnce(Return(cuts_t{}));
-    sut.find_partner(traced, print);
+TEST_F(PartnerFinderTest, TheCutsKeptWithAsManyInputsAsTheFirstAreLookedUp) {
+    traced.signature.parameter_count = 3;
+    const cuts_t none;
+    EXPECT_CALL(get_cuts, get_cuts(3u)).WillOnce(ReturnRef(none));
+    sut.find_partner(traced);
 }
 
-TEST_F(PartnerFinderTest, NoCutKeptUnderTheTableFindsNoneAndLeavesTheTableEmpty) {
-    ON_CALL(get_cuts, get_cuts(_)).WillByDefault(Return(cuts_t{}));
-    EXPECT_CALL(set_cuts, set_cuts(print.table, cuts_t{}));
-    EXPECT_FALSE(sut.find_partner(traced, print).has_value());
+TEST_F(PartnerFinderTest, NoCutKeptFindsNoneAndWritesBackNothing) {
+    kept.clear();
+    EXPECT_CALL(set_cuts, set_cuts(2u, cuts_t{}));
+    EXPECT_FALSE(sut.find_partner(traced).has_value());
 }
 
-TEST_F(PartnerFinderTest, TheFirstKeptCutThatStillFitsIsFoundAndTakenOutOfTheIndex) {
-    EXPECT_CALL(set_cuts, set_cuts(print.table, (cuts_t{far})));
-    const std::optional<partner> found = sut.find_partner(traced, print);
-    ASSERT_TRUE(found.has_value());
-    EXPECT_EQ(found.value().cut, near);
+TEST_F(PartnerFinderTest, TheFirstKeptCutAgreeingOnEveryRowIsFoundAndTakenOutOfTheIndex) {
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{mid, far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(near));
 }
 
-TEST_F(PartnerFinderTest, CutsAfterTheOneFoundAreKeptUnchecked) {
-    EXPECT_CALL(has_node, has_node(20)).Times(0);
-    EXPECT_CALL(has_node, has_node(22)).Times(0);
-    EXPECT_CALL(find_region, find_region(far)).Times(0);
-    EXPECT_CALL(copy_cut, copy_cut(far, _, _, _)).Times(0);
-    sut.find_partner(traced, print);
-}
-
-TEST_F(PartnerFinderTest, AKeptCutWhoseRootLeftTheModelIsDroppedAndTheNextTried) {
+TEST_F(PartnerFinderTest, AKeptCutWhoseRootLeftTheModelIsDroppedUncopiedAndTheNextFound) {
     ON_CALL(has_node, has_node(10)).WillByDefault(Return(false));
     EXPECT_CALL(find_region, find_region(near)).Times(0);
-    EXPECT_CALL(set_cuts, set_cuts(print.table, cuts_t{}));
-    const std::optional<partner> found = sut.find_partner(traced, print);
-    ASSERT_TRUE(found.has_value());
-    EXPECT_EQ(found.value().cut, far);
+    EXPECT_CALL(copy_cut, copy_cut(near, _, _, _)).Times(0);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
 }
 
 TEST_F(PartnerFinderTest, AKeptCutWhoseFrontierNodeLeftTheModelIsDropped) {
     ON_CALL(has_node, has_node(12)).WillByDefault(Return(false));
     EXPECT_CALL(find_region, find_region(near)).Times(0);
-    EXPECT_CALL(set_cuts, set_cuts(print.table, cuts_t{}));
-    const std::optional<partner> found = sut.find_partner(traced, print);
-    ASSERT_TRUE(found.has_value());
-    EXPECT_EQ(found.value().cut, far);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
 }
 
-TEST_F(PartnerFinderTest, EveryKeptCutHavingLeftTheModelFindsNoneAndEmptiesTheTable) {
+TEST_F(PartnerFinderTest, EveryKeptCutHavingLeftTheModelFindsNoneAndEmptiesTheIndex) {
     ON_CALL(has_node, has_node(_)).WillByDefault(Return(false));
-    EXPECT_CALL(set_cuts, set_cuts(print.table, cuts_t{}));
-    EXPECT_FALSE(sut.find_partner(traced, print).has_value());
+    EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
+    EXPECT_CALL(set_cuts, set_cuts(2u, cuts_t{}));
+    EXPECT_FALSE(sut.find_partner(traced).has_value());
 }
 
-TEST_F(PartnerFinderTest, AKeptCutSharingAnInteriorNodeWithTheFirstIsKeptUncopiedAndTheNextTried) {
+TEST_F(PartnerFinderTest, AKeptCutWhoseSignatureChangedIsDroppedUncopied) {
+    ON_CALL(find_signature, find_signature(near, _)).WillByDefault(Return(function_signature{.parameter_count = 3}));
+    EXPECT_CALL(copy_cut, copy_cut(near, _, _, _)).Times(0);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
+}
+
+TEST_F(PartnerFinderTest, AKeptCutSharingAnInteriorNodeWithTheFirstIsKeptUncopiedAndUntried) {
     ON_CALL(find_region, find_region(near))
         .WillByDefault(Return(cut_region{.interior = {10, 3}, .edges = {12}, .reads_arguments = true}));
     EXPECT_CALL(copy_cut, copy_cut(near, _, _, _)).Times(0);
-    EXPECT_CALL(set_cuts, set_cuts(print.table, (cuts_t{near})));
-    const std::optional<partner> found = sut.find_partner(traced, print);
-    ASSERT_TRUE(found.has_value());
-    EXPECT_EQ(found.value().cut, far);
+    EXPECT_CALL(call_copy, call_copy(10, _)).Times(0);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
 }
 
-TEST_F(PartnerFinderTest, AKeptCutWithTheFirstsRootAmongItsEdgesIsKept) {
+TEST_F(PartnerFinderTest, AKeptCutWithTheFirstsRootAmongItsEdgesIsKeptUntried) {
     ON_CALL(find_region, find_region(near))
         .WillByDefault(Return(cut_region{.interior = {10, 11}, .edges = {12, 1}, .reads_arguments = true}));
     EXPECT_CALL(copy_cut, copy_cut(near, _, _, _)).Times(0);
-    EXPECT_CALL(set_cuts, set_cuts(print.table, (cuts_t{near})));
-    EXPECT_EQ(sut.find_partner(traced, print).value().cut, far);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
 }
 
-TEST_F(PartnerFinderTest, AKeptCutRootedAtAnEdgeOfTheFirstIsKept) {
+TEST_F(PartnerFinderTest, AKeptCutRootedAtAnEdgeOfTheFirstIsKeptUntried) {
     near.root = 4;
-    ON_CALL(get_cuts, get_cuts(_)).WillByDefault(Return(cuts_t{near}));
+    kept = {near};
     EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
-    EXPECT_CALL(set_cuts, set_cuts(print.table, (cuts_t{near})));
-    EXPECT_FALSE(sut.find_partner(traced, print).has_value());
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near})));
+    EXPECT_FALSE(sut.find_partner(traced).has_value());
+}
+
+TEST_F(PartnerFinderTest, TheFirstCutKeptInTheIndexIsNeverItsOwnPartner) {
+    kept = {first, mid};
+    ON_CALL(find_region, find_region(first)).WillByDefault(Return(traced.region));
+    EXPECT_CALL(copy_cut, copy_cut(first, _, _, _)).Times(0);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{first})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
 }
 
 TEST_F(PartnerFinderTest, AKeptCutIsCopiedWithItsRegionAndSignatureUnderANewName) {
+    kept = {near};
     const cut_region near_region = region_of(near);
     EXPECT_CALL(find_region, find_region(near)).WillOnce(Return(near_region));
     EXPECT_CALL(find_signature, find_signature(near, near_region)).WillOnce(Return(signature));
     EXPECT_CALL(make_name, make_name()).WillOnce(Return("fresh"));
     EXPECT_CALL(copy_cut, copy_cut(near, near_region, signature, std::string("fresh")))
-        .WillOnce(Return(copied_cut{.helper = copy_helper, .copied = {}, .edge_params = {}}));
-    EXPECT_CALL(find_fingerprint, find_fingerprint(::testing::Ref(*copy_helper))).WillOnce(Return(print));
-    sut.find_partner(traced, print);
+        .WillOnce(Return(make_copy(near)));
+    sut.find_partner(traced);
 }
 
-TEST_F(PartnerFinderTest, AKeptCutWhoseTableChangedIsDroppedAndTheNextTried) {
-    EXPECT_CALL(find_fingerprint, find_fingerprint(_))
-        .WillOnce(Return(fingerprint{.table = {false, true}, .order = {0}}))
-        .WillOnce(Return(print));
-    EXPECT_CALL(set_cuts, set_cuts(print.table, cuts_t{}));
-    EXPECT_EQ(sut.find_partner(traced, print).value().cut, far);
-}
-
-TEST_F(PartnerFinderTest, AKeptCutWithNoFingerprintNowIsDropped) {
-    EXPECT_CALL(find_fingerprint, find_fingerprint(_)).WillOnce(Return(std::nullopt)).WillOnce(Return(print));
-    EXPECT_CALL(set_cuts, set_cuts(print.table, cuts_t{}));
-    EXPECT_EQ(sut.find_partner(traced, print).value().cut, far);
-}
-
-TEST_F(PartnerFinderTest, NoKeptCutStillFittingFindsNoneAndKeepsOnlyTheOverlappingOnes) {
-    ON_CALL(find_region, find_region(near))
-        .WillByDefault(Return(cut_region{.interior = {10, 2}, .edges = {12}, .reads_arguments = true}));
-    ON_CALL(find_fingerprint, find_fingerprint(_)).WillByDefault(Return(std::nullopt));
-    EXPECT_CALL(set_cuts, set_cuts(print.table, (cuts_t{near})));
-    EXPECT_FALSE(sut.find_partner(traced, print).has_value());
-}
-
-TEST_F(PartnerFinderTest, InputsInTheSameOrderAreWiredStraight) {
-    EXPECT_EQ(sut.find_partner(traced, print).value().wiring, (wiring_t{0, 1}));
-}
-
-TEST_F(PartnerFinderTest, AKeptCutTakingItsInputsInTheOtherOrderIsWiredCrossed) {
-    // The first's order is (0, 1) and the kept cut's (1, 0): its input 1 is the first's input 0, and its input 0 the
-    // first's input 1.
-    ON_CALL(find_fingerprint, find_fingerprint(_))
-        .WillByDefault(Return(fingerprint{.table = print.table, .order = {1, 0}}));
-    EXPECT_EQ(sut.find_partner(traced, print).value().wiring, (wiring_t{1, 0}));
-}
-
-TEST_F(PartnerFinderTest, EachKeptInputIsHandedTheFirstsInputAtTheSamePlaceOfTheOrders) {
-    traced.signature.parameter_count = 3;
-    const fingerprint first_print{.table = print.table, .order = {2, 0}};
-    ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(function_signature{.parameter_count = 3}));
-    ON_CALL(find_fingerprint, find_fingerprint(_))
-        .WillByDefault(Return(fingerprint{.table = print.table, .order = {1, 2}}));
-    // Kept input 1 takes the first's input 2, kept input 2 the first's input 0, and kept input 0, ignored, the first's
-    // input 0.
-    EXPECT_EQ(sut.find_partner(traced, first_print).value().wiring, (wiring_t{0, 2, 0}));
-}
-
-TEST_F(PartnerFinderTest, AnInputTheKeptCutIgnoresIsHandedTheFirstsFirstInput) {
-    const fingerprint first_print{.table = {false, true}, .order = {1}};
-    ON_CALL(find_fingerprint, find_fingerprint(_))
-        .WillByDefault(Return(fingerprint{.table = {false, true}, .order = {0}}));
-    EXPECT_EQ(sut.find_partner(traced, first_print).value().wiring, (wiring_t{1, 0}));
-}
-
-TEST_F(PartnerFinderTest, TheWiringHasOneEntryPerInputOfTheKeptCut) {
-    ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(function_signature{.parameter_count = 4}));
-    ON_CALL(find_fingerprint, find_fingerprint(_))
-        .WillByDefault(Return(fingerprint{.table = print.table, .order = {3, 1}}));
-    EXPECT_EQ(sut.find_partner(traced, print).value().wiring, (wiring_t{0, 1, 0, 0}));
-}
-
-TEST_F(PartnerFinderTest, TheIndexIsWrittenBackOnceAfterTheLookup) {
+TEST_F(PartnerFinderTest, EveryKeptCutIsCopiedBeforeAnyRowIsTried) {
     InSequence order;
-    EXPECT_CALL(get_cuts, get_cuts(print.table)).WillOnce(Return(cuts_t{near, far}));
-    EXPECT_CALL(copy_cut, copy_cut(near, _, _, _))
-        .WillOnce(Return(copied_cut{.helper = copy_helper, .copied = {}, .edge_params = {}}));
-    EXPECT_CALL(set_cuts, set_cuts(print.table, _)).Times(1);
-    sut.find_partner(traced, print);
+    EXPECT_CALL(copy_cut, copy_cut(near, _, _, _)).WillOnce(Return(make_copy(near)));
+    EXPECT_CALL(copy_cut, copy_cut(mid, _, _, _)).WillOnce(Return(make_copy(mid)));
+    EXPECT_CALL(copy_cut, copy_cut(far, _, _, _)).WillOnce(Return(make_copy(far)));
+    EXPECT_CALL(call_copy, call_copy(_, _)).Times(AnyNumber());
+    sut.find_partner(traced);
+}
+
+TEST_F(PartnerFinderTest, EachCopyIsCalledOnTheRowsInputs) {
+    kept = {near};
+    InSequence order;
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, false}))).WillOnce(Return(false));
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, true}))).WillOnce(Return(true));
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{true, true}))).WillOnce(Return(false));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(near));
+}
+
+TEST_F(PartnerFinderTest, TheRowsAreGoneThroughOneByOneEachTryingEveryCopyLeft) {
+    InSequence order;
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, false}))).WillOnce(Return(false));
+    EXPECT_CALL(call_copy, call_copy(20, (bits_t{false, false}))).WillOnce(Return(false));
+    EXPECT_CALL(call_copy, call_copy(30, (bits_t{false, false}))).WillOnce(Return(false));
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, true}))).WillOnce(Return(true));
+    EXPECT_CALL(call_copy, call_copy(20, (bits_t{false, true}))).WillOnce(Return(true));
+    EXPECT_CALL(call_copy, call_copy(30, (bits_t{false, true}))).WillOnce(Return(true));
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{true, true}))).WillOnce(Return(false));
+    EXPECT_CALL(call_copy, call_copy(20, (bits_t{true, true}))).WillOnce(Return(false));
+    EXPECT_CALL(call_copy, call_copy(30, (bits_t{true, true}))).WillOnce(Return(false));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(near));
+}
+
+TEST_F(PartnerFinderTest, ACopyRejectedByTheFirstRowIsNeverCalledOnALaterRow) {
+    ON_CALL(call_copy, call_copy(10, (bits_t{false, false}))).WillByDefault(Return(true));
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, false}))).Times(1);
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, true}))).Times(0);
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{true, true}))).Times(0);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
+}
+
+TEST_F(PartnerFinderTest, ACopyRejectedByAMiddleRowIsNeverCalledOnTheLastRow) {
+    ON_CALL(call_copy, call_copy(10, (bits_t{false, true}))).WillByDefault(Return(false));
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, false}))).Times(1);
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{false, true}))).Times(1);
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{true, true}))).Times(0);
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
+}
+
+TEST_F(PartnerFinderTest, ACopyAgreeingOnEveryRowButTheLastIsNotFound) {
+    ON_CALL(call_copy, call_copy(10, (bits_t{true, true}))).WillByDefault(Return(true));
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
+}
+
+TEST_F(PartnerFinderTest, OnceNoCopyIsLeftTheLaterRowsAreNotTried) {
+    // The first row rejects near and mid, the second far: the third row is never tried.
+    ON_CALL(call_copy, call_copy(10, (bits_t{false, false}))).WillByDefault(Return(true));
+    ON_CALL(call_copy, call_copy(20, (bits_t{false, false}))).WillByDefault(Return(true));
+    ON_CALL(call_copy, call_copy(30, (bits_t{false, true}))).WillByDefault(Return(false));
+    EXPECT_CALL(call_copy, call_copy(10, _)).Times(1);
+    EXPECT_CALL(call_copy, call_copy(20, _)).Times(1);
+    EXPECT_CALL(call_copy, call_copy(30, _)).Times(2);
+    EXPECT_CALL(call_copy, call_copy(_, (bits_t{true, true}))).Times(0);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, mid, far})));
+    EXPECT_FALSE(sut.find_partner(traced).has_value());
+}
+
+TEST_F(PartnerFinderTest, KeptCutsDisagreeingWithTheRowsStayInTheIndex) {
+    ON_CALL(call_copy, call_copy(_, _)).WillByDefault(Return(false));
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, mid, far})));
+    EXPECT_FALSE(sut.find_partner(traced).has_value());
+}
+
+TEST_F(PartnerFinderTest, AmongSeveralSurvivorsTheFirstInTheIndexIsFound) {
+    // near disagrees on the second row; mid and far agree on every row, and mid comes first.
+    ON_CALL(call_copy, call_copy(10, (bits_t{false, true}))).WillByDefault(Return(false));
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
+}
+
+TEST_F(PartnerFinderTest, ACopyThatFailsToEvaluateDisagreesAndIsNotCalledAgain) {
+    ON_CALL(call_copy, call_copy(10, (bits_t{false, false}))).WillByDefault([](node_id, const bits_t&) -> bool {
+        throw evaluation_failure{.reason = evaluation_failure::reason_t::step_budget_exhausted};
+    });
+    EXPECT_CALL(call_copy, call_copy(10, _)).Times(1);
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, far})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(mid));
+}
+
+TEST_F(PartnerFinderTest, AKeptCutDifferingFromTheFirstOnlyOffItsRowsIsFound) {
+    // near gives a || b and mid gives b: each differs from !a && b on (1, 1), the last row. far gives a ^ b: it
+    // differs from !a && b only on (1, 0), which no row holds, so it is found.
+    ON_CALL(call_copy, call_copy(10, _)).WillByDefault([](node_id, const bits_t& inputs) {
+        return inputs[0] || inputs[1];
+    });
+    ON_CALL(call_copy, call_copy(20, _)).WillByDefault([](node_id, const bits_t& inputs) { return inputs[1]; });
+    ON_CALL(call_copy, call_copy(30, _)).WillByDefault([](node_id, const bits_t& inputs) {
+        return inputs[0] != inputs[1];
+    });
+    EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{near, mid})));
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(far));
+}
+
+TEST_F(PartnerFinderTest, AFirstCutSeeingNoRowsTakesTheFirstCopy) {
+    traced.rows.clear();
+    EXPECT_CALL(call_copy, call_copy(_, _)).Times(0);
+    EXPECT_EQ(sut.find_partner(traced), std::optional<cut>(near));
+}
+
+TEST_F(PartnerFinderTest, TheIndexIsWrittenBackOnceAfterEveryRowIsTried) {
+    kept = {near};
+    InSequence order;
+    EXPECT_CALL(get_cuts, get_cuts(2u)).WillOnce(ReturnRef(kept));
+    EXPECT_CALL(copy_cut, copy_cut(near, _, _, _)).WillOnce(Return(make_copy(near)));
+    EXPECT_CALL(call_copy, call_copy(10, (bits_t{true, true}))).WillOnce(Return(false));
+    EXPECT_CALL(set_cuts, set_cuts(2u, _)).Times(1);
+    sut.find_partner(traced);
 }
