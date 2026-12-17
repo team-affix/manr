@@ -62,9 +62,10 @@ std::vector<node_id> DAG_USAGE_REDIRECTOR::redirect_usages(expression& e, const 
     return freed;
 }
 
-// The changed parents forget their content before any slot changes, so that none is found under its old content.
-// A node is skipped once it is freed: a merged parent's going can take another changed parent, or the node the
-// usages left, with it. Recursive, once for each merge.
+// The changed parents forget their content before any slot changes, so that none is found under its old content; a
+// parent a merge further down changes again has forgotten it already, and is interned by the deeper call, so it is
+// skipped here once it holds its content again. A node is skipped once it is freed: a merged parent's going can take
+// another changed parent, or the node the usages left, with it. Recursive, once for each merge.
 DAG_USAGE_REDIRECTOR_TEMPLATE
 void DAG_USAGE_REDIRECTOR::visit_usages(expression& e, const std::vector<dag_usage>& usages, node_id to,
                                         std::vector<node_id>& freed) {
@@ -75,8 +76,8 @@ void DAG_USAGE_REDIRECTOR::visit_usages(expression& e, const std::vector<dag_usa
         const bool listed = std::find(parents.begin(), parents.end(), parent) != parents.end();
         if (listed) continue;
         parents.push_back(parent);
-        DEBUG_ASSERT(find_node_.find_node(&e, e.nodes.at(parent)) == std::optional<node_id>(parent));
-        erase_content_.erase_content(&e, e.nodes.at(parent));
+        const bool holds_content = find_node_.find_node(&e, e.nodes.at(parent)) == std::optional<node_id>(parent);
+        if (holds_content) erase_content_.erase_content(&e, e.nodes.at(parent));
     }
     std::vector<node_id> left;
     for (const dag_usage& usage : usages) {
@@ -98,6 +99,8 @@ void DAG_USAGE_REDIRECTOR::visit_usages(expression& e, const std::vector<dag_usa
             insert_content_.insert_content(&e, e.nodes.at(parent), parent);
             continue;
         }
+        const bool interned_already = existing.value() == parent;
+        if (interned_already) continue;
         const std::set<dag_usage>& merged = get_usages_.get_usages(parent);
         visit_usages(e, std::vector<dag_usage>(merged.begin(), merged.end()), existing.value(), freed);
     }

@@ -1,0 +1,91 @@
+#include <memory>
+#include <optional>
+#include <set>
+#include <stdexcept>
+#include <gtest/gtest.h>
+#include "infrastructure/dag_syntax_store.hpp"
+
+namespace {
+
+// Two expressions, and the contents of a param and a call.
+struct DagSyntaxStoreTest : public ::testing::Test {
+    dag_syntax_store sut;
+    expression first{.parameter_count = 1, .roots = {}, .nodes = {}};
+    expression second{.parameter_count = 1, .roots = {}, .nodes = {}};
+    std::shared_ptr<const function_definition> named = std::make_shared<const function_definition>(
+        function_definition{.name = "f", .parameter_count = 1, .callable = {}, .expression = nullptr});
+    node param{.content = node::param{.index = 0}};
+    node call{.content = node::call{.definition = named, .children = {1}}};
+};
+
+}
+
+TEST_F(DagSyntaxStoreTest, AContentIsFoundInTheExpressionItWasInsertedIn) {
+    sut.insert_content(&first, call, 2);
+    EXPECT_EQ(sut.find_node(&first, call), std::optional<node_id>(2));
+    EXPECT_EQ(sut.find_node(&second, call), std::nullopt);
+    EXPECT_EQ(sut.find_node(&first, param), std::nullopt);
+}
+
+TEST_F(DagSyntaxStoreTest, AnErasedContentIsFoundNoMore) {
+    sut.insert_content(&first, call, 2);
+    sut.erase_content(&first, call);
+    EXPECT_EQ(sut.find_node(&first, call), std::nullopt);
+}
+
+TEST_F(DagSyntaxStoreTest, AListedNodeIsDrawnByItsPositionAndStartsCold) {
+    sut.insert_node(&first, 1);
+    sut.insert_node(&second, 2);
+    EXPECT_EQ(sut.get_node_count(), 2u);
+    EXPECT_EQ(sut.get_node(0), std::make_pair(&first, node_id{1}));
+    EXPECT_EQ(sut.get_node(1), std::make_pair(&second, node_id{2}));
+    EXPECT_EQ(sut.get_heat(1), k_core_min_heat);
+}
+
+TEST_F(DagSyntaxStoreTest, AnErasedNodeLeavesItsPlaceToTheLastOneWithItsHeat) {
+    sut.insert_node(&first, 1);
+    sut.insert_node(&first, 2);
+    sut.insert_node(&second, 3);
+    sut.set_heat(3, k_core_max_heat);
+    sut.erase_node(1);
+    EXPECT_EQ(sut.get_node_count(), 2u);
+    EXPECT_EQ(sut.get_node(0), std::make_pair(&second, node_id{3}));
+    EXPECT_EQ(sut.get_heat(3), k_core_max_heat);
+    EXPECT_EQ(sut.get_heat(2), k_core_min_heat);
+}
+
+TEST_F(DagSyntaxStoreTest, UsagesAreKeptPerNode) {
+    sut.insert_node(&first, 1);
+    sut.insert_node(&first, 2);
+    sut.insert_usage(1, dag_usage{.parent = 2, .slot = 0});
+    sut.insert_usage(1, dag_usage{.parent = 2, .slot = 1});
+    sut.insert_usage(2, dag_usage{.parent = std::nullopt, .slot = 0});
+    EXPECT_EQ(sut.get_usages(1),
+              (std::set<dag_usage>{dag_usage{.parent = 2, .slot = 0}, dag_usage{.parent = 2, .slot = 1}}));
+    sut.erase_usage(1, dag_usage{.parent = 2, .slot = 0});
+    EXPECT_EQ(sut.get_usages(1), (std::set<dag_usage>{dag_usage{.parent = 2, .slot = 1}}));
+    EXPECT_EQ(sut.get_usages(2), (std::set<dag_usage>{dag_usage{.parent = std::nullopt, .slot = 0}}));
+}
+
+TEST_F(DagSyntaxStoreTest, ThereAreNoHelpersYet) {
+    EXPECT_TRUE(sut.get_helpers().empty());
+}
+
+#ifdef DEBUG
+TEST_F(DagSyntaxStoreTest, AContentInsertedTwiceIsRejected) {
+    sut.insert_content(&first, call, 2);
+    EXPECT_THROW(sut.insert_content(&first, call, 3), std::logic_error);
+}
+
+TEST_F(DagSyntaxStoreTest, ANodeStillUsedCannotBeErased) {
+    sut.insert_node(&first, 1);
+    sut.insert_usage(1, dag_usage{.parent = std::nullopt, .slot = 0});
+    EXPECT_THROW(sut.erase_node(1), std::logic_error);
+}
+
+TEST_F(DagSyntaxStoreTest, AUsageInsertedTwiceIsRejected) {
+    sut.insert_node(&first, 1);
+    sut.insert_usage(1, dag_usage{.parent = 2, .slot = 0});
+    EXPECT_THROW(sut.insert_usage(1, dag_usage{.parent = 2, .slot = 0}), std::logic_error);
+}
+#endif

@@ -351,3 +351,28 @@ TEST_F(RichterDagManifestIntegrationTest, ACandidateThatIsTheCutsRootIsNoPlan) {
     const std::vector<dag_usage> usages{dag_usage{.parent = std::nullopt, .slot = 0}};
     EXPECT_FALSE(manifest.write_planner_.plan_write(traced, usages, *make_candidate(built, 2, body)).has_value());
 }
+
+// r = and(x1, x1) is read by not(r) and by p = and(not(r), r); y0 = p and y1 = and(not(x1), x1). Every usage of r
+// becomes x1: not(r) merges into not(x1), which changes p a second time, after its first change, and p then merges
+// into y1's node; both outputs read one node.
+TEST_F(RichterDagManifestIntegrationTest, AMergeThroughAParentChangedTwiceKeepsEverythingFresh) {
+    built_model built = make_model();
+    richter_dag_manifest& manifest = *built.manifest;
+    const node_id x1 = add_param(built, 1);
+    const node_id twice = add_call(built, manifest.and_definition_, {x1, x1});
+    const node_id negated = add_call(built, manifest.not_definition_, {x1});
+    const node_id negated_twice = add_call(built, manifest.not_definition_, {twice});
+    const node_id first = add_call(built, manifest.and_definition_, {negated_twice, twice});
+    const node_id second = add_call(built, manifest.and_definition_, {negated, x1});
+    built.e->roots = {first, second};
+    finish_model(built);
+    ASSERT_EQ(built.e->nodes.size(), 6u);
+
+    const std::shared_ptr<expression> body = std::make_shared<expression>();
+    body->nodes.emplace(1, node{.content = node::param{.index = 1}});
+    body->roots = {1};
+    write_candidate(built, cut{.expression = built.e.get(), .root = twice, .frontier = {}},
+                    {dag_usage{.parent = negated_twice, .slot = 0}, dag_usage{.parent = first, .slot = 1}},
+                    make_candidate(built, 2, body), 1, 3);
+    EXPECT_EQ(built.e->roots, (std::vector<node_id>{second, second}));
+}
