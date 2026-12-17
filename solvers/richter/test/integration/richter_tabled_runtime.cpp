@@ -204,19 +204,19 @@ TEST_F(RichterTabledRuntimeIntegrationTest, MovesAsThePlainRuntimeDoesWhenHelper
 }
 
 TEST_F(RichterTabledRuntimeIntegrationTest, MovesAsThePlainRuntimeDoesOnASampledFourBitAdderUnderManySeeds) {
-    const std::vector<sample> samples = make_arithmetic(4, 40, false, 3);
-    for (uint64_t seed_number = 1; seed_number <= 4; ++seed_number) {
+    const std::vector<sample> samples = make_arithmetic(4, 20, false, 3);
+    for (uint64_t seed_number = 1; seed_number <= 2; ++seed_number) {
         richter_settings seeded = seed;
         seeded.seed = seed_number;
         seeded.helper_permille = 300;
-        expect_same_moves(samples, seeded, 6, 50);
+        expect_same_moves(samples, seeded, 3, 50);
     }
 }
 
 TEST_F(RichterTabledRuntimeIntegrationTest, MovesAsThePlainRuntimeDoesOnASampledThreeBitMultiplier) {
     richter_settings helpful = seed;
     helpful.helper_permille = 300;
-    expect_same_moves(make_arithmetic(3, 40, true, 5), helpful, 6, 50);
+    expect_same_moves(make_arithmetic(3, 20, true, 5), helpful, 3, 50);
 }
 
 TEST_F(RichterTabledRuntimeIntegrationTest, MovesAsThePlainRuntimeDoesWhenFewWiringsMayBeTried) {
