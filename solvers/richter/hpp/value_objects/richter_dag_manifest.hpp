@@ -1,0 +1,290 @@
+#ifndef RICHTER_DAG_MANIFEST_HPP
+#define RICHTER_DAG_MANIFEST_HPP
+
+#include <memory>
+#include <vector>
+#include "infrastructure/accuracy_measurer.hpp"
+#include "infrastructure/annealing_store.hpp"
+#include "infrastructure/best_model_store.hpp"
+#include "infrastructure/boolean_and_callable.hpp"
+#include "infrastructure/boolean_constant_callable.hpp"
+#include "infrastructure/boolean_not_callable.hpp"
+#include "infrastructure/boolean_or_callable.hpp"
+#include "infrastructure/boolean_xor_callable.hpp"
+#include "infrastructure/candidate_collector.hpp"
+#include "infrastructure/column_fitter.hpp"
+#include "infrastructure/column_transposer.hpp"
+#include "infrastructure/cut_reader.hpp"
+#include "infrastructure/cycle_detector.hpp"
+#include "infrastructure/dag_body_interner.hpp"
+#include "infrastructure/dag_candidate_chooser.hpp"
+#include "infrastructure/dag_candidate_fitter.hpp"
+#include "infrastructure/dag_candidate_writer.hpp"
+#include "infrastructure/dag_cut_replacer.hpp"
+#include "infrastructure/dag_input_reader.hpp"
+#include "infrastructure/dag_model_indexer.hpp"
+#include "infrastructure/dag_model_printer.hpp"
+#include "infrastructure/dag_model_searcher.hpp"
+#include "infrastructure/dag_neighbourhood_warmer.hpp"
+#include "infrastructure/dag_node_freer.hpp"
+#include "infrastructure/dag_node_interner.hpp"
+#include "infrastructure/dag_node_walker.hpp"
+#include "infrastructure/dag_random_cut_maker.hpp"
+#include "infrastructure/dag_record_replacer.hpp"
+#include "infrastructure/dag_region_finder.hpp"
+#include "infrastructure/dag_syntax_store.hpp"
+#include "infrastructure/dag_synthesis_perturber.hpp"
+#include "infrastructure/dag_term_writer.hpp"
+#include "infrastructure/dag_tracing_evaluator.hpp"
+#include "infrastructure/dag_usage_redirector.hpp"
+#include "infrastructure/dag_write_planner.hpp"
+#include "infrastructure/definition_maker.hpp"
+#include "infrastructure/evaluation_finder.hpp"
+#include "infrastructure/example_deduplicator.hpp"
+#include "infrastructure/example_transposer.hpp"
+#include "infrastructure/expression_finder.hpp"
+#include "infrastructure/id_maker.hpp"
+#include "infrastructure/model_synthesizer.hpp"
+#include "infrastructure/model_tracer.hpp"
+#include "infrastructure/name_maker.hpp"
+#include "infrastructure/node_cooler.hpp"
+#include "infrastructure/primitive_maker.hpp"
+#include "infrastructure/random_source.hpp"
+#include "infrastructure/random_term_maker.hpp"
+#include "infrastructure/row_reader.hpp"
+#include "infrastructure/sample_fitter.hpp"
+#include "infrastructure/sample_transposer.hpp"
+#include "infrastructure/signature_finder.hpp"
+#include "infrastructure/size_counter.hpp"
+#include "infrastructure/slack_finder.hpp"
+#include "infrastructure/step_counter.hpp"
+#include "infrastructure/subtree_reader.hpp"
+#include "infrastructure/synthesizer_eraser.hpp"
+#include "infrastructure/synthesizer_registry.hpp"
+#include "infrastructure/term_reader.hpp"
+#include "infrastructure/term_writer.hpp"
+#include "infrastructure/trace.hpp"
+#include "infrastructure/vocabulary_store.hpp"
+#include "synthesizers/boolean_bdd_synthesizer.hpp"
+#include "synthesizers/boolean_enumerating_synthesizer.hpp"
+#include "synthesizers/boolean_random_synthesizer.hpp"
+#include "synthesizers/boolean_tabled_helper_synthesizer.hpp"
+#include "value_objects/richter_dag_settings.hpp"
+
+// The Richter solver over bits on shared syntax, stage one: every expression is an interned graph in which equal
+// syntax is one node, and the size is its distinct nodes. The search makes cut replacements only, each in place of
+// one usage of the cut's root or all of them; no laws and no helper moves yet. The primitives are `and`, `or`, `xor`,
+// `not`, `true` and `false`; the start model is the smallest that the registered synthesizers propose for each output
+// bit, the bits sharing what they have in common; the synthesizers are those of the tabled solver. Constituents are
+// declared in dependency order.
+struct richter_dag_manifest {
+    using definition_t = std::shared_ptr<const function_definition>;
+
+    struct definition_maker_t : definition_maker<dag_tracing_evaluator> {
+        using definition_maker<dag_tracing_evaluator>::definition_maker;
+    };
+    struct slack_finder_t : slack_finder<trace, trace, step_counter> {
+        using slack_finder<trace, trace, step_counter>::slack_finder;
+    };
+    struct model_tracer_t : model_tracer<sample_transposer, sample_fitter, trace, trace> {
+        using model_tracer<sample_transposer, sample_fitter, trace, trace>::model_tracer;
+    };
+    struct region_finder_t : dag_region_finder<dag_node_walker> {
+        using dag_region_finder<dag_node_walker>::dag_region_finder;
+    };
+    struct row_reader_t : row_reader<step_counter> {
+        using row_reader<step_counter>::row_reader;
+    };
+    struct cut_reader_t : cut_reader<region_finder_t, signature_finder, trace, evaluation_finder, row_reader_t> {
+        using cut_reader<region_finder_t, signature_finder, trace, evaluation_finder, row_reader_t>::cut_reader;
+    };
+    struct node_interner_t
+        : dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store, dag_syntax_store> {
+        using dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store,
+                                dag_syntax_store>::dag_node_interner;
+    };
+    struct node_freer_t
+        : dag_node_freer<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store> {
+        using dag_node_freer<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                             dag_syntax_store>::dag_node_freer;
+    };
+    struct usage_redirector_t
+        : dag_usage_redirector<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                               dag_syntax_store, dag_syntax_store, node_freer_t> {
+        using dag_usage_redirector<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                                   dag_syntax_store, dag_syntax_store, node_freer_t>::dag_usage_redirector;
+    };
+    struct body_interner_t : dag_body_interner<node_interner_t> {
+        using dag_body_interner<node_interner_t>::dag_body_interner;
+    };
+    struct neighbourhood_warmer_t : dag_neighbourhood_warmer<dag_syntax_store, dag_syntax_store> {
+        using dag_neighbourhood_warmer<dag_syntax_store, dag_syntax_store>::dag_neighbourhood_warmer;
+    };
+    struct node_cooler_t : node_cooler<dag_syntax_store, dag_syntax_store> {
+        using node_cooler<dag_syntax_store, dag_syntax_store>::node_cooler;
+    };
+    struct model_indexer_t : dag_model_indexer<dag_syntax_store, dag_syntax_store, dag_syntax_store> {
+        using dag_model_indexer<dag_syntax_store, dag_syntax_store, dag_syntax_store>::dag_model_indexer;
+    };
+    struct write_planner_t : dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store> {
+        using dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store>::dag_write_planner;
+    };
+    struct candidate_fitter_t
+        : dag_candidate_fitter<cycle_detector, write_planner_t, slack_finder_t, step_counter, column_fitter> {
+        using dag_candidate_fitter<cycle_detector, write_planner_t, slack_finder_t, step_counter,
+                                   column_fitter>::dag_candidate_fitter;
+    };
+    struct cut_replacer_t
+        : dag_cut_replacer<dag_input_reader, body_interner_t, usage_redirector_t, neighbourhood_warmer_t,
+                           dag_record_replacer, step_counter, trace, trace> {
+        using dag_cut_replacer<dag_input_reader, body_interner_t, usage_redirector_t, neighbourhood_warmer_t,
+                               dag_record_replacer, step_counter, trace, trace>::dag_cut_replacer;
+    };
+    struct candidate_writer_t : dag_candidate_writer<candidate_fitter_t, cut_replacer_t> {
+        using dag_candidate_writer<candidate_fitter_t, cut_replacer_t>::dag_candidate_writer;
+    };
+    struct candidate_chooser_t : dag_candidate_chooser<write_planner_t, annealing_store, random_source> {
+        using dag_candidate_chooser<write_planner_t, annealing_store, random_source>::dag_candidate_chooser;
+    };
+    struct random_cut_maker_t
+        : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                               dag_node_walker, random_source> {
+        using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                                   dag_node_walker, random_source>::dag_random_cut_maker;
+    };
+    struct size_counter_t : size_counter<expression_finder> {
+        using size_counter<expression_finder>::size_counter;
+    };
+    struct term_writer_t : term_writer<id_maker> {
+        using term_writer<id_maker>::term_writer;
+    };
+    struct dag_term_writer_t : dag_term_writer<id_maker> {
+        using dag_term_writer<id_maker>::dag_term_writer;
+    };
+    struct term_reader_t : term_reader<subtree_reader> {
+        using term_reader<subtree_reader>::term_reader;
+    };
+    struct random_term_maker_t : random_term_maker<vocabulary_store, random_source> {
+        using random_term_maker<vocabulary_store, random_source>::random_term_maker;
+    };
+    struct bdd_synthesizer_t : boolean_bdd_synthesizer<term_writer_t, definition_maker_t, name_maker> {
+        using boolean_bdd_synthesizer<term_writer_t, definition_maker_t, name_maker>::boolean_bdd_synthesizer;
+    };
+    struct enumerating_synthesizer_t
+        : boolean_enumerating_synthesizer<vocabulary_store, term_writer_t, definition_maker_t, name_maker> {
+        using boolean_enumerating_synthesizer<vocabulary_store, term_writer_t, definition_maker_t,
+                                              name_maker>::boolean_enumerating_synthesizer;
+    };
+    struct helper_synthesizer_t
+        : boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
+                                            definition_maker_t, name_maker> {
+        using boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
+                                                definition_maker_t, name_maker>::boolean_tabled_helper_synthesizer;
+    };
+    struct random_synthesizer_t
+        : boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
+                                     name_maker> {
+        using boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
+                                         name_maker>::boolean_random_synthesizer;
+    };
+    struct candidate_collector_t : candidate_collector<synthesizer_registry> {
+        using candidate_collector<synthesizer_registry>::candidate_collector;
+    };
+    struct model_synthesizer_t
+        : model_synthesizer<example_deduplicator, candidate_collector_t, example_transposer, column_fitter,
+                            size_counter_t, term_reader_t, dag_term_writer_t, definition_maker_t> {
+        using model_synthesizer<example_deduplicator, candidate_collector_t, example_transposer, column_fitter,
+                                size_counter_t, term_reader_t, dag_term_writer_t,
+                                definition_maker_t>::model_synthesizer;
+    };
+    struct synthesis_perturber_t
+        : dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+                                  candidate_collector_t, candidate_chooser_t, candidate_writer_t, node_cooler_t> {
+        using dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+                                      candidate_collector_t, candidate_chooser_t, candidate_writer_t,
+                                      node_cooler_t>::dag_synthesis_perturber;
+    };
+    struct model_searcher_t
+        : dag_model_searcher<model_indexer_t, vocabulary_store, dag_syntax_store, synthesis_perturber_t,
+                             dag_syntax_store, dag_model_printer, best_model_store, best_model_store> {
+        using dag_model_searcher<model_indexer_t, vocabulary_store, dag_syntax_store, synthesis_perturber_t,
+                                 dag_syntax_store, dag_model_printer, best_model_store,
+                                 best_model_store>::dag_model_searcher;
+    };
+
+    richter_dag_manifest(const richter_dag_settings& settings);
+
+    id_maker id_maker_;
+    name_maker name_maker_;
+    dag_tracing_evaluator tracing_evaluator_;
+    definition_maker_t definition_maker_;
+    primitive_maker primitive_maker_;
+    definition_t and_definition_;
+    definition_t or_definition_;
+    definition_t xor_definition_;
+    definition_t not_definition_;
+    definition_t true_definition_;
+    definition_t false_definition_;
+    std::vector<definition_t> primitives_;
+    random_source random_source_;
+    trace trace_;
+    step_counter step_counter_;
+    slack_finder_t slack_finder_;
+    sample_transposer sample_transposer_;
+    example_transposer example_transposer_;
+    column_transposer column_transposer_;
+    column_fitter column_fitter_;
+    sample_fitter sample_fitter_;
+    model_tracer_t model_tracer_;
+    dag_node_walker node_walker_;
+    region_finder_t region_finder_;
+    signature_finder signature_finder_;
+    evaluation_finder evaluation_finder_;
+    row_reader_t row_reader_;
+    cut_reader_t cut_reader_;
+    cycle_detector cycle_detector_;
+    dag_syntax_store syntax_store_;
+    node_interner_t node_interner_;
+    node_freer_t node_freer_;
+    usage_redirector_t usage_redirector_;
+    body_interner_t body_interner_;
+    neighbourhood_warmer_t neighbourhood_warmer_;
+    node_cooler_t node_cooler_;
+    model_indexer_t model_indexer_;
+    dag_input_reader input_reader_;
+    write_planner_t write_planner_;
+    candidate_fitter_t candidate_fitter_;
+    dag_record_replacer record_replacer_;
+    cut_replacer_t cut_replacer_;
+    candidate_writer_t candidate_writer_;
+    expression_finder expression_finder_;
+    size_counter_t size_counter_;
+    term_writer_t term_writer_;
+    dag_term_writer_t dag_term_writer_;
+    subtree_reader subtree_reader_;
+    term_reader_t term_reader_;
+    vocabulary_store vocabulary_store_;
+    random_term_maker_t random_term_maker_;
+    bdd_synthesizer_t bdd_synthesizer_;
+    enumerating_synthesizer_t enumerating_synthesizer_;
+    helper_synthesizer_t helper_synthesizer_;
+    random_synthesizer_t random_synthesizer_;
+    synthesizer_eraser<bdd_synthesizer_t> bdd_eraser_;
+    synthesizer_eraser<enumerating_synthesizer_t> enumerating_eraser_;
+    synthesizer_eraser<helper_synthesizer_t> helper_eraser_;
+    synthesizer_eraser<random_synthesizer_t> random_eraser_;
+    synthesizer_registry synthesizer_registry_;
+    candidate_collector_t candidate_collector_;
+    example_deduplicator example_deduplicator_;
+    model_synthesizer_t model_synthesizer_;
+    annealing_store annealing_store_;
+    candidate_chooser_t candidate_chooser_;
+    random_cut_maker_t random_cut_maker_;
+    synthesis_perturber_t synthesis_perturber_;
+    dag_model_printer model_printer_;
+    best_model_store best_model_store_;
+    model_searcher_t model_searcher_;
+    accuracy_measurer<sample_transposer> accuracy_measurer_;
+};
+
+#endif
