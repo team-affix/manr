@@ -123,8 +123,10 @@ call can be inlined), or null. The search's strategy is the injected stopper (`e
 
 - `make run_tests` builds and runs the three test binaries, `build/{core,modules,solvers}_debug_fast`.
   `--gtest_filter=...` narrows a run.
-- `make run_valgrind` runs the tests under Valgrind and fails on any lost block or memory error. Run it after every
-  change that touches ownership.
+- `make run_valgrind` runs a fixed subset of the tests under Valgrind, on the `_debug_fast` binaries, and fails on any
+  lost block or memory error. The subset is the `*_VALGRIND_TESTS` gtest filters in the makefile: a new test that
+  moves, drops or owns memory is kept in it, and a slow one that only repeats others is left out there. Run it after
+  every change that touches ownership.
 - The makefile `find`s every `.cpp` under `core/cpp`, `modules/*/cpp` and `solvers/*/cpp` (one library) and every
   test under each package, and adds `modules/*/hpp` and `solvers/*/hpp` to the include path: a new file, domain or
   solver needs no registering.

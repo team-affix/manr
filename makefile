@@ -61,10 +61,20 @@ run_benchmark: build/benchmark
 # Memory check: any lost block or memory error fails the run. Still-reachable blocks are Google Mock's own statics.
 VALGRIND = valgrind --leak-check=full --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=1
 
-run_valgrind: core_debug
-	$(VALGRIND) ./build/core_debug
-	$(VALGRIND) ./build/modules_debug
-	$(VALGRIND) ./build/solvers_debug
+# The tests run under Valgrind: a fixed subset of the normal tests, one gtest filter per binary, on the optimised
+# debug binaries. Every test whose code moves, drops or owns memory belongs here; a test left out only repeats what
+# another here covers and costs minutes under Valgrind (each side by side run of two solvers but the smallest).
+CORE_VALGRIND_TESTS    = *
+MODULES_VALGRIND_TESTS = *
+SOLVERS_VALGRIND_TESTS = *-RichterTabledRuntimeIntegrationTest.MovesAsThePlainRuntimeDoesOnTheTwoBitAdder:$\
+RichterTabledRuntimeIntegrationTest.MovesAsThePlainRuntimeDoesWhenHelperMovesAreFrequent:$\
+RichterTabledRuntimeIntegrationTest.MovesAsThePlainRuntimeDoesOnASampledFourBitAdderUnderManySeeds:$\
+RichterTabledRuntimeIntegrationTest.MovesAsThePlainRuntimeDoesOnASampledThreeBitMultiplier
+
+run_valgrind: core_debug_fast
+	$(VALGRIND) ./build/core_debug_fast --gtest_filter='$(CORE_VALGRIND_TESTS)'
+	$(VALGRIND) ./build/modules_debug_fast --gtest_filter='$(MODULES_VALGRIND_TESTS)'
+	$(VALGRIND) ./build/solvers_debug_fast --gtest_filter='$(SOLVERS_VALGRIND_TESTS)'
 
 clean:
 	rm -rf build
