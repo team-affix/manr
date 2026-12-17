@@ -8,6 +8,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "infrastructure/dag_node_walker.hpp"
 #include "value_objects/dag_simulation.hpp"
 #include "value_objects/dag_usage.hpp"
 #include "value_objects/dag_walk.hpp"
@@ -87,7 +88,7 @@ bool DAG_MERGE_PERTURBER::perturb_merge(expression&) {
     const bool every_usage = all.size() == 1 || draw_.draw(1000) < all_usages_permille_;
     std::vector<dag_usage> drawn(all.begin(), all.end());
     if (!every_usage) drawn = {*std::next(all.begin(), static_cast<long>(draw_.draw(all.size())))};
-    const std::vector<node_id> below = walk_nodes_.walk_nodes(*e, partner, {}).inside;
+    const std::vector<node_id> below = walk_nodes_.walk_nodes(*e, partner, {}, k_core_default_walk_limit).inside;
     const std::unordered_set<node_id> reached(below.begin(), below.end());
     std::vector<dag_usage> usages;
     for (const dag_usage& usage : drawn)

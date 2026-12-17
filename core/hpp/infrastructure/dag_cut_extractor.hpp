@@ -126,12 +126,12 @@ std::shared_ptr<const function_definition> DAG_CUT_EXTRACTOR::try_extract_cut(co
     const function_signature signature = find_signature_.find_signature(extracted, region);
     const copied_cut made = copy_cut_.copy_cut(extracted, region, signature, std::move(name));
     std::vector<node_id> children = region.edges;
-    std::vector<node_id> made_params;
+    std::vector<std::pair<node_id, size_t>> made_params;
     const size_t argument_count = region.reads_arguments ? e.parameter_count : 0;
     for (size_t index = 0; index < argument_count; ++index) {
         const auto [param_node, created] = intern_node_.intern_node(e, node{.content = node::param{.index = index}});
         children.push_back(param_node);
-        if (created) made_params.push_back(param_node);
+        if (created) made_params.emplace_back(param_node, index);
     }
     const auto [call_node, call_created] =
         intern_node_.intern_node(e, node{.content = node::call{.definition = made.helper, .children = children}});
@@ -174,18 +174,18 @@ std::shared_ptr<const function_definition> DAG_CUT_EXTRACTOR::try_extract_cut(co
         for (size_t index = 0; index < made.edge_params.size(); ++index)
             helper_evaluation->records.emplace(made.edge_params[index],
                                                record{.outputs = inputs.bits[index], .steps = 0, .evaluations = {}});
-        for (const node_id param_node : made_params) {
-            const size_t index = std::get<node::param>(e.nodes.at(param_node).content).index;
+        for (const auto& [param_node, index] : made_params)
             evaluated->records.emplace(
                 param_node, record{.outputs = evaluated->arguments.bits.at(index), .steps = 0, .evaluations = {}});
-        }
         call.evaluations.push_back(std::move(helper_evaluation));
         const size_t coming = count_steps_.count_steps(call);
         evaluated->owners.insert(call_node);
         evaluated->records.emplace(call_node, std::move(call));
         set_steps_.set_steps(*root, get_steps_.get_steps(*root) + coming - going);
     }
-    std::vector<node_id> created = made_params;
+    std::vector<node_id> created;
+    for (const auto& [param_node, index] : made_params)
+        created.push_back(param_node);
     created.push_back(call_node);
     index_columns_.index_columns(e, created, extracted_from);
     return made.helper;

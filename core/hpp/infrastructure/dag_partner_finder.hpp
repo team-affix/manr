@@ -11,6 +11,7 @@
 #include <utility>
 #include <variant>
 #include <vector>
+#include "infrastructure/dag_node_walker.hpp"
 #include "value_objects/copied_cut.hpp"
 #include "value_objects/cut.hpp"
 #include "value_objects/cut_region.hpp"
@@ -118,8 +119,9 @@ std::pair<bool, typename DAG_PARTNER_FINDER::copy_t> DAG_PARTNER_FINDER::look_at
         listed = listed && has_node_.has_node(edge);
     if (!listed) return {false, nullptr};
     const std::unordered_set<node_id> frontier(kept.frontier.begin(), kept.frontier.end());
-    const bool under_root = walk_nodes_.walk_nodes(*kept.expression, kept.root, frontier).stopped.size() ==
-                            kept.frontier.size();
+    const bool under_root =
+        walk_nodes_.walk_nodes(*kept.expression, kept.root, frontier, k_core_default_walk_limit).stopped.size() ==
+        kept.frontier.size();
     if (!under_root) return {false, nullptr};
     const cut_region region = find_region_.find_region(kept);
     const function_signature signature = find_signature_.find_signature(kept, region);
