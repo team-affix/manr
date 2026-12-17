@@ -8,21 +8,20 @@
 #include <optional>
 #include <vector>
 #include "value_objects/dag_usage.hpp"
-#include "value_objects/dag_write_plan.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/traced_cut.hpp"
 #include "debug_assert.hpp"
 
 // Chooses what takes the chosen usages of a cut's root in shared syntax: one of some candidates, or the cut as it is.
-// The options are grouped by gain, the nodes the model loses by an option as the write's plan counts them (none for
+// The options are grouped by gain, the nodes the model loses by an option (none for
 // the cut as it is), and a group is drawn first, each as likely as e^(gain / temperature), then one of its options, all
 // alike: a smaller model is much likelier, and how much is the temperature's to say; a larger one still has its
 // chance, and how many options share a gain does not change how likely that gain is. The temperature is read afresh
 // for every choice. A candidate that cannot be written is no option. Returns the candidate chosen, or nothing for the
 // cut as it is. There must be one candidate at least.
-template<typename IPlanWrite, typename IGetTemperature, typename IDraw>
+template<typename IFindGain, typename IGetTemperature, typename IDraw>
 struct dag_candidate_chooser {
-    dag_candidate_chooser(IPlanWrite& plan_write, IGetTemperature& get_temperature, IDraw& draw);
+    dag_candidate_chooser(IFindGain& find_gain, IGetTemperature& get_temperature, IDraw& draw);
     std::shared_ptr<const function_definition> choose_candidate(
         const traced_cut& traced, const std::vector<dag_usage>& usages,
         const std::vector<std::shared_ptr<const function_definition>>& candidates);
@@ -30,17 +29,17 @@ private:
     // How finely a draw splits the total weight.
     static constexpr size_t k_resolution = 1000000000;
 
-    IPlanWrite& plan_write_;
+    IFindGain& find_gain_;
     IGetTemperature& get_temperature_;
     IDraw& draw_;
 };
 
-#define DAG_CANDIDATE_CHOOSER_TEMPLATE template<typename IPlanWrite, typename IGetTemperature, typename IDraw>
-#define DAG_CANDIDATE_CHOOSER dag_candidate_chooser<IPlanWrite, IGetTemperature, IDraw>
+#define DAG_CANDIDATE_CHOOSER_TEMPLATE template<typename IFindGain, typename IGetTemperature, typename IDraw>
+#define DAG_CANDIDATE_CHOOSER dag_candidate_chooser<IFindGain, IGetTemperature, IDraw>
 
 DAG_CANDIDATE_CHOOSER_TEMPLATE
-DAG_CANDIDATE_CHOOSER::dag_candidate_chooser(IPlanWrite& plan_write, IGetTemperature& get_temperature, IDraw& draw)
-    : plan_write_(plan_write)
+DAG_CANDIDATE_CHOOSER::dag_candidate_chooser(IFindGain& find_gain, IGetTemperature& get_temperature, IDraw& draw)
+    : find_gain_(find_gain)
     , get_temperature_(get_temperature)
     , draw_(draw) {}
 
@@ -55,10 +54,9 @@ std::shared_ptr<const function_definition> DAG_CANDIDATE_CHOOSER::choose_candida
     std::vector<long long> gains{0};
     std::vector<std::vector<std::shared_ptr<const function_definition>>> groups{{nullptr}};
     for (const std::shared_ptr<const function_definition>& candidate : candidates) {
-        const std::optional<dag_write_plan> planned = plan_write_.plan_write(traced, usages, *candidate);
-        if (!planned.has_value()) continue;
-        const long long gain =
-            static_cast<long long>(planned.value().freed.size()) - static_cast<long long>(planned.value().added);
+        const std::optional<long long> found = find_gain_.find_gain(traced, usages, *candidate);
+        if (!found.has_value()) continue;
+        const long long gain = found.value();
         const size_t group = std::find(gains.begin(), gains.end(), gain) - gains.begin();
         if (group == gains.size()) {
             gains.push_back(gain);

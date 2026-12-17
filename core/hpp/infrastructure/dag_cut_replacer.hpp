@@ -15,14 +15,16 @@
 // expression, each param standing for the cut's input at its index, the chosen usages of the cut's root are pointed at
 // what its root became, and whatever is left unused is freed. In every row the freed nodes' records go and the created
 // nodes take their records from the candidate's call there; each row's trace record then takes the steps of the
-// records come, less those gone: they are counted, never the whole trace. What is written, and the nodes above it,
-// are warmed.
+// records come, less those gone: they are counted, never the whole trace. The freed nodes' keys go, and the created
+// nodes are keyed by their bits once their records are in place. What is written, and the nodes above it, are warmed.
 template<typename IReadInputs, typename IInternBody, typename IRedirectUsages, typename IWarmNeighbourhood,
-         typename IReplaceRecords, typename ICountSteps, typename IGetSteps, typename ISetSteps>
+         typename IReplaceRecords, typename ICountSteps, typename IGetSteps, typename ISetSteps,
+         typename IUnindexColumns, typename IIndexColumns>
 struct dag_cut_replacer {
     dag_cut_replacer(IReadInputs& read_inputs, IInternBody& intern_body, IRedirectUsages& redirect_usages,
                      IWarmNeighbourhood& warm_neighbourhood, IReplaceRecords& replace_records,
-                     ICountSteps& count_steps, IGetSteps& get_steps, ISetSteps& set_steps);
+                     ICountSteps& count_steps, IGetSteps& get_steps, ISetSteps& set_steps,
+                     IUnindexColumns& unindex_columns, IIndexColumns& index_columns);
     void replace_cut(replacement written, const std::vector<dag_usage>& usages);
 private:
     IReadInputs& read_inputs_;
@@ -33,20 +35,24 @@ private:
     ICountSteps& count_steps_;
     IGetSteps& get_steps_;
     ISetSteps& set_steps_;
+    IUnindexColumns& unindex_columns_;
+    IIndexColumns& index_columns_;
 };
 
 #define DAG_CUT_REPLACER_TEMPLATE                                                                                    \
     template<typename IReadInputs, typename IInternBody, typename IRedirectUsages, typename IWarmNeighbourhood,      \
-             typename IReplaceRecords, typename ICountSteps, typename IGetSteps, typename ISetSteps>
+             typename IReplaceRecords, typename ICountSteps, typename IGetSteps, typename ISetSteps,                 \
+             typename IUnindexColumns, typename IIndexColumns>
 #define DAG_CUT_REPLACER                                                                                             \
     dag_cut_replacer<IReadInputs, IInternBody, IRedirectUsages, IWarmNeighbourhood, IReplaceRecords, ICountSteps,    \
-                     IGetSteps, ISetSteps>
+                     IGetSteps, ISetSteps, IUnindexColumns, IIndexColumns>
 
 DAG_CUT_REPLACER_TEMPLATE
 DAG_CUT_REPLACER::dag_cut_replacer(IReadInputs& read_inputs, IInternBody& intern_body,
                                    IRedirectUsages& redirect_usages, IWarmNeighbourhood& warm_neighbourhood,
                                    IReplaceRecords& replace_records, ICountSteps& count_steps, IGetSteps& get_steps,
-                                   ISetSteps& set_steps)
+                                   ISetSteps& set_steps, IUnindexColumns& unindex_columns,
+                                   IIndexColumns& index_columns)
     : read_inputs_(read_inputs)
     , intern_body_(intern_body)
     , redirect_usages_(redirect_usages)
@@ -54,7 +60,9 @@ DAG_CUT_REPLACER::dag_cut_replacer(IReadInputs& read_inputs, IInternBody& intern
     , replace_records_(replace_records)
     , count_steps_(count_steps)
     , get_steps_(get_steps)
-    , set_steps_(set_steps) {}
+    , set_steps_(set_steps)
+    , unindex_columns_(unindex_columns)
+    , index_columns_(index_columns) {}
 
 DAG_CUT_REPLACER_TEMPLATE
 void DAG_CUT_REPLACER::replace_cut(replacement written, const std::vector<dag_usage>& usages) {
@@ -64,7 +72,10 @@ void DAG_CUT_REPLACER::replace_cut(replacement written, const std::vector<dag_us
     DEBUG_ASSERT(interned.root != written.cut.root);
     const std::vector<node_id> freed = redirect_usages_.redirect_usages(e, usages, interned.root);
     warm_neighbourhood_.warm_neighbourhood(e, interned.root);
+    unindex_columns_.unindex_columns(e, freed);
+    std::vector<evaluation*> evaluations;
     for (replacement_row& row : written.rows) {
+        evaluations.push_back(row.evaluation);
         size_t coming = 0;
         const evaluation& body = *row.call.evaluations.front();
         for (const auto& [body_node, made] : interned.created)
@@ -76,6 +87,10 @@ void DAG_CUT_REPLACER::replace_cut(replacement written, const std::vector<dag_us
             going += count_steps_.count_steps(gone);
         set_steps_.set_steps(*row.trace_record, get_steps_.get_steps(*row.trace_record) + coming - going);
     }
+    std::vector<node_id> created;
+    for (const auto& [body_node, made] : interned.created)
+        created.push_back(made);
+    index_columns_.index_columns(e, created, evaluations);
 }
 
 #undef DAG_CUT_REPLACER_TEMPLATE

@@ -27,6 +27,9 @@ struct MockInsertNode {
 struct MockInsertUsage {
     MOCK_METHOD(void, insert_usage, (node_id, dag_usage));
 };
+struct MockIndexCall {
+    MOCK_METHOD(void, index_call, (expression&, node_id));
+};
 
 // The content f(1, 1) in an expression; by default no node has it and the next ID is 9.
 struct DagNodeInternerTest : public ::testing::Test {
@@ -35,9 +38,10 @@ struct DagNodeInternerTest : public ::testing::Test {
     NiceMock<MockInsertContent> insert_content;
     NiceMock<MockInsertNode> insert_node;
     NiceMock<MockInsertUsage> insert_usage;
+    NiceMock<MockIndexCall> index_call;
     dag_node_interner<NiceMock<MockFindNode>, NiceMock<MockMakeId>, NiceMock<MockInsertContent>,
-                      NiceMock<MockInsertNode>, NiceMock<MockInsertUsage>>
-        sut{find_node, make_id, insert_content, insert_node, insert_usage};
+                      NiceMock<MockInsertNode>, NiceMock<MockInsertUsage>, NiceMock<MockIndexCall>>
+        sut{find_node, make_id, insert_content, insert_node, insert_usage, index_call};
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
     expression into{.parameter_count = 1, .roots = {}, .nodes = {}};
@@ -56,16 +60,18 @@ TEST_F(DagNodeInternerTest, AnExistingContentGivesItsNodeAndMakesNothing) {
     EXPECT_CALL(make_id, make_id()).Times(0);
     EXPECT_CALL(insert_node, insert_node(_, _)).Times(0);
     EXPECT_CALL(insert_usage, insert_usage(_, _)).Times(0);
+    EXPECT_CALL(index_call, index_call(_, _)).Times(0);
     EXPECT_EQ(sut.intern_node(into, content), std::make_pair(node_id{4}, false));
     EXPECT_TRUE(into.nodes.empty());
 }
 
-TEST_F(DagNodeInternerTest, ANewContentIsANewNodeListedWithItAndAUsageOfEachChildPerSlot) {
+TEST_F(DagNodeInternerTest, ANewContentIsANewNodeListedWithItAUsageOfEachChildPerSlotAndThenItsCallIndexed) {
     InSequence ordered;
     EXPECT_CALL(insert_content, insert_content(&into, content, 9));
     EXPECT_CALL(insert_node, insert_node(&into, 9));
     EXPECT_CALL(insert_usage, insert_usage(1, dag_usage{.parent = 9, .slot = 0}));
     EXPECT_CALL(insert_usage, insert_usage(1, dag_usage{.parent = 9, .slot = 1}));
+    EXPECT_CALL(index_call, index_call(::testing::Ref(into), 9));
     EXPECT_EQ(sut.intern_node(into, content), std::make_pair(node_id{9}, true));
     EXPECT_EQ(into.nodes.at(9), content);
 }

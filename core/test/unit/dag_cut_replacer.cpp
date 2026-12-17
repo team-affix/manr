@@ -40,6 +40,13 @@ struct MockGetSteps {
 struct MockSetSteps {
     MOCK_METHOD(void, set_steps, (const record&, size_t));
 };
+struct MockUnindexColumns {
+    MOCK_METHOD(void, unindex_columns, (const expression&, const std::vector<node_id>&));
+};
+struct MockIndexColumns {
+    MOCK_METHOD(void, index_columns,
+                (const expression&, const std::vector<node_id>&, const std::vector<evaluation*>&));
+};
 
 // A cut rooted at 7 in the model, whose one input is p0; the candidate's body becomes node 30, creating 30 from its
 // node 3, and the write frees 7 and 6. In the one row, the body's node 3 took 4 steps, the freed records take 1 step
@@ -53,11 +60,14 @@ struct DagCutReplacerTest : public ::testing::Test {
     NiceMock<MockCountSteps> count_steps;
     NiceMock<MockGetSteps> get_steps;
     NiceMock<MockSetSteps> set_steps;
+    NiceMock<MockUnindexColumns> unindex_columns;
+    NiceMock<MockIndexColumns> index_columns;
     dag_cut_replacer<NiceMock<MockReadInputs>, NiceMock<MockInternBody>, NiceMock<MockRedirectUsages>,
                      NiceMock<MockWarmNeighbourhood>, NiceMock<MockReplaceRecords>, NiceMock<MockCountSteps>,
-                     NiceMock<MockGetSteps>, NiceMock<MockSetSteps>>
-        sut{read_inputs, intern_body, redirect_usages, warm_neighbourhood, replace_records, count_steps, get_steps,
-            set_steps};
+                     NiceMock<MockGetSteps>, NiceMock<MockSetSteps>, NiceMock<MockUnindexColumns>,
+                     NiceMock<MockIndexColumns>>
+        sut{read_inputs, intern_body, redirect_usages, warm_neighbourhood, replace_records, count_steps,
+            get_steps,   set_steps,   unindex_columns, index_columns};
     expression model{.parameter_count = 1, .roots = {7}, .nodes = {}};
     std::shared_ptr<expression> body =
         std::make_shared<expression>(expression{.parameter_count = 1, .roots = {3}, .nodes = {}});
@@ -115,5 +125,14 @@ TEST_F(DagCutReplacerTest, EachRowsRecordsAreReplacedAndItsTraceRecordTakesTheSt
                 replace_records(Ref(evaluated), std::vector<node_id>{7, 6},
                                 std::vector<std::pair<node_id, node_id>>{{3, 30}}, _));
     EXPECT_CALL(set_steps, set_steps(Ref(trace_record), 22));
+    sut.replace_cut(make_replacement(), usages);
+}
+
+TEST_F(DagCutReplacerTest, TheFreedNodesColumnsAreUnindexedBeforeTheRecordsGoAndTheCreatedOnesIndexedAfter) {
+    InSequence ordered;
+    EXPECT_CALL(unindex_columns, unindex_columns(Ref(model), std::vector<node_id>{7, 6}));
+    EXPECT_CALL(replace_records, replace_records(_, _, _, _));
+    EXPECT_CALL(index_columns,
+                index_columns(Ref(model), std::vector<node_id>{30}, std::vector<evaluation*>{&evaluated}));
     sut.replace_cut(make_replacement(), usages);
 }

@@ -64,7 +64,8 @@ struct DagCandidateFitterTest : public ::testing::Test {
                              .interior_steps = 2}}};
         ON_CALL(detect_cycle, detect_cycle(_, _)).WillByDefault(Return(false));
         ON_CALL(plan_write, plan_write(_, _, _))
-            .WillByDefault(Return(dag_write_plan{.added = 1, .freed = {7}, .reused = {8}}));
+            .WillByDefault(Return(dag_write_plan{
+                .added = 1, .freed = {7}, .reused = {8}, .helper_nodes_added = 0, .helper_nodes_freed = 0}));
         ON_CALL(find_slack, find_slack(_)).WillByDefault(Return(10));
         ON_CALL(count_steps, count_steps(_)).WillByDefault([](const record& counted) { return counted.steps; });
         ON_CALL(fit_columns, fit_columns(_, _, _)).WillByDefault([](auto&&...) {

@@ -1,47 +1,63 @@
 #ifndef DAG_MODEL_INDEXER_HPP
 #define DAG_MODEL_INDEXER_HPP
 
-#include <variant>
-#include "value_objects/dag_usage.hpp"
+#include <utility>
+#include <vector>
+#include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
-#include "value_objects/node.hpp"
+#include "value_objects/node_id.hpp"
 
-// Lists a model of shared syntax once, before any write: every node with its content, then every usage, one per
-// child slot and one per root slot. From then on the writes keep the lists. Every node must have content of its own.
-template<typename IInsertContent, typename IInsertNode, typename IInsertUsage>
+// Lists what a model of shared syntax reaches, once, before any write and after it is traced: the model counts as
+// reached by one caller (with no definition, so it is no helper), then its whole expression is listed, and each of its
+// calls of a helper, which lists every helper it reaches; then the model is the keyed expression, and each of its nodes
+// is keyed by its bits in every evaluation of the model. From then on the writes keep the lists and the keys.
+template<typename ISetCallers, typename IListExpression, typename IIndexCall, typename ISetKeyed,
+         typename IListEvaluations, typename IIndexColumns>
 struct dag_model_indexer {
-    dag_model_indexer(IInsertContent& insert_content, IInsertNode& insert_node, IInsertUsage& insert_usage);
+    dag_model_indexer(ISetCallers& set_callers, IListExpression& list_expression, IIndexCall& index_call,
+                      ISetKeyed& set_keyed, IListEvaluations& list_evaluations, IIndexColumns& index_columns);
     void index_model(expression& model);
 private:
-    IInsertContent& insert_content_;
-    IInsertNode& insert_node_;
-    IInsertUsage& insert_usage_;
+    ISetCallers& set_callers_;
+    IListExpression& list_expression_;
+    IIndexCall& index_call_;
+    ISetKeyed& set_keyed_;
+    IListEvaluations& list_evaluations_;
+    IIndexColumns& index_columns_;
 };
 
-#define DAG_MODEL_INDEXER_TEMPLATE template<typename IInsertContent, typename IInsertNode, typename IInsertUsage>
-#define DAG_MODEL_INDEXER dag_model_indexer<IInsertContent, IInsertNode, IInsertUsage>
+#define DAG_MODEL_INDEXER_TEMPLATE                                                                                   \
+    template<typename ISetCallers, typename IListExpression, typename IIndexCall, typename ISetKeyed,               \
+             typename IListEvaluations, typename IIndexColumns>
+#define DAG_MODEL_INDEXER                                                                                            \
+    dag_model_indexer<ISetCallers, IListExpression, IIndexCall, ISetKeyed, IListEvaluations, IIndexColumns>
 
 DAG_MODEL_INDEXER_TEMPLATE
-DAG_MODEL_INDEXER::dag_model_indexer(IInsertContent& insert_content, IInsertNode& insert_node,
-                                     IInsertUsage& insert_usage)
-    : insert_content_(insert_content)
-    , insert_node_(insert_node)
-    , insert_usage_(insert_usage) {}
+DAG_MODEL_INDEXER::dag_model_indexer(ISetCallers& set_callers, IListExpression& list_expression,
+                                     IIndexCall& index_call, ISetKeyed& set_keyed,
+                                     IListEvaluations& list_evaluations, IIndexColumns& index_columns)
+    : set_callers_(set_callers)
+    , list_expression_(list_expression)
+    , index_call_(index_call)
+    , set_keyed_(set_keyed)
+    , list_evaluations_(list_evaluations)
+    , index_columns_(index_columns) {}
 
 DAG_MODEL_INDEXER_TEMPLATE
 void DAG_MODEL_INDEXER::index_model(expression& model) {
-    for (const auto& [id, indexed] : model.nodes) {
-        insert_content_.insert_content(&model, indexed, id);
-        insert_node_.insert_node(&model, id);
+    set_callers_.set_callers(&model, 1, nullptr);
+    list_expression_.list_expression(model);
+    std::vector<node_id> ids;
+    ids.reserve(model.nodes.size());
+    for (const auto& [id, found] : model.nodes) {
+        index_call_.index_call(model, id);
+        ids.push_back(id);
     }
-    for (const auto& [id, indexed] : model.nodes) {
-        const node::call* const call = std::get_if<node::call>(&indexed.content);
-        if (call == nullptr) continue;
-        for (size_t slot = 0; slot < call->children.size(); ++slot)
-            insert_usage_.insert_usage(call->children[slot], dag_usage{.parent = id, .slot = slot});
-    }
-    for (size_t slot = 0; slot < model.roots.size(); ++slot)
-        insert_usage_.insert_usage(model.roots[slot], dag_usage{.parent = std::nullopt, .slot = slot});
+    set_keyed_.set_keyed(&model);
+    std::vector<evaluation*> evaluations;
+    for (const auto& [found, root] : list_evaluations_.list_evaluations(&model))
+        evaluations.push_back(found);
+    index_columns_.index_columns(model, ids, evaluations);
 }
 
 #undef DAG_MODEL_INDEXER_TEMPLATE

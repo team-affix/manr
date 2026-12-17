@@ -18,8 +18,8 @@ using ::testing::Return;
 
 using definitions_t = std::vector<std::shared_ptr<const function_definition>>;
 
-struct MockPlanWrite {
-    MOCK_METHOD(std::optional<dag_write_plan>, plan_write,
+struct MockFindGain {
+    MOCK_METHOD(std::optional<long long>, find_gain,
                 (const traced_cut&, const std::vector<dag_usage>&, const function_definition&), (const));
 };
 struct MockGetTemperature {
@@ -36,11 +36,11 @@ struct MockDraw {
 // With one candidate gaining 2, the cut weighs e^-1 and the candidate 1: the cut is kept on draws under
 // 1 / (1 + e) of a billion, 268941421.4. At temperature 1 the line is at 1 / (1 + e^2), 119202922.0.
 struct DagCandidateChooserTest : public ::testing::Test {
-    NiceMock<MockPlanWrite> plan_write;
+    NiceMock<MockFindGain> find_gain;
     NiceMock<MockGetTemperature> get_temperature;
     NiceMock<MockDraw> draw;
-    dag_candidate_chooser<NiceMock<MockPlanWrite>, NiceMock<MockGetTemperature>, NiceMock<MockDraw>> sut{
-        plan_write, get_temperature, draw};
+    dag_candidate_chooser<NiceMock<MockFindGain>, NiceMock<MockGetTemperature>, NiceMock<MockDraw>> sut{
+        find_gain, get_temperature, draw};
 
     expression model{.parameter_count = 1, .roots = {0}, .nodes = {}};
     traced_cut traced{.cut = cut{.expression = &model, .root = 0, .frontier = {}},
@@ -53,31 +53,23 @@ struct DagCandidateChooserTest : public ::testing::Test {
     std::shared_ptr<const function_definition> third = make_candidate("third");
 
     void SetUp() override {
-        ON_CALL(plan_write, plan_write(_, _, _)).WillByDefault(Return(make_plan(0)));
+        ON_CALL(find_gain, find_gain(_, _, _)).WillByDefault(Return(std::optional<long long>(0)));
         ON_CALL(get_temperature, get_temperature()).WillByDefault(Return(2.0));
     }
     static std::shared_ptr<const function_definition> make_candidate(std::string name) {
         return std::make_shared<const function_definition>(
             function_definition{.name = std::move(name), .parameter_count = 1, .callable = {}, .expression = nullptr});
     }
-    // A plan saving `gain` nodes: freeing that many, or adding as many as it loses.
-    static std::optional<dag_write_plan> make_plan(long long gain) {
-        dag_write_plan planned{.added = gain < 0 ? static_cast<size_t>(-gain) : 0, .freed = {}, .reused = {}};
-        for (long long freed = 0; freed < gain; ++freed)
-            planned.freed.push_back(static_cast<node_id>(freed));
-        return planned;
-    }
     void set_gain(const std::shared_ptr<const function_definition>& candidate, std::optional<long long> gain) {
-        const std::optional<dag_write_plan> planned = gain.has_value() ? make_plan(gain.value()) : std::nullopt;
-        ON_CALL(plan_write, plan_write(_, _, Ref(*candidate))).WillByDefault(Return(planned));
+        ON_CALL(find_gain, find_gain(_, _, Ref(*candidate))).WillByDefault(Return(gain));
     }
 };
 
 }
 
-TEST_F(DagCandidateChooserTest, TheWriteOfEveryCandidateIsPlannedForTheTracedCutAndItsUsages) {
-    EXPECT_CALL(plan_write, plan_write(Ref(traced), usages, Ref(*first))).WillOnce(Return(make_plan(0)));
-    EXPECT_CALL(plan_write, plan_write(Ref(traced), usages, Ref(*second))).WillOnce(Return(make_plan(0)));
+TEST_F(DagCandidateChooserTest, TheGainOfEveryCandidateIsFoundForTheTracedCutAndItsUsages) {
+    EXPECT_CALL(find_gain, find_gain(Ref(traced), usages, Ref(*first))).WillOnce(Return(std::optional<long long>(0)));
+    EXPECT_CALL(find_gain, find_gain(Ref(traced), usages, Ref(*second))).WillOnce(Return(std::optional<long long>(0)));
     sut.choose_candidate(traced, usages, definitions_t{first, second});
 }
 

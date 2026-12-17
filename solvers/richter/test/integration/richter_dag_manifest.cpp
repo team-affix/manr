@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <set>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 #include <vector>
 #include <gtest/gtest.h>
@@ -17,10 +19,16 @@ namespace {
 // from a root, and the trace against a fresh evaluation, record for record and step total for step total.
 struct RichterDagManifestIntegrationTest : public ::testing::Test {
     static richter_dag_settings make_settings(uint64_t seed, size_t all_usages_permille) {
+        return make_mixed_settings(seed, all_usages_permille, 0, 0, 0);
+    }
+
+    // Settings drawing a law, a helper move and a merge as often as given, in thousandths of the iterations.
+    static richter_dag_settings make_mixed_settings(uint64_t seed, size_t all_usages_permille, size_t law_permille,
+                                                    size_t helper_permille, size_t merge_permille) {
         return richter_dag_settings{.richter = {.seed = seed,
-                                                .law_permille = 0,
-                                                .growing_law_permille = 0,
-                                                .helper_permille = 0,
+                                                .law_permille = law_permille,
+                                                .growing_law_permille = 200,
+                                                .helper_permille = helper_permille,
                                                 .temperature = 2.0,
                                                 .max_enumerated = k_boolean_default_max_candidates,
                                                 .max_enumerated_size = k_boolean_default_max_size,
@@ -33,7 +41,8 @@ struct RichterDagManifestIntegrationTest : public ::testing::Test {
                                                 .cut_stop_permille = 500,
                                                 .cut_child_mean_permille = 1500,
                                                 .cut_max_depth = 6},
-                                    .all_usages_permille = all_usages_permille};
+                                    .all_usages_permille = all_usages_permille,
+                                    .merge_permille = merge_permille};
     }
 
     static std::vector<bool> make_inputs(uint64_t bits, size_t input_count) {
@@ -61,30 +70,101 @@ struct RichterDagManifestIntegrationTest : public ::testing::Test {
         return samples;
     }
 
-    static void expect_store_is_fresh(const richter_dag_manifest& manifest, expression& model) {
+    // The expressions the model reaches, the model first, each once.
+    static std::vector<expression*> find_reached(expression& model) {
+        std::vector<expression*> reached{&model};
+        for (size_t index = 0; index < reached.size(); ++index) {
+            for (const auto& [id, held] : reached[index]->nodes) {
+                const node::call* const call = std::get_if<node::call>(&held.content);
+                if (call == nullptr || call->definition->expression == nullptr) continue;
+                expression* const callee = call->definition->expression.get();
+                if (std::find(reached.begin(), reached.end(), callee) == reached.end()) reached.push_back(callee);
+            }
+        }
+        return reached;
+    }
+
+    // Everything the writes keep against a fresh index of what the model reaches: each expression's contents, nodes
+    // and usages, every expression's callers, the calls, the helpers and the model's keyed columns; and the syntax
+    // against the rules that no two nodes of an expression have the same content and that every node is reached from
+    // a root.
+    static void expect_store_is_fresh(richter_dag_manifest& manifest, expression& model) {
         dag_syntax_store fresh;
-        richter_dag_manifest::model_indexer_t indexer(fresh, fresh, fresh);
+        dag_column_store fresh_columns;
+        richter_dag_manifest::expression_lister_t lister(fresh, fresh, fresh);
+        richter_dag_manifest::call_indexer_t call_indexer(fresh, fresh, fresh, lister);
+        richter_dag_manifest::column_indexer_t column_indexer(fresh_columns, manifest.column_hasher_, fresh_columns);
+        richter_dag_manifest::model_indexer_t indexer(fresh, lister, call_indexer, fresh_columns,
+                                                      manifest.evaluation_lister_, column_indexer);
         indexer.index_model(model);
         const dag_syntax_store& kept = manifest.syntax_store_;
-        ASSERT_EQ(kept.get_node_count(), model.nodes.size());
+        const std::vector<expression*> reached = find_reached(model);
+        size_t node_count = 0;
+        for (expression* const e : reached) {
+            node_count += e->nodes.size();
+            if (e != &model) EXPECT_GT(kept.get_callers(e), 0u);
+            EXPECT_EQ(kept.get_callers(e), fresh.get_callers(e));
+            std::set<node> contents;
+            for (const auto& [id, held] : e->nodes) {
+                ASSERT_EQ(kept.find_node(e, held), std::optional<node_id>(id)) << "node " << id;
+                ASSERT_EQ(kept.get_usages(id), fresh.get_usages(id)) << "node " << id;
+                ASSERT_FALSE(kept.get_usages(id).empty()) << "node " << id;
+                ASSERT_TRUE(contents.insert(held).second) << "node " << id << " shares its content";
+            }
+            std::unordered_set<node_id> walked;
+            std::vector<node_id> pending(e->roots.begin(), e->roots.end());
+            while (!pending.empty()) {
+                const node_id id = pending.back();
+                pending.pop_back();
+                if (!walked.insert(id).second) continue;
+                const node::call* const call = std::get_if<node::call>(&e->nodes.at(id).content);
+                if (call != nullptr) pending.insert(pending.end(), call->children.begin(), call->children.end());
+            }
+            EXPECT_EQ(walked.size(), e->nodes.size());
+        }
+        ASSERT_EQ(kept.get_node_count(), node_count);
+        ASSERT_EQ(kept.get_call_count(), fresh.get_call_count());
+        std::set<std::pair<expression*, node_id>> kept_calls;
+        std::set<std::pair<expression*, node_id>> fresh_calls;
+        for (size_t index = 0; index < kept.get_call_count(); ++index) {
+            kept_calls.insert(kept.get_call(index));
+            fresh_calls.insert(fresh.get_call(index));
+        }
+        EXPECT_EQ(kept_calls, fresh_calls);
+        const auto& kept_helpers = kept.get_helpers();
+        const auto& fresh_helpers = fresh.get_helpers();
+        EXPECT_EQ(std::set<std::shared_ptr<const function_definition>>(kept_helpers.begin(), kept_helpers.end()),
+                  std::set<std::shared_ptr<const function_definition>>(fresh_helpers.begin(), fresh_helpers.end()));
+        EXPECT_EQ(kept_helpers.size(), reached.size() - 1);
+        EXPECT_EQ(manifest.column_store_.get_keyed(), &model);
+        ASSERT_EQ(manifest.column_store_.get_column_count(), model.nodes.size());
+        std::vector<evaluation*> evaluations;
+        for (const auto& [found, root] : manifest.evaluation_lister_.list_evaluations(&model))
+            evaluations.push_back(found);
         for (const auto& [id, held] : model.nodes) {
-            ASSERT_EQ(kept.find_node(&model, held), std::optional<node_id>(id)) << "node " << id;
-            ASSERT_EQ(kept.get_usages(id), fresh.get_usages(id)) << "node " << id;
-            ASSERT_FALSE(kept.get_usages(id).empty()) << "node " << id;
+            const size_t hash = manifest.column_hasher_.hash_columns(id, evaluations);
+            EXPECT_TRUE(manifest.column_store_.get_nodes(hash).contains(id)) << "node " << id;
+            EXPECT_TRUE(fresh_columns.get_nodes(hash).contains(id)) << "node " << id;
         }
-        std::set<node> contents;
-        for (const auto& [id, held] : model.nodes)
-            ASSERT_TRUE(contents.insert(held).second) << "node " << id << " shares its content";
-        std::unordered_set<node_id> reached;
-        std::vector<node_id> pending(model.roots.begin(), model.roots.end());
-        while (!pending.empty()) {
-            const node_id id = pending.back();
-            pending.pop_back();
-            if (!reached.insert(id).second) continue;
-            const node::call* const call = std::get_if<node::call>(&model.nodes.at(id).content);
-            if (call != nullptr) pending.insert(pending.end(), call->children.begin(), call->children.end());
+    }
+
+    // A kept evaluation against a fresh one, record for record, down through every evaluation each owns. Recursive.
+    static void expect_evaluation_is_fresh(const evaluation& kept, const evaluation& fresh) {
+        EXPECT_EQ(kept.expression, fresh.expression);
+        EXPECT_EQ(kept.owners, fresh.owners);
+        ASSERT_EQ(kept.records.size(), fresh.records.size());
+        for (const auto& [id, fresh_record] : fresh.records) {
+            ASSERT_TRUE(kept.records.contains(id)) << "node " << id;
+            const record& kept_record = kept.records.at(id);
+            ASSERT_EQ(kept_record.outputs, fresh_record.outputs) << "node " << id;
+            ASSERT_EQ(kept_record.steps, fresh_record.steps) << "node " << id;
+            ASSERT_EQ(kept_record.evaluations.size(), fresh_record.evaluations.size()) << "node " << id;
+            for (size_t index = 0; index < fresh_record.evaluations.size(); ++index) {
+                EXPECT_EQ(kept_record.evaluations[index]->arguments, fresh_record.evaluations[index]->arguments)
+                    << "node " << id;
+                expect_evaluation_is_fresh(*kept_record.evaluations[index], *fresh_record.evaluations[index]);
+            }
         }
-        EXPECT_EQ(reached.size(), model.nodes.size());
     }
 
     static void expect_trace_is_fresh(richter_dag_manifest& manifest, const function_definition& model,
@@ -100,17 +180,9 @@ struct RichterDagManifestIntegrationTest : public ::testing::Test {
             const record& fresh_root = fresh.get_records()[index];
             EXPECT_EQ(kept.get_steps(kept_root), manifest.step_counter_.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh_root));
+            EXPECT_LE(kept.get_steps(kept_root), kept.get_budget());
             ASSERT_EQ(kept_root.evaluations.size(), 1u);
-            const evaluation& kept_evaluation = *kept_root.evaluations.front();
-            const evaluation& fresh_evaluation = *fresh_root.evaluations.front();
-            EXPECT_EQ(kept_evaluation.owners, fresh_evaluation.owners);
-            ASSERT_EQ(kept_evaluation.records.size(), fresh_evaluation.records.size());
-            for (const auto& [id, fresh_record] : fresh_evaluation.records) {
-                const record& kept_record = kept_evaluation.records.at(id);
-                ASSERT_EQ(kept_record.outputs, fresh_record.outputs) << "node " << id;
-                ASSERT_EQ(kept_record.steps, fresh_record.steps) << "node " << id;
-                ASSERT_EQ(kept_record.evaluations.size(), fresh_record.evaluations.size()) << "node " << id;
-            }
+            expect_evaluation_is_fresh(*kept_root.evaluations.front(), *fresh_root.evaluations.front());
         }
     }
 
@@ -212,6 +284,41 @@ struct RichterDagManifestIntegrationTest : public ::testing::Test {
             }
         }
         return changes;
+    }
+
+    // What a search did: how many iterations changed the size, and the most helpers the model had at once.
+    struct search_record {
+        size_t changes;
+        size_t most_helpers;
+    };
+
+    // Starts a model and runs the search's own iterations, every kind of move as the settings draw them, checking
+    // everything after each.
+    static search_record check_search(const std::vector<sample>& samples, const richter_dag_settings& settings,
+                                      size_t iterations) {
+        richter_dag_manifest manifest(settings);
+        search_record searched{.changes = 0, .most_helpers = 0};
+        const std::shared_ptr<const function_definition> model =
+            manifest.model_synthesizer_.synthesize_model(samples, k_core_default_budget);
+        EXPECT_NE(model, nullptr);
+        if (model == nullptr) return searched;
+        EXPECT_TRUE(manifest.model_tracer_.trace_model(*model, samples, k_core_default_budget));
+        manifest.model_searcher_.search_model(*model, 0);
+        expect_store_is_fresh(manifest, *model->expression);
+        for (size_t iteration = 0; iteration < iterations; ++iteration) {
+            const size_t size_before = manifest.syntax_store_.get_node_count();
+            manifest.model_searcher_.search_model(*model, 1);
+            searched.changes += manifest.syntax_store_.get_node_count() != size_before ? 1 : 0;
+            searched.most_helpers = std::max(searched.most_helpers, manifest.syntax_store_.get_helpers().size());
+            expect_store_is_fresh(manifest, *model->expression);
+            expect_trace_is_fresh(manifest, *model, samples);
+            EXPECT_EQ(manifest.size_counter_.count_size(*model->expression), manifest.syntax_store_.get_node_count());
+            if (::testing::Test::HasFailure()) {
+                ADD_FAILURE() << "after iteration " << iteration << "\n" << manifest.model_printer_.print_model(*model);
+                return searched;
+            }
+        }
+        return searched;
     }
 };
 
@@ -375,4 +482,196 @@ TEST_F(RichterDagManifestIntegrationTest, AMergeThroughAParentChangedTwiceKeepsE
                     {dag_usage{.parent = negated_twice, .slot = 0}, dag_usage{.parent = first, .slot = 1}},
                     make_candidate(built, 2, body), 1, 3);
     EXPECT_EQ(built.e->roots, (std::vector<node_id>{second, second}));
+}
+
+TEST_F(RichterDagManifestIntegrationTest, KeepsEverythingFreshThroughEveryKindOfMoveOnAThreeBitAdder) {
+    EXPECT_GT(check_search(make_arithmetic(3, 64, false), make_mixed_settings(2, 500, 250, 250, 250), 600).changes, 0u);
+}
+
+TEST_F(RichterDagManifestIntegrationTest, KeepsEverythingFreshThroughEveryKindOfMoveOnAFourBitMultiplier) {
+    EXPECT_GT(check_search(make_arithmetic(4, 120, true), make_mixed_settings(7, 0, 250, 250, 250), 400).changes, 0u);
+}
+
+TEST_F(RichterDagManifestIntegrationTest, KeepsEverythingFreshThroughHelperMovesAlone) {
+    const search_record searched =
+        check_search(make_arithmetic(3, 64, false), make_mixed_settings(13, 1000, 0, 1000, 0), 300);
+    EXPECT_GT(searched.most_helpers, 0u);
+}
+
+TEST_F(RichterDagManifestIntegrationTest, KeepsEverythingFreshThroughLawsAndInliningAlone) {
+    EXPECT_GT(check_search(make_arithmetic(3, 64, false), make_mixed_settings(17, 500, 1000, 0, 0), 300).changes, 0u);
+}
+
+TEST_F(RichterDagManifestIntegrationTest, KeepsEverythingFreshThroughMergesBetweenSynthesisMoves) {
+    EXPECT_GT(check_search(make_arithmetic(3, 64, false), make_mixed_settings(19, 0, 0, 0, 500), 400).changes, 0u);
+}
+
+TEST_F(RichterDagManifestIntegrationTest, KeepsEverythingFreshOverManySeedsOfMixedMoves) {
+    for (uint64_t seed = 100; seed < 106; ++seed) {
+        check_search(make_arithmetic(2, 16, seed % 2 == 0), make_mixed_settings(seed, 500, 200, 300, 200), 250);
+        if (HasFailure()) {
+            ADD_FAILURE() << "seed " << seed;
+            return;
+        }
+    }
+}
+
+// y0 = and(x0, x1) and y1 = not(or(not(x0), not(x1))), which gives the same bits: the `and` is the y1 root's one
+// partner, and merging every usage of that root into it frees the root and the four nodes only it reached.
+TEST_F(RichterDagManifestIntegrationTest, ANodeMergesIntoItsPartnerWithEqualBitsAndFreesWhatOnlyItReached) {
+    built_model built = make_model();
+    richter_dag_manifest& manifest = *built.manifest;
+    const node_id x0 = add_param(built, 0);
+    const node_id x1 = add_param(built, 1);
+    const node_id both = add_call(built, manifest.and_definition_, {x0, x1});
+    const node_id not_x0 = add_call(built, manifest.not_definition_, {x0});
+    const node_id not_x1 = add_call(built, manifest.not_definition_, {x1});
+    const node_id either = add_call(built, manifest.or_definition_, {not_x0, not_x1});
+    const node_id negated = add_call(built, manifest.not_definition_, {either});
+    built.e->roots = {both, negated};
+    finish_model(built);
+    ASSERT_EQ(built.e->nodes.size(), 7u);
+
+    const std::vector<std::pair<evaluation*, record*>> listed =
+        manifest.evaluation_lister_.list_evaluations(built.e.get());
+    std::vector<evaluation*> evaluations;
+    for (const auto& [found, root] : listed)
+        evaluations.push_back(found);
+    EXPECT_EQ(manifest.merge_partner_finder_.find_partners(*built.e, negated, evaluations),
+              (std::vector<node_id>{both}));
+    const std::set<dag_usage>& usages = manifest.syntax_store_.get_usages(negated);
+    manifest.node_merger_.merge_nodes(*built.e, std::vector<dag_usage>(usages.begin(), usages.end()), both, listed);
+    EXPECT_EQ(built.e->nodes.size(), 3u);
+    EXPECT_EQ(built.e->roots, (std::vector<node_id>{both, both}));
+    expect_store_is_fresh(manifest, *built.e);
+    expect_trace_is_fresh(manifest, *built.definition, built.samples);
+}
+
+// y0 = or(and(x0, x1), x0): extracting the cut of the `and` makes a helper h(x0, x1) = and(x0, x1) called on the
+// params, which stay, and inlining that call gives the model back as it was, the helper gone.
+TEST_F(RichterDagManifestIntegrationTest, ExtractingACutAndInliningItsCallAreMirrorImages) {
+    built_model built = make_model();
+    richter_dag_manifest& manifest = *built.manifest;
+    const node_id x0 = add_param(built, 0);
+    const node_id x1 = add_param(built, 1);
+    const node_id both = add_call(built, manifest.and_definition_, {x0, x1});
+    built.e->roots = {add_call(built, manifest.or_definition_, {both, x0})};
+    finish_model(built);
+    const size_t steps_before = manifest.trace_.get_steps(manifest.trace_.get_records().front());
+
+    const std::shared_ptr<const function_definition> helper = manifest.cut_extractor_.try_extract_cut(
+        cut{.expression = built.e.get(), .root = both, .frontier = {}}, "h");
+    ASSERT_NE(helper, nullptr);
+    EXPECT_EQ(built.e->nodes.size(), 4u);
+    EXPECT_EQ(helper->expression->nodes.size(), 3u);
+    EXPECT_EQ(manifest.syntax_store_.get_helpers(), (std::vector<std::shared_ptr<const function_definition>>{helper}));
+    EXPECT_EQ(manifest.syntax_store_.get_node_count(), 7u);
+    EXPECT_EQ(manifest.trace_.get_steps(manifest.trace_.get_records().front()), steps_before + k_call_steps);
+    expect_store_is_fresh(manifest, *built.e);
+    expect_trace_is_fresh(manifest, *built.definition, built.samples);
+
+    ASSERT_EQ(manifest.syntax_store_.get_call_count(), 1u);
+    const auto [caller, call_node] = manifest.syntax_store_.get_call(0);
+    ASSERT_TRUE(manifest.call_inliner_.try_inline_call(*caller, call_node));
+    EXPECT_EQ(built.e->nodes.size(), 4u);
+    EXPECT_TRUE(manifest.syntax_store_.get_helpers().empty());
+    EXPECT_EQ(manifest.syntax_store_.get_call_count(), 0u);
+    EXPECT_EQ(manifest.trace_.get_steps(manifest.trace_.get_records().front()), steps_before);
+    expect_store_is_fresh(manifest, *built.e);
+    expect_trace_is_fresh(manifest, *built.definition, built.samples);
+}
+
+// y0 = xor(and(x0, x1), not(x1)): the cut of the `xor` with the `and` its one edge reads the arguments through
+// not(x1); x1 is a leaf the `and` uses too, so it stays and the helper has its own copy.
+TEST_F(RichterDagManifestIntegrationTest, AnExtractedCutCopiesALeafUsedOutsideItAndTakesTheArguments) {
+    built_model built = make_model();
+    richter_dag_manifest& manifest = *built.manifest;
+    const node_id x0 = add_param(built, 0);
+    const node_id x1 = add_param(built, 1);
+    const node_id both = add_call(built, manifest.and_definition_, {x0, x1});
+    const node_id negated = add_call(built, manifest.not_definition_, {x1});
+    built.e->roots = {add_call(built, manifest.xor_definition_, {both, negated})};
+    finish_model(built);
+
+    const std::shared_ptr<const function_definition> helper = manifest.cut_extractor_.try_extract_cut(
+        cut{.expression = built.e.get(), .root = built.e->roots.front(), .frontier = {both}}, "h");
+    ASSERT_NE(helper, nullptr);
+    EXPECT_EQ(helper->expression->parameter_count, 3u);
+    EXPECT_TRUE(built.e->nodes.contains(x1));
+    expect_store_is_fresh(manifest, *built.e);
+    expect_trace_is_fresh(manifest, *built.definition, built.samples);
+}
+
+// y0 = and(x0, x1) and y1 = not(and(x0, x1)), one `and`: a cut of y1's root alone, the `and` its edge, may go, but a
+// cut taking the `and` inside, which y0 reads too, may not.
+TEST_F(RichterDagManifestIntegrationTest, ACutWhoseInteriorIsUsedOutsideItIsNotExtracted) {
+    built_model built = make_model();
+    richter_dag_manifest& manifest = *built.manifest;
+    const node_id x0 = add_param(built, 0);
+    const node_id x1 = add_param(built, 1);
+    const node_id both = add_call(built, manifest.and_definition_, {x0, x1});
+    const node_id negated = add_call(built, manifest.not_definition_, {both});
+    built.e->roots = {both, negated};
+    finish_model(built);
+
+    EXPECT_EQ(manifest.cut_extractor_.try_extract_cut(cut{.expression = built.e.get(), .root = negated, .frontier = {}},
+                                                      "h"),
+              nullptr);
+    EXPECT_EQ(built.e->nodes.size(), 4u);
+    expect_store_is_fresh(manifest, *built.e);
+    EXPECT_NE(manifest.cut_extractor_.try_extract_cut(
+                  cut{.expression = built.e.get(), .root = negated, .frontier = {both}}, "h"),
+              nullptr);
+    expect_store_is_fresh(manifest, *built.e);
+    expect_trace_is_fresh(manifest, *built.definition, built.samples);
+}
+
+// y0 = or(not(not(x0)), x1): double negation applies where it matches, and the root then reads x0.
+TEST_F(RichterDagManifestIntegrationTest, ALawIsAppliedWhereItMatchesAndTakesEveryUsage) {
+    built_model built = make_model();
+    richter_dag_manifest& manifest = *built.manifest;
+    const node_id x0 = add_param(built, 0);
+    const node_id x1 = add_param(built, 1);
+    const node_id once = add_call(built, manifest.not_definition_, {x0});
+    const node_id twice = add_call(built, manifest.not_definition_, {once});
+    const node_id root = add_call(built, manifest.or_definition_, {twice, x1});
+    built.e->roots = {root};
+    finish_model(built);
+
+    const term x{.content = term::param{.index = 0}};
+    const term negated{.content = term::call{.definition = manifest.not_definition_, .children = {x}}};
+    const law doubled{.pattern = term{.content = term::call{.definition = manifest.not_definition_,
+                                                             .children = {negated}}},
+                      .rewrite = x};
+    ASSERT_TRUE(manifest.law_applier_.try_apply_law(*built.e, doubled));
+    EXPECT_EQ(built.e->nodes.size(), 3u);
+    EXPECT_EQ(std::get<node::call>(built.e->nodes.at(built.e->roots.front()).content).children,
+              (std::vector<node_id>{x0, x1}));
+    expect_store_is_fresh(manifest, *built.e);
+    expect_trace_is_fresh(manifest, *built.definition, built.samples);
+}
+
+// y0 = and(x0, x1): x -> not(not(x)), a law whose pattern is a variable alone, matches any node; at the `and` it
+// reads the node over its children, so the root grows by two nodes.
+TEST_F(RichterDagManifestIntegrationTest, ALawWhosePatternIsAVariableAloneWrapsTheNodeItMatches) {
+    built_model built = make_model();
+    richter_dag_manifest& manifest = *built.manifest;
+    const node_id x0 = add_param(built, 0);
+    const node_id x1 = add_param(built, 1);
+    const node_id both = add_call(built, manifest.and_definition_, {x0, x1});
+    built.e->roots = {both};
+    finish_model(built);
+
+    const term x{.content = term::param{.index = 0}};
+    const term negated{.content = term::call{.definition = manifest.not_definition_, .children = {x}}};
+    const law doubling{.pattern = x,
+                       .rewrite = term{.content = term::call{.definition = manifest.not_definition_,
+                                                             .children = {negated}}}};
+    const std::optional<law_match> matched = manifest.law_matcher_.match_law(*built.e, both, doubling);
+    ASSERT_TRUE(matched.has_value());
+    EXPECT_EQ(matched.value().cut.frontier, (std::vector<node_id>{x0, x1}));
+    ASSERT_TRUE(manifest.law_applier_.try_apply_law(*built.e, doubling));
+    EXPECT_EQ(built.e->nodes.size(), 5u);
+    expect_store_is_fresh(manifest, *built.e);
+    expect_trace_is_fresh(manifest, *built.definition, built.samples);
 }

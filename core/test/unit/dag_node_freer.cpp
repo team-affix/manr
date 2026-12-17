@@ -16,6 +16,9 @@ using ::testing::Return;
 struct MockGetUsages {
     MOCK_METHOD(const std::set<dag_usage>&, get_usages, (node_id), (const));
 };
+struct MockUnindexCall {
+    MOCK_METHOD(void, unindex_call, (expression&, node_id));
+};
 struct MockFindNode {
     MOCK_METHOD(std::optional<node_id>, find_node, (const expression*, const node&), (const));
 };
@@ -34,13 +37,14 @@ struct MockEraseUsage {
 // `holders` names.
 struct DagNodeFreerTest : public ::testing::Test {
     NiceMock<MockGetUsages> get_usages;
+    NiceMock<MockUnindexCall> unindex_call;
     NiceMock<MockFindNode> find_node;
     NiceMock<MockEraseContent> erase_content;
     NiceMock<MockEraseNode> erase_node;
     NiceMock<MockEraseUsage> erase_usage;
-    dag_node_freer<NiceMock<MockGetUsages>, NiceMock<MockFindNode>, NiceMock<MockEraseContent>,
-                   NiceMock<MockEraseNode>, NiceMock<MockEraseUsage>>
-        sut{get_usages, find_node, erase_content, erase_node, erase_usage};
+    dag_node_freer<NiceMock<MockGetUsages>, NiceMock<MockUnindexCall>, NiceMock<MockFindNode>,
+                   NiceMock<MockEraseContent>, NiceMock<MockEraseNode>, NiceMock<MockEraseUsage>>
+        sut{get_usages, unindex_call, find_node, erase_content, erase_node, erase_usage};
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
     std::shared_ptr<const function_definition> g = std::make_shared<const function_definition>(
@@ -76,6 +80,7 @@ struct DagNodeFreerTest : public ::testing::Test {
 
 TEST_F(DagNodeFreerTest, AUsedNodeIsLeftAlone) {
     EXPECT_CALL(erase_node, erase_node(_)).Times(0);
+    EXPECT_CALL(unindex_call, unindex_call(_, _)).Times(0);
     EXPECT_TRUE(sut.try_free_node(freed, 4).empty());
     EXPECT_TRUE(freed.nodes.contains(4));
 }
@@ -100,5 +105,18 @@ TEST_F(DagNodeFreerTest, AChildReadInTwoSlotsLosesBothUsages) {
 TEST_F(DagNodeFreerTest, AFreedNodeForgetsItsContentOnlyIfItHoldsIt) {
     EXPECT_CALL(erase_content, erase_content(&freed, freed.nodes.at(3)));
     EXPECT_CALL(erase_content, erase_content(_, freed.nodes.at(4))).Times(0);
+    sut.try_free_node(freed, 3);
+}
+
+TEST_F(DagNodeFreerTest, EachFreedNodesCallIsUnindexedWhileItIsStillInTheExpression) {
+    ::testing::InSequence ordered;
+    EXPECT_CALL(unindex_call, unindex_call(::testing::Ref(freed), 3)).WillOnce([this](expression& e, node_id id) {
+        EXPECT_TRUE(e.nodes.contains(id));
+    });
+    EXPECT_CALL(erase_node, erase_node(3));
+    EXPECT_CALL(unindex_call, unindex_call(::testing::Ref(freed), 2)).WillOnce([this](expression& e, node_id id) {
+        EXPECT_TRUE(e.nodes.contains(id));
+    });
+    EXPECT_CALL(erase_node, erase_node(2));
     sut.try_free_node(freed, 3);
 }

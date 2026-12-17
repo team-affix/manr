@@ -1,16 +1,25 @@
 #include <memory>
 #include <utility>
 #include <vector>
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/dag_record_replacer.hpp"
 
 namespace {
 
-// An evaluation with records for 1, 2 and 3, of which 2 owns an evaluation; a candidate's call whose body evaluation
-// has records for its nodes 11 and 12, of which 12 owns one.
+using ::testing::Invoke;
+using ::testing::NiceMock;
+
+struct MockDropRecords {
+    MOCK_METHOD(std::vector<record>, drop_records, (evaluation&, const std::vector<node_id>&), (const));
+};
+
+// An evaluation with a record for 1, which owns an evaluation; a candidate's call whose body evaluation has records
+// for its nodes 11 and 12, of which 12 owns one.
 struct DagRecordReplacerTest : public ::testing::Test {
-    dag_record_replacer sut;
-    evaluation replaced{.expression = nullptr, .arguments = {}, .records = {}, .owners = {2}};
+    NiceMock<MockDropRecords> drop_records;
+    dag_record_replacer<NiceMock<MockDropRecords>> sut{drop_records};
+    evaluation replaced{.expression = nullptr, .arguments = {}, .records = {}, .owners = {1}};
     record call{.outputs = {true}, .steps = 1, .evaluations = {}};
 
     static std::unique_ptr<evaluation> make_owned() {
@@ -18,11 +27,9 @@ struct DagRecordReplacerTest : public ::testing::Test {
                                                        .owners = {}});
     }
     void SetUp() override {
-        replaced.records.emplace(1, record{.outputs = {true}, .steps = 0, .evaluations = {}});
         record owner{.outputs = {false}, .steps = 1, .evaluations = {}};
         owner.evaluations.push_back(make_owned());
-        replaced.records.emplace(2, std::move(owner));
-        replaced.records.emplace(3, record{.outputs = {true}, .steps = 1, .evaluations = {}});
+        replaced.records.emplace(1, std::move(owner));
         std::unique_ptr<evaluation> body = make_owned();
         body->records.emplace(11, record{.outputs = {false}, .steps = 1, .evaluations = {}});
         record inner{.outputs = {true}, .steps = 1, .evaluations = {}};
@@ -35,18 +42,21 @@ struct DagRecordReplacerTest : public ::testing::Test {
 
 }
 
-TEST_F(DagRecordReplacerTest, FreedRecordsAreTakenOutInOrderWithWhatTheyOwn) {
+TEST_F(DagRecordReplacerTest, TheFreedNodesRecordsAreDroppedAndReturned) {
+    EXPECT_CALL(drop_records, drop_records(::testing::Ref(replaced), std::vector<node_id>{3, 2}))
+        .WillOnce(Invoke([](evaluation&, const std::vector<node_id>&) {
+            std::vector<record> dropped;
+            dropped.push_back(record{.outputs = {true}, .steps = 4, .evaluations = {}});
+            return dropped;
+        }));
     const std::vector<record> taken = sut.replace_records(replaced, {3, 2}, {}, std::move(call));
-    ASSERT_EQ(taken.size(), 2u);
-    EXPECT_EQ(taken[0].outputs, (std::vector<bool>{true}));
-    EXPECT_EQ(taken[1].evaluations.size(), 1u);
-    EXPECT_EQ(replaced.records.size(), 1u);
-    EXPECT_TRUE(replaced.owners.empty());
+    ASSERT_EQ(taken.size(), 1u);
+    EXPECT_EQ(taken[0].steps, 4u);
 }
 
 TEST_F(DagRecordReplacerTest, CreatedNodesTakeTheirBodyNodesRecordsAndOwnersFollow) {
     sut.replace_records(replaced, {}, {{11, 21}, {12, 22}}, std::move(call));
     EXPECT_EQ(replaced.records.at(21).outputs, (std::vector<bool>{false}));
     EXPECT_EQ(replaced.records.at(22).evaluations.size(), 1u);
-    EXPECT_EQ(replaced.owners, (std::set<node_id>{2, 22}));
+    EXPECT_EQ(replaced.owners, (std::set<node_id>{1, 22}));
 }

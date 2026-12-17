@@ -13,9 +13,9 @@ namespace {
 // searching, never grows its best, and prints every model in text that grows with its nodes.
 struct RichterDagRuntimeIntegrationTest : public ::testing::Test {
     const richter_dag_settings settings{.richter = {.seed = 7,
-                                                    .law_permille = 0,
-                                                    .growing_law_permille = 0,
-                                                    .helper_permille = 0,
+                                                    .law_permille = 100,
+                                                    .growing_law_permille = 200,
+                                                    .helper_permille = 50,
                                                     .temperature = 2.0,
                                                     .max_enumerated = k_boolean_default_max_candidates,
                                                     .max_enumerated_size = k_boolean_default_max_size,
@@ -28,7 +28,8 @@ struct RichterDagRuntimeIntegrationTest : public ::testing::Test {
                                                     .cut_stop_permille = 500,
                                                     .cut_child_mean_permille = 1500,
                                                     .cut_max_depth = 6},
-                                        .all_usages_permille = 500};
+                                        .all_usages_permille = 500,
+                                        .merge_permille = 50};
     static constexpr size_t iterations = 300;
 
     static std::vector<bool> make_inputs(size_t bits, size_t input_count) {

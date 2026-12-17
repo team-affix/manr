@@ -2,7 +2,7 @@
 #include <optional>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
-#include "infrastructure/dag_model_indexer.hpp"
+#include "infrastructure/dag_expression_lister.hpp"
 
 namespace {
 
@@ -20,11 +20,11 @@ struct MockInsertUsage {
 };
 
 // A model of one bit with two roots: 2 = f(1, 1) over 1 = p0, and 1 itself.
-struct DagModelIndexerTest : public ::testing::Test {
+struct DagExpressionListerTest : public ::testing::Test {
     StrictMock<MockInsertContent> insert_content;
     StrictMock<MockInsertNode> insert_node;
     StrictMock<MockInsertUsage> insert_usage;
-    dag_model_indexer<StrictMock<MockInsertContent>, StrictMock<MockInsertNode>, StrictMock<MockInsertUsage>> sut{
+    dag_expression_lister<StrictMock<MockInsertContent>, StrictMock<MockInsertNode>, StrictMock<MockInsertUsage>> sut{
         insert_content, insert_node, insert_usage};
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
@@ -38,7 +38,7 @@ struct DagModelIndexerTest : public ::testing::Test {
 
 }
 
-TEST_F(DagModelIndexerTest, EveryNodeIsListedWithItsContentThenEveryChildSlotAndRootSlotIsAUsage) {
+TEST_F(DagExpressionListerTest, EveryNodeIsListedWithItsContentThenEveryChildSlotAndRootSlotIsAUsage) {
     InSequence ordered;
     EXPECT_CALL(insert_content, insert_content(&model, model.nodes.at(1), 1));
     EXPECT_CALL(insert_node, insert_node(&model, 1));
@@ -48,5 +48,5 @@ TEST_F(DagModelIndexerTest, EveryNodeIsListedWithItsContentThenEveryChildSlotAnd
     EXPECT_CALL(insert_usage, insert_usage(1, dag_usage{.parent = 2, .slot = 1}));
     EXPECT_CALL(insert_usage, insert_usage(2, dag_usage{.parent = std::nullopt, .slot = 0}));
     EXPECT_CALL(insert_usage, insert_usage(1, dag_usage{.parent = std::nullopt, .slot = 1}));
-    sut.index_model(model);
+    sut.list_expression(model);
 }

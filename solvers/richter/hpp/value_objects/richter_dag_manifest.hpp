@@ -14,22 +14,48 @@
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/column_fitter.hpp"
 #include "infrastructure/column_transposer.hpp"
+#include "infrastructure/cut_copier.hpp"
+#include "infrastructure/cut_index.hpp"
+#include "infrastructure/cut_indexer.hpp"
 #include "infrastructure/cut_reader.hpp"
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/dag_body_interner.hpp"
+#include "infrastructure/dag_call_indexer.hpp"
+#include "infrastructure/dag_call_inliner.hpp"
+#include "infrastructure/dag_call_unindexer.hpp"
 #include "infrastructure/dag_candidate_chooser.hpp"
 #include "infrastructure/dag_candidate_fitter.hpp"
 #include "infrastructure/dag_candidate_writer.hpp"
+#include "infrastructure/dag_cascade_planner.hpp"
+#include "infrastructure/dag_column_hasher.hpp"
+#include "infrastructure/dag_column_indexer.hpp"
+#include "infrastructure/dag_column_store.hpp"
+#include "infrastructure/dag_column_unindexer.hpp"
+#include "infrastructure/dag_cut_extractor.hpp"
 #include "infrastructure/dag_cut_replacer.hpp"
+#include "infrastructure/dag_evaluation_lister.hpp"
+#include "infrastructure/dag_expression_lister.hpp"
+#include "infrastructure/dag_expression_unlister.hpp"
+#include "infrastructure/dag_gain_finder.hpp"
+#include "infrastructure/dag_helper_creator.hpp"
+#include "infrastructure/dag_helper_reuser.hpp"
 #include "infrastructure/dag_input_reader.hpp"
+#include "infrastructure/dag_law_applier.hpp"
+#include "infrastructure/dag_law_matcher.hpp"
+#include "infrastructure/dag_merge_partner_finder.hpp"
+#include "infrastructure/dag_merge_perturber.hpp"
 #include "infrastructure/dag_model_indexer.hpp"
 #include "infrastructure/dag_model_printer.hpp"
 #include "infrastructure/dag_model_searcher.hpp"
+#include "infrastructure/dag_move_acceptor.hpp"
 #include "infrastructure/dag_neighbourhood_warmer.hpp"
 #include "infrastructure/dag_node_freer.hpp"
 #include "infrastructure/dag_node_interner.hpp"
+#include "infrastructure/dag_node_merger.hpp"
 #include "infrastructure/dag_node_walker.hpp"
+#include "infrastructure/dag_partner_finder.hpp"
 #include "infrastructure/dag_random_cut_maker.hpp"
+#include "infrastructure/dag_record_dropper.hpp"
 #include "infrastructure/dag_record_replacer.hpp"
 #include "infrastructure/dag_region_finder.hpp"
 #include "infrastructure/dag_syntax_store.hpp"
@@ -43,7 +69,11 @@
 #include "infrastructure/example_deduplicator.hpp"
 #include "infrastructure/example_transposer.hpp"
 #include "infrastructure/expression_finder.hpp"
+#include "infrastructure/flat_heat_store.hpp"
+#include "infrastructure/helper_perturber.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/inlining_perturber.hpp"
+#include "infrastructure/law_perturber.hpp"
 #include "infrastructure/model_synthesizer.hpp"
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/name_maker.hpp"
@@ -65,6 +95,8 @@
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/trace.hpp"
 #include "infrastructure/vocabulary_store.hpp"
+#include "infrastructure/wired_call_maker.hpp"
+#include "rules/boolean_law_maker.hpp"
 #include "synthesizers/boolean_bdd_synthesizer.hpp"
 #include "synthesizers/boolean_enumerating_synthesizer.hpp"
 #include "synthesizers/boolean_random_synthesizer.hpp"
@@ -98,19 +130,46 @@ struct richter_dag_manifest {
     struct cut_reader_t : cut_reader<region_finder_t, signature_finder, trace, evaluation_finder, row_reader_t> {
         using cut_reader<region_finder_t, signature_finder, trace, evaluation_finder, row_reader_t>::cut_reader;
     };
+    struct evaluation_lister_t : dag_evaluation_lister<trace, evaluation_finder> {
+        using dag_evaluation_lister<trace, evaluation_finder>::dag_evaluation_lister;
+    };
+    struct expression_lister_t : dag_expression_lister<dag_syntax_store, dag_syntax_store, dag_syntax_store> {
+        using dag_expression_lister<dag_syntax_store, dag_syntax_store, dag_syntax_store>::dag_expression_lister;
+    };
+    struct expression_unlister_t : dag_expression_unlister<dag_syntax_store, dag_syntax_store, dag_syntax_store> {
+        using dag_expression_unlister<dag_syntax_store, dag_syntax_store, dag_syntax_store>::dag_expression_unlister;
+    };
+    struct call_indexer_t
+        : dag_call_indexer<dag_syntax_store, dag_syntax_store, dag_syntax_store, expression_lister_t> {
+        using dag_call_indexer<dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                               expression_lister_t>::dag_call_indexer;
+    };
+    struct call_unindexer_t
+        : dag_call_unindexer<dag_syntax_store, expression_unlister_t, dag_syntax_store, dag_syntax_store> {
+        using dag_call_unindexer<dag_syntax_store, expression_unlister_t, dag_syntax_store,
+                                 dag_syntax_store>::dag_call_unindexer;
+    };
+    struct column_indexer_t : dag_column_indexer<dag_column_store, dag_column_hasher, dag_column_store> {
+        using dag_column_indexer<dag_column_store, dag_column_hasher, dag_column_store>::dag_column_indexer;
+    };
+    struct column_unindexer_t : dag_column_unindexer<dag_column_store, dag_column_store> {
+        using dag_column_unindexer<dag_column_store, dag_column_store>::dag_column_unindexer;
+    };
     struct node_interner_t
-        : dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store, dag_syntax_store> {
-        using dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store,
-                                dag_syntax_store>::dag_node_interner;
+        : dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                            call_indexer_t> {
+        using dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                                call_indexer_t>::dag_node_interner;
     };
     struct node_freer_t
-        : dag_node_freer<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store> {
-        using dag_node_freer<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+        : dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                         dag_syntax_store> {
+        using dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store, dag_syntax_store,
                              dag_syntax_store>::dag_node_freer;
     };
     struct usage_redirector_t
-        : dag_usage_redirector<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                               dag_syntax_store, dag_syntax_store, node_freer_t> {
+        : dag_usage_redirector<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                               dag_syntax_store, node_freer_t> {
         using dag_usage_redirector<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
                                    dag_syntax_store, dag_syntax_store, node_freer_t>::dag_usage_redirector;
     };
@@ -123,33 +182,54 @@ struct richter_dag_manifest {
     struct node_cooler_t : node_cooler<dag_syntax_store, dag_syntax_store> {
         using node_cooler<dag_syntax_store, dag_syntax_store>::node_cooler;
     };
-    struct model_indexer_t : dag_model_indexer<dag_syntax_store, dag_syntax_store, dag_syntax_store> {
-        using dag_model_indexer<dag_syntax_store, dag_syntax_store, dag_syntax_store>::dag_model_indexer;
+    struct model_indexer_t
+        : dag_model_indexer<dag_syntax_store, expression_lister_t, call_indexer_t, dag_column_store,
+                            evaluation_lister_t, column_indexer_t> {
+        using dag_model_indexer<dag_syntax_store, expression_lister_t, call_indexer_t, dag_column_store,
+                                evaluation_lister_t, column_indexer_t>::dag_model_indexer;
     };
-    struct write_planner_t : dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store> {
-        using dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store>::dag_write_planner;
+    struct cascade_planner_t : dag_cascade_planner<dag_syntax_store, dag_syntax_store> {
+        using dag_cascade_planner<dag_syntax_store, dag_syntax_store>::dag_cascade_planner;
+    };
+    struct write_planner_t
+        : dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store, cascade_planner_t> {
+        using dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store,
+                                cascade_planner_t>::dag_write_planner;
+    };
+    struct gain_finder_t : dag_gain_finder<write_planner_t> {
+        using dag_gain_finder<write_planner_t>::dag_gain_finder;
     };
     struct candidate_fitter_t
         : dag_candidate_fitter<cycle_detector, write_planner_t, slack_finder_t, step_counter, column_fitter> {
         using dag_candidate_fitter<cycle_detector, write_planner_t, slack_finder_t, step_counter,
                                    column_fitter>::dag_candidate_fitter;
     };
+    struct record_replacer_t : dag_record_replacer<dag_record_dropper> {
+        using dag_record_replacer<dag_record_dropper>::dag_record_replacer;
+    };
     struct cut_replacer_t
         : dag_cut_replacer<dag_input_reader, body_interner_t, usage_redirector_t, neighbourhood_warmer_t,
-                           dag_record_replacer, step_counter, trace, trace> {
+                           record_replacer_t, step_counter, trace, trace, column_unindexer_t, column_indexer_t> {
         using dag_cut_replacer<dag_input_reader, body_interner_t, usage_redirector_t, neighbourhood_warmer_t,
-                               dag_record_replacer, step_counter, trace, trace>::dag_cut_replacer;
+                               record_replacer_t, step_counter, trace, trace, column_unindexer_t,
+                               column_indexer_t>::dag_cut_replacer;
     };
     struct candidate_writer_t : dag_candidate_writer<candidate_fitter_t, cut_replacer_t> {
         using dag_candidate_writer<candidate_fitter_t, cut_replacer_t>::dag_candidate_writer;
     };
-    struct candidate_chooser_t : dag_candidate_chooser<write_planner_t, annealing_store, random_source> {
-        using dag_candidate_chooser<write_planner_t, annealing_store, random_source>::dag_candidate_chooser;
+    struct candidate_chooser_t : dag_candidate_chooser<gain_finder_t, annealing_store, random_source> {
+        using dag_candidate_chooser<gain_finder_t, annealing_store, random_source>::dag_candidate_chooser;
     };
     struct random_cut_maker_t
-        : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                               dag_node_walker, random_source> {
+        : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker,
+                               random_source> {
         using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
+                                   dag_node_walker, random_source>::dag_random_cut_maker;
+    };
+    struct uniform_cut_maker_t
+        : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store, dag_node_walker,
+                               random_source> {
+        using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store,
                                    dag_node_walker, random_source>::dag_random_cut_maker;
     };
     struct size_counter_t : size_counter<expression_finder> {
@@ -176,8 +256,8 @@ struct richter_dag_manifest {
                                               name_maker>::boolean_enumerating_synthesizer;
     };
     struct helper_synthesizer_t
-        : boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
-                                            definition_maker_t, name_maker> {
+        : boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t,
+                                            name_maker> {
         using boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
                                                 definition_maker_t, name_maker>::boolean_tabled_helper_synthesizer;
     };
@@ -204,12 +284,97 @@ struct richter_dag_manifest {
                                       candidate_collector_t, candidate_chooser_t, candidate_writer_t,
                                       node_cooler_t>::dag_synthesis_perturber;
     };
+    struct cut_copier_t : cut_copier<id_maker, definition_maker_t> {
+        using cut_copier<id_maker, definition_maker_t>::cut_copier;
+    };
+    struct cut_extractor_t
+        : dag_cut_extractor<region_finder_t, signature_finder, dag_syntax_store, evaluation_lister_t, step_counter,
+                            slack_finder_t, cut_copier_t, node_interner_t, usage_redirector_t, neighbourhood_warmer_t,
+                            column_unindexer_t, trace, trace, column_indexer_t> {
+        using dag_cut_extractor<region_finder_t, signature_finder, dag_syntax_store, evaluation_lister_t, step_counter,
+                                slack_finder_t, cut_copier_t, node_interner_t, usage_redirector_t,
+                                neighbourhood_warmer_t, column_unindexer_t, trace, trace,
+                                column_indexer_t>::dag_cut_extractor;
+    };
+    struct cut_indexer_t : cut_indexer<cut_index, cut_index, random_source> {
+        using cut_indexer<cut_index, cut_index, random_source>::cut_indexer;
+    };
+    struct partner_finder_t
+        : dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t, signature_finder,
+                             cut_copier_t, name_maker> {
+        using dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t,
+                                 signature_finder, cut_copier_t, name_maker>::dag_partner_finder;
+    };
+    struct wired_call_maker_t : wired_call_maker<term_writer_t, definition_maker_t, name_maker> {
+        using wired_call_maker<term_writer_t, definition_maker_t, name_maker>::wired_call_maker;
+    };
+    struct helper_creator_t
+        : dag_helper_creator<uniform_cut_maker_t, cut_reader_t, partner_finder_t, cut_indexer_t, cut_extractor_t,
+                             wired_call_maker_t, candidate_writer_t, name_maker> {
+        using dag_helper_creator<uniform_cut_maker_t, cut_reader_t, partner_finder_t, cut_indexer_t, cut_extractor_t,
+                                 wired_call_maker_t, candidate_writer_t, name_maker>::dag_helper_creator;
+    };
+    struct helper_reuser_t
+        : dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, column_transposer,
+                            example_deduplicator, helper_synthesizer_t, gain_finder_t, candidate_writer_t> {
+        using dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, column_transposer,
+                                example_deduplicator, helper_synthesizer_t, gain_finder_t,
+                                candidate_writer_t>::dag_helper_reuser;
+    };
+    struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, random_source> {
+        using helper_perturber<helper_reuser_t, helper_creator_t, random_source>::helper_perturber;
+    };
+    struct call_inliner_t
+        : dag_call_inliner<body_interner_t, dag_syntax_store, usage_redirector_t, neighbourhood_warmer_t,
+                           evaluation_lister_t, record_replacer_t, step_counter, trace, trace, column_unindexer_t,
+                           column_indexer_t> {
+        using dag_call_inliner<body_interner_t, dag_syntax_store, usage_redirector_t, neighbourhood_warmer_t,
+                               evaluation_lister_t, record_replacer_t, step_counter, trace, trace, column_unindexer_t,
+                               column_indexer_t>::dag_call_inliner;
+    };
+    struct inlining_perturber_t
+        : inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, random_source> {
+        using inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, random_source>::inlining_perturber;
+    };
+    struct law_applier_t
+        : dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, cut_reader_t, term_writer_t,
+                          definition_maker_t, name_maker, dag_syntax_store, gain_finder_t, candidate_writer_t,
+                          random_source> {
+        using dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, cut_reader_t, term_writer_t,
+                              definition_maker_t, name_maker, dag_syntax_store, gain_finder_t, candidate_writer_t,
+                              random_source>::dag_law_applier;
+    };
+    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source> {
+        using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source>::law_perturber;
+    };
+    struct merge_partner_finder_t : dag_merge_partner_finder<dag_column_store, dag_column_hasher, dag_column_store> {
+        using dag_merge_partner_finder<dag_column_store, dag_column_hasher, dag_column_store>::dag_merge_partner_finder;
+    };
+    struct move_acceptor_t : dag_move_acceptor<annealing_store, random_source> {
+        using dag_move_acceptor<annealing_store, random_source>::dag_move_acceptor;
+    };
+    struct node_merger_t
+        : dag_node_merger<usage_redirector_t, neighbourhood_warmer_t, column_unindexer_t, dag_record_dropper,
+                          step_counter, trace, trace> {
+        using dag_node_merger<usage_redirector_t, neighbourhood_warmer_t, column_unindexer_t, dag_record_dropper,
+                              step_counter, trace, trace>::dag_node_merger;
+    };
+    struct merge_perturber_t
+        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_partner_finder_t,
+                              dag_syntax_store, dag_node_walker, cascade_planner_t, move_acceptor_t, node_merger_t,
+                              random_source> {
+        using dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_partner_finder_t,
+                                  dag_syntax_store, dag_node_walker, cascade_planner_t, move_acceptor_t, node_merger_t,
+                                  random_source>::dag_merge_perturber;
+    };
     struct model_searcher_t
         : dag_model_searcher<model_indexer_t, vocabulary_store, dag_syntax_store, synthesis_perturber_t,
-                             dag_syntax_store, dag_model_printer, best_model_store, best_model_store> {
+                             law_perturber_t, helper_perturber_t, merge_perturber_t, dag_syntax_store,
+                             dag_model_printer, best_model_store, best_model_store, random_source> {
         using dag_model_searcher<model_indexer_t, vocabulary_store, dag_syntax_store, synthesis_perturber_t,
-                                 dag_syntax_store, dag_model_printer, best_model_store,
-                                 best_model_store>::dag_model_searcher;
+                                 law_perturber_t, helper_perturber_t, merge_perturber_t, dag_syntax_store,
+                                 dag_model_printer, best_model_store, best_model_store,
+                                 random_source>::dag_model_searcher;
     };
 
     richter_dag_manifest(const richter_dag_settings& settings);
@@ -242,8 +407,17 @@ struct richter_dag_manifest {
     evaluation_finder evaluation_finder_;
     row_reader_t row_reader_;
     cut_reader_t cut_reader_;
+    evaluation_lister_t evaluation_lister_;
     cycle_detector cycle_detector_;
     dag_syntax_store syntax_store_;
+    expression_lister_t expression_lister_;
+    expression_unlister_t expression_unlister_;
+    call_indexer_t call_indexer_;
+    call_unindexer_t call_unindexer_;
+    dag_column_store column_store_;
+    dag_column_hasher column_hasher_;
+    column_indexer_t column_indexer_;
+    column_unindexer_t column_unindexer_;
     node_interner_t node_interner_;
     node_freer_t node_freer_;
     usage_redirector_t usage_redirector_;
@@ -252,9 +426,12 @@ struct richter_dag_manifest {
     node_cooler_t node_cooler_;
     model_indexer_t model_indexer_;
     dag_input_reader input_reader_;
+    cascade_planner_t cascade_planner_;
     write_planner_t write_planner_;
+    gain_finder_t gain_finder_;
     candidate_fitter_t candidate_fitter_;
-    dag_record_replacer record_replacer_;
+    dag_record_dropper record_dropper_;
+    record_replacer_t record_replacer_;
     cut_replacer_t cut_replacer_;
     candidate_writer_t candidate_writer_;
     expression_finder expression_finder_;
@@ -280,7 +457,28 @@ struct richter_dag_manifest {
     annealing_store annealing_store_;
     candidate_chooser_t candidate_chooser_;
     random_cut_maker_t random_cut_maker_;
+    flat_heat_store flat_heat_store_;
+    uniform_cut_maker_t uniform_cut_maker_;
     synthesis_perturber_t synthesis_perturber_;
+    cut_copier_t cut_copier_;
+    cut_extractor_t cut_extractor_;
+    cut_index cut_index_;
+    cut_indexer_t cut_indexer_;
+    partner_finder_t partner_finder_;
+    wired_call_maker_t wired_call_maker_;
+    helper_creator_t helper_creator_;
+    helper_reuser_t helper_reuser_;
+    helper_perturber_t helper_perturber_;
+    call_inliner_t call_inliner_;
+    inlining_perturber_t inlining_perturber_;
+    dag_law_matcher law_matcher_;
+    law_applier_t law_applier_;
+    boolean_law_maker law_maker_;
+    law_perturber_t law_perturber_;
+    merge_partner_finder_t merge_partner_finder_;
+    move_acceptor_t move_acceptor_;
+    node_merger_t node_merger_;
+    merge_perturber_t merge_perturber_;
     dag_model_printer model_printer_;
     best_model_store best_model_store_;
     model_searcher_t model_searcher_;
