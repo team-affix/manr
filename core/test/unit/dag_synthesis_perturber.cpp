@@ -21,11 +21,8 @@ struct MockMakeCut {
 struct MockReadCut {
     MOCK_METHOD(traced_cut, read_cut, (const cut&));
 };
-struct MockTransposeColumns {
-    MOCK_METHOD(std::vector<example>, transpose_columns, (const example_columns&), (const));
-};
-struct MockDeduplicate {
-    MOCK_METHOD(std::vector<example>, deduplicate, (const std::vector<example>&));
+struct MockDeduplicateRows {
+    MOCK_METHOD(std::vector<example>, deduplicate_rows, (const std::vector<cut_row>&), (const));
 };
 struct MockCollectCandidates {
     MOCK_METHOD(definitions_t, collect_candidates, (const function_signature&, const std::vector<example>&));
@@ -43,22 +40,21 @@ struct MockCoolNode {
 };
 
 // The cut made is rooted at 1. The cut read has one input over two evaluations: the first sees two rows, the second
-// one row like the first, so the rows transposed from both are three, two alike; the deduplicator keeps the first two.
+// one row like the first; the deduplicator reads the two distinct ones, and none from no rows.
 // Two candidates are collected, the chooser picks the first, and it is written.
 struct DagSynthesisPerturberTest : public ::testing::Test {
     NiceMock<MockMakeCut> make_cut;
     NiceMock<MockReadCut> read_cut;
-    NiceMock<MockTransposeColumns> transpose_columns;
-    NiceMock<MockDeduplicate> deduplicate;
+    NiceMock<MockDeduplicateRows> deduplicate_rows;
     NiceMock<MockCollectCandidates> collect_candidates;
     NiceMock<MockChooseCandidate> choose_candidate;
     NiceMock<MockTryWriteCandidate> try_write_candidate;
     NiceMock<MockCoolNode> cool_node;
-    dag_synthesis_perturber<NiceMock<MockMakeCut>, NiceMock<MockReadCut>, NiceMock<MockTransposeColumns>,
-                            NiceMock<MockDeduplicate>, NiceMock<MockCollectCandidates>,
-                            NiceMock<MockChooseCandidate>, NiceMock<MockTryWriteCandidate>, NiceMock<MockCoolNode>>
-        sut{make_cut,           read_cut,         transpose_columns,   deduplicate,
-            collect_candidates, choose_candidate, try_write_candidate, cool_node};
+    dag_synthesis_perturber<NiceMock<MockMakeCut>, NiceMock<MockReadCut>, NiceMock<MockDeduplicateRows>,
+                            NiceMock<MockCollectCandidates>, NiceMock<MockChooseCandidate>,
+                            NiceMock<MockTryWriteCandidate>, NiceMock<MockCoolNode>>
+        sut{make_cut,         read_cut,            deduplicate_rows, collect_candidates,
+            choose_candidate, try_write_candidate, cool_node};
 
     expression model{.parameter_count = 1, .roots = {1}, .nodes = {}};
     cut made{.expression = &model, .root = 1, .frontier = {}};
@@ -82,11 +78,9 @@ struct DagSynthesisPerturberTest : public ::testing::Test {
     void SetUp() override {
         ON_CALL(make_cut, make_cut(_)).WillByDefault(Return(dag_cut{.cut = made, .usages = usages}));
         ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
-        ON_CALL(transpose_columns, transpose_columns(first_seen))
-            .WillByDefault(Return(std::vector<example>{first_row, second_row}));
-        ON_CALL(transpose_columns, transpose_columns(second_seen))
-            .WillByDefault(Return(std::vector<example>{first_row}));
-        ON_CALL(deduplicate, deduplicate(_)).WillByDefault(Return(std::vector<example>{first_row, second_row}));
+        ON_CALL(deduplicate_rows, deduplicate_rows(_)).WillByDefault([this](const std::vector<cut_row>& rows) {
+            return rows.empty() ? std::vector<example>{} : std::vector<example>{first_row, second_row};
+        });
         ON_CALL(collect_candidates, collect_candidates(_, _))
             .WillByDefault(Return(definitions_t{first_candidate, second_candidate}));
         ON_CALL(choose_candidate, choose_candidate(_, _, _)).WillByDefault(Return(first_candidate));
@@ -99,8 +93,7 @@ struct DagSynthesisPerturberTest : public ::testing::Test {
 TEST_F(DagSynthesisPerturberTest, AModelWithNoCutIsLeftAloneAndNothingElseIsAsked) {
     EXPECT_CALL(make_cut, make_cut(Ref(model))).WillOnce(Return(std::nullopt));
     EXPECT_CALL(read_cut, read_cut(_)).Times(0);
-    EXPECT_CALL(transpose_columns, transpose_columns(_)).Times(0);
-    EXPECT_CALL(deduplicate, deduplicate(_)).Times(0);
+    EXPECT_CALL(deduplicate_rows, deduplicate_rows(_)).Times(0);
     EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(0);
     EXPECT_CALL(choose_candidate, choose_candidate(_, _, _)).Times(0);
     EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).Times(0);
@@ -123,35 +116,26 @@ TEST_F(DagSynthesisPerturberTest, ACutNoEvaluationSeesIsLeftAlone) {
     EXPECT_FALSE(sut.perturb_synthesis(model));
 }
 
+TEST_F(DagSynthesisPerturberTest, TheRowsOfEveryEvaluationOfTheCutReadAreDeduplicated) {
+    EXPECT_CALL(deduplicate_rows, deduplicate_rows(_)).WillOnce([this](const std::vector<cut_row>& rows) {
+        EXPECT_EQ(rows.size(), 2u);
+        EXPECT_EQ(rows[0].seen, first_seen);
+        EXPECT_EQ(rows[1].seen, second_seen);
+        return std::vector<example>{first_row, second_row};
+    });
+    sut.perturb_synthesis(model);
+}
+
 TEST_F(DagSynthesisPerturberTest, CandidatesAreSynthesizedFromTheCutsSignatureAndItsDeduplicatedRowsAlone) {
-    EXPECT_CALL(deduplicate, deduplicate(Eq(std::vector<example>{first_row, second_row, first_row})))
-        .WillOnce(Return(std::vector<example>{second_row}));
+    ON_CALL(deduplicate_rows, deduplicate_rows(_)).WillByDefault(Return(std::vector<example>{second_row}));
     EXPECT_CALL(collect_candidates,
                 collect_candidates(function_signature{.parameter_count = 1}, Eq(std::vector<example>{second_row})))
         .WillOnce(Return(definitions_t{first_candidate}));
     sut.perturb_synthesis(model);
 }
 
-TEST_F(DagSynthesisPerturberTest, TheSeenColumnsOfEveryEvaluationAreTransposed) {
-    EXPECT_CALL(transpose_columns, transpose_columns(first_seen))
-        .WillOnce(Return(std::vector<example>{first_row, second_row}));
-    EXPECT_CALL(transpose_columns, transpose_columns(second_seen)).WillOnce(Return(std::vector<example>{first_row}));
-    sut.perturb_synthesis(model);
-}
-
-TEST_F(DagSynthesisPerturberTest, TheRowsOfEveryEvaluationAreConcatenatedInOrderBeforeDeduplication) {
-    ON_CALL(transpose_columns, transpose_columns(first_seen))
-        .WillByDefault(Return(std::vector<example>{second_row}));
-    ON_CALL(transpose_columns, transpose_columns(second_seen))
-        .WillByDefault(Return(std::vector<example>{first_row, second_row}));
-    EXPECT_CALL(deduplicate, deduplicate(Eq(std::vector<example>{second_row, first_row, second_row})))
-        .WillOnce(Return(std::vector<example>{second_row, first_row}));
-    sut.perturb_synthesis(model);
-}
-
 TEST_F(DagSynthesisPerturberTest, EvaluationsThatSawNoRowsLeaveTheCutAloneAndCoolItsRoot) {
-    ON_CALL(transpose_columns, transpose_columns(_)).WillByDefault(Return(std::vector<example>{}));
-    EXPECT_CALL(deduplicate, deduplicate(_)).Times(0);
+    ON_CALL(deduplicate_rows, deduplicate_rows(_)).WillByDefault(Return(std::vector<example>{}));
     EXPECT_CALL(collect_candidates, collect_candidates(_, _)).Times(0);
     EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).Times(0);
     EXPECT_CALL(cool_node, cool_node(1)).Times(1);
@@ -210,10 +194,9 @@ TEST_F(DagSynthesisPerturberTest, ACutNoEvaluationSeesCoolsItsRoot) {
     EXPECT_FALSE(sut.perturb_synthesis(model));
 }
 
-TEST_F(DagSynthesisPerturberTest, ACutNoEvaluationSeesAsksForNoDeduplicationOrChoice) {
+TEST_F(DagSynthesisPerturberTest, ACutNoEvaluationSeesAsksForNoChoice) {
     traced.rows.clear();
     ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
-    EXPECT_CALL(deduplicate, deduplicate(_)).Times(0);
     EXPECT_CALL(choose_candidate, choose_candidate(_, _, _)).Times(0);
     EXPECT_FALSE(sut.perturb_synthesis(model));
 }

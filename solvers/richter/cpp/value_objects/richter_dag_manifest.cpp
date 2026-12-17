@@ -20,7 +20,6 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , slack_finder_(trace_, trace_, step_counter_)
     , sample_transposer_()
     , example_transposer_()
-    , column_transposer_()
     , column_fitter_()
     , sample_fitter_()
     , model_tracer_(sample_transposer_, sample_fitter_, trace_, trace_)
@@ -87,6 +86,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                              random_eraser_.erase_synthesizer(random_synthesizer_)})
     , candidate_collector_(synthesizer_registry_)
     , example_deduplicator_()
+    , cut_row_deduplicator_()
     , model_synthesizer_(example_deduplicator_, candidate_collector_, example_transposer_, column_fitter_,
                          size_counter_, term_reader_, dag_term_writer_, definition_maker_)
     , annealing_store_(settings.richter.temperature, settings.richter.growing_law_permille)
@@ -100,8 +100,8 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                          settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
                          settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
                          settings.richter.cut_max_depth, settings.all_usages_permille)
-    , synthesis_perturber_(random_cut_maker_, cut_reader_, column_transposer_, example_deduplicator_,
-                           candidate_collector_, candidate_chooser_, candidate_writer_, node_cooler_)
+    , synthesis_perturber_(random_cut_maker_, cut_reader_, cut_row_deduplicator_, candidate_collector_,
+                           candidate_chooser_, candidate_writer_, node_cooler_)
     , cut_copier_(id_maker_, definition_maker_)
     , cut_extractor_(region_finder_, signature_finder_, syntax_store_, evaluation_lister_, step_counter_,
                      slack_finder_, cut_copier_, node_interner_, usage_redirector_, neighbourhood_warmer_,
@@ -113,8 +113,8 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , wired_call_maker_(term_writer_, definition_maker_, name_maker_)
     , helper_creator_(uniform_cut_maker_, cut_reader_, partner_finder_, cut_indexer_, cut_extractor_,
                       wired_call_maker_, candidate_writer_, name_maker_)
-    , helper_reuser_(syntax_store_, uniform_cut_maker_, cut_reader_, column_transposer_, example_deduplicator_,
-                     helper_synthesizer_, gain_finder_, candidate_writer_)
+    , helper_reuser_(syntax_store_, uniform_cut_maker_, cut_reader_, cut_row_deduplicator_, helper_synthesizer_,
+                     gain_finder_, candidate_writer_)
     , helper_perturber_(helper_reuser_, helper_creator_, random_source_)
     , call_inliner_(body_interner_, syntax_store_, usage_redirector_, neighbourhood_warmer_, evaluation_lister_,
                     record_replacer_, step_counter_, trace_, trace_, column_unindexer_, column_indexer_)

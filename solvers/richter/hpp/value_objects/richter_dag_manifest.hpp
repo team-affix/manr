@@ -13,11 +13,11 @@
 #include "infrastructure/boolean_xor_callable.hpp"
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/column_fitter.hpp"
-#include "infrastructure/column_transposer.hpp"
 #include "infrastructure/cut_copier.hpp"
 #include "infrastructure/cut_index.hpp"
 #include "infrastructure/cut_indexer.hpp"
 #include "infrastructure/cut_reader.hpp"
+#include "infrastructure/cut_row_deduplicator.hpp"
 #include "infrastructure/cycle_detector.hpp"
 #include "infrastructure/dag_body_interner.hpp"
 #include "infrastructure/dag_call_indexer.hpp"
@@ -278,11 +278,10 @@ struct richter_dag_manifest {
                                 definition_maker_t>::model_synthesizer;
     };
     struct synthesis_perturber_t
-        : dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
-                                  candidate_collector_t, candidate_chooser_t, candidate_writer_t, node_cooler_t> {
-        using dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
-                                      candidate_collector_t, candidate_chooser_t, candidate_writer_t,
-                                      node_cooler_t>::dag_synthesis_perturber;
+        : dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator, candidate_collector_t,
+                                  candidate_chooser_t, candidate_writer_t, node_cooler_t> {
+        using dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator, candidate_collector_t,
+                                      candidate_chooser_t, candidate_writer_t, node_cooler_t>::dag_synthesis_perturber;
     };
     struct cut_copier_t : cut_copier<id_maker, definition_maker_t> {
         using cut_copier<id_maker, definition_maker_t>::cut_copier;
@@ -315,11 +314,10 @@ struct richter_dag_manifest {
                                  wired_call_maker_t, candidate_writer_t, name_maker>::dag_helper_creator;
     };
     struct helper_reuser_t
-        : dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, column_transposer,
-                            example_deduplicator, helper_synthesizer_t, gain_finder_t, candidate_writer_t> {
-        using dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, column_transposer,
-                                example_deduplicator, helper_synthesizer_t, gain_finder_t,
-                                candidate_writer_t>::dag_helper_reuser;
+        : dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, cut_row_deduplicator,
+                            helper_synthesizer_t, gain_finder_t, candidate_writer_t> {
+        using dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, cut_row_deduplicator,
+                                helper_synthesizer_t, gain_finder_t, candidate_writer_t>::dag_helper_reuser;
     };
     struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, random_source> {
         using helper_perturber<helper_reuser_t, helper_creator_t, random_source>::helper_perturber;
@@ -397,7 +395,6 @@ struct richter_dag_manifest {
     slack_finder_t slack_finder_;
     sample_transposer sample_transposer_;
     example_transposer example_transposer_;
-    column_transposer column_transposer_;
     column_fitter column_fitter_;
     sample_fitter sample_fitter_;
     model_tracer_t model_tracer_;
@@ -453,6 +450,7 @@ struct richter_dag_manifest {
     synthesizer_registry synthesizer_registry_;
     candidate_collector_t candidate_collector_;
     example_deduplicator example_deduplicator_;
+    cut_row_deduplicator cut_row_deduplicator_;
     model_synthesizer_t model_synthesizer_;
     annealing_store annealing_store_;
     candidate_chooser_t candidate_chooser_;

@@ -28,11 +28,8 @@ struct MockMakeCut {
 struct MockReadCut {
     MOCK_METHOD(traced_cut, read_cut, (const cut&));
 };
-struct MockTransposeColumns {
-    MOCK_METHOD(std::vector<example>, transpose_columns, (const example_columns&), (const));
-};
-struct MockDeduplicate {
-    MOCK_METHOD(std::vector<example>, deduplicate, (const std::vector<example>&));
+struct MockDeduplicateRows {
+    MOCK_METHOD(std::vector<example>, deduplicate_rows, (const std::vector<cut_row>&), (const));
 };
 struct MockSynthesize {
     MOCK_METHOD(definitions_t, synthesize, (const function_signature&, const std::vector<example>&));
@@ -47,25 +44,22 @@ struct MockTryWriteCandidate {
 };
 
 using reuser_t = dag_helper_reuser<NiceMock<MockGetHelpers>, NiceMock<MockMakeCut>, NiceMock<MockReadCut>,
-                                   NiceMock<MockTransposeColumns>, NiceMock<MockDeduplicate>, NiceMock<MockSynthesize>,
-                                   NiceMock<MockFindGain>, NiceMock<MockTryWriteCandidate>>;
+                                   NiceMock<MockDeduplicateRows>, NiceMock<MockSynthesize>, NiceMock<MockFindGain>,
+                                   NiceMock<MockTryWriteCandidate>>;
 
 // The model has one helper, and three cuts are tried. Each cut made is rooted at 1, takes the usages `usages`, and is
-// read with one input over two
-// evaluations: the first sees two rows, the second one row like the first, so the rows transposed from both are three,
-// two alike; the deduplicator keeps the first two. The synthesizer proposes two candidates, each with a gain of
-// 1, and every write succeeds.
+// read with one input over two evaluations: the first sees two rows, the second one row like the first; the
+// deduplicator reads the two distinct ones. The synthesizer proposes two candidates, each with a gain of 1, and every
+// write succeeds.
 struct DagHelperReuserTest : public ::testing::Test {
     NiceMock<MockGetHelpers> get_helpers;
     NiceMock<MockMakeCut> make_cut;
     NiceMock<MockReadCut> read_cut;
-    NiceMock<MockTransposeColumns> transpose_columns;
-    NiceMock<MockDeduplicate> deduplicate;
+    NiceMock<MockDeduplicateRows> deduplicate_rows;
     NiceMock<MockSynthesize> synthesize;
     NiceMock<MockFindGain> find_gain;
     NiceMock<MockTryWriteCandidate> try_write_candidate;
-    reuser_t sut{get_helpers, make_cut,   read_cut,  transpose_columns, deduplicate,
-                 synthesize,  find_gain,  try_write_candidate, 3};
+    reuser_t sut{get_helpers, make_cut, read_cut, deduplicate_rows, synthesize, find_gain, try_write_candidate, 3};
 
     std::shared_ptr<const function_definition> helper = make_named("helper");
     std::shared_ptr<const function_definition> first_candidate = make_named("first");
@@ -95,11 +89,8 @@ struct DagHelperReuserTest : public ::testing::Test {
         ON_CALL(get_helpers, get_helpers()).WillByDefault(ReturnRef(helpers));
         ON_CALL(make_cut, make_cut(_)).WillByDefault(Return(made_with_usages));
         ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
-        ON_CALL(transpose_columns, transpose_columns(first_seen))
+        ON_CALL(deduplicate_rows, deduplicate_rows(_))
             .WillByDefault(Return(std::vector<example>{first_row, second_row}));
-        ON_CALL(transpose_columns, transpose_columns(second_seen))
-            .WillByDefault(Return(std::vector<example>{first_row}));
-        ON_CALL(deduplicate, deduplicate(_)).WillByDefault(Return(std::vector<example>{first_row, second_row}));
         ON_CALL(synthesize, synthesize(_, _)).WillByDefault(Return(definitions_t{first_candidate, second_candidate}));
         ON_CALL(find_gain, find_gain(_, _, _)).WillByDefault(Return(std::optional<long long>(1)));
         ON_CALL(try_write_candidate, try_write_candidate(_, _, _)).WillByDefault(Return(true));
@@ -138,34 +129,26 @@ TEST_F(DagHelperReuserTest, ACutWithNoRowsIsSkipped) {
     traced.rows.clear();
     ON_CALL(read_cut, read_cut(_)).WillByDefault(Return(traced));
     EXPECT_CALL(read_cut, read_cut(_)).Times(3);
-    EXPECT_CALL(transpose_columns, transpose_columns(_)).Times(0);
-    EXPECT_CALL(deduplicate, deduplicate(_)).Times(0);
+    EXPECT_CALL(deduplicate_rows, deduplicate_rows(_)).Times(0);
     EXPECT_CALL(synthesize, synthesize(_, _)).Times(0);
     EXPECT_CALL(try_write_candidate, try_write_candidate(_, _, _)).Times(0);
     EXPECT_FALSE(sut.try_reuse_helpers(model));
 }
 
-TEST_F(DagHelperReuserTest, TheSeenColumnsOfEveryEvaluationAreTransposed) {
-    EXPECT_CALL(transpose_columns, transpose_columns(first_seen))
+TEST_F(DagHelperReuserTest, TheRowsOfEveryEvaluationOfEachCutReadAreDeduplicated) {
+    EXPECT_CALL(deduplicate_rows, deduplicate_rows(_))
         .Times(3)
-        .WillRepeatedly(Return(std::vector<example>{first_row, second_row}));
-    EXPECT_CALL(transpose_columns, transpose_columns(second_seen))
-        .Times(3)
-        .WillRepeatedly(Return(std::vector<example>{first_row}));
-    sut.try_reuse_helpers(model);
-}
-
-TEST_F(DagHelperReuserTest, TheRowsOfEveryEvaluationAreConcatenatedInOrderBeforeDeduplication) {
-    EXPECT_CALL(deduplicate, deduplicate(Eq(std::vector<example>{first_row, second_row, first_row})))
-        .Times(3)
-        .WillRepeatedly(Return(std::vector<example>{first_row, second_row}));
+        .WillRepeatedly([this](const std::vector<cut_row>& rows) {
+            EXPECT_EQ(rows.size(), 2u);
+            EXPECT_EQ(rows[0].seen, first_seen);
+            EXPECT_EQ(rows[1].seen, second_seen);
+            return std::vector<example>{first_row, second_row};
+        });
     sut.try_reuse_helpers(model);
 }
 
 TEST_F(DagHelperReuserTest, CandidatesAreSynthesizedFromTheCutsSignatureAndItsDeduplicatedRows) {
-    EXPECT_CALL(deduplicate, deduplicate(Eq(std::vector<example>{first_row, second_row, first_row})))
-        .Times(3)
-        .WillRepeatedly(Return(std::vector<example>{second_row}));
+    ON_CALL(deduplicate_rows, deduplicate_rows(_)).WillByDefault(Return(std::vector<example>{second_row}));
     EXPECT_CALL(synthesize, synthesize(function_signature{.parameter_count = 1}, Eq(std::vector<example>{second_row})))
         .Times(3)
         .WillRepeatedly(Return(definitions_t{first_candidate}));

@@ -208,6 +208,28 @@ To keep the cost down from the start:
 - Rekeying a helper is done once per write, after all of that write's record changes, not once per changed
   evaluation.
 
+### Measured after stages 2 and 3 (2026-12-17)
+
+The 8-bit adder (16 inputs), 3,000, 6,000 and 12,000 training rows and 2,000 held-out rows drawn apart by the seed,
+five minutes per run, four runs at a time, `solvers/richter/test/benchmark/richter_dag_comparison.cpp`. Both searches
+start from the same model with the same held-out accuracy.
+- **Memory: met.** At first peak memory was 2.4 to 8.6 times the tree's. The peaks came from synthesis and helper
+  reuse on cuts inside a helper: such a cut sees every row of every call (200 calls of 12,000 rows), and all of them
+  were made examples before the repeats were dropped. `cut_row_deduplicator` drops them as they are read, giving the
+  same examples in the same order, so the search makes the same moves; peak memory is now 0.6 to 1.36 times the
+  tree's.
+- **Speed: met in total.** Over all runs of one row count, moves per second are 1.5 to 2.75 times the tree's. One run
+  of either search may be several times slower than another: nearly all of a move is the boolean synthesizers
+  (enumeration about 60%, the BDD about 35%), shared by both, and their cost grows with the distinct rows a cut sees.
+- **Generalization: not met.** Over ten seeds the held-out whole-row accuracy is about half a point lower than the
+  tree's at 3,000 and 12,000 rows (paired test over the held-out rows, p < 0.05), though the search makes several times
+  more moves. The model also grows from its start (about 1,250 nodes to 1,600) where the tree's shrinks by about 30%:
+  sharing makes a memorizing model cheaper, as feared above. What was tried, as settings only:
+  - Taking every usage on every rewrite (`all_usages_permille` 1000 for 500): no better over ten seeds.
+  - No merges: far worse (3,000 rows, 342 rows only the tree got right against 85).
+  - Temperature 1.0 for 2.0: the model shrinks (about 1,100 nodes) and 3,000 rows match the tree (p = 0.88), but
+    12,000 rows are still lower (p < 0.001).
+
 ## 8. Order of work
 
 Each stage ends with every test passing, every integration test ending with `expect_trace_is_fresh`, and a debug check
