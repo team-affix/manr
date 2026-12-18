@@ -118,9 +118,9 @@ void save_models(IRuntime& runtime, const char* solver, size_t seed, size_t minu
 }
 
 // One line per snapshot: minute, search seconds, iterations, current and best size, the best's iteration, peak memory
-// in KiB, the seconds the snapshot took (measuring and saving); bit and row accuracy on the held-out rows, the held-out rows by their number of wrong bits (0, 1, 2, ...),
-// and the wrong held-out rows at each output bit, least significant first. Training rows are never measured: every
-// model fits them.
+// in KiB, the seconds the snapshot took (measuring and saving); bit and row accuracy on the held-out rows, the held-out
+// rows by their number of wrong bits (0, 1, 2, ...), and the wrong held-out rows at each output bit, least significant
+// first. Training rows are never measured: every model fits them.
 template<typename IRuntime>
 void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const char* solver, size_t seed,
                     size_t minute, double searched, size_t iterations) {
@@ -139,12 +139,12 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
     std::fflush(stdout);
 }
 
-// One search of the problem MANR_PROBLEM names ("add", the default, "mul" or "sort"), MANR_WIDTH bits a number, by
-// the solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and 2,000 held-out rows drawn apart from
-// them by MANR_SEED, searched for MANR_SECONDS of search time. A snapshot is printed (and the models saved) at the start and after every minute of
-// search, the time it takes left out. Last comes one line: the solver, rows, seed, iterations, seconds, peak memory
-// in KiB, start and final size, held-out bit and row accuracy, and a string with one character per held-out row, 1
-// where the whole row is right, for a paired test.
+// One search of the problem MANR_PROBLEM names ("add", the default, "mul" or "sort"), MANR_WIDTH bits a number, by the
+// solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and MANR_HELD held-out rows (2,000 unless set),
+// drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time. A snapshot is printed (and the models
+// saved) at the start and after every minute of search, the time it takes left out. Last comes one line: the solver,
+// rows, seed, iterations, seconds, peak memory in KiB, start and final size, held-out bit and row accuracy, and a
+// string with one character per held-out row, 1 where the whole row is right, for a paired test.
 template<typename IRuntime>
 void run(IRuntime& runtime, const std::vector<sample>& held, const char* solver,
          size_t rows, size_t seed, double seconds) {
@@ -183,7 +183,7 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     const size_t rows = static_cast<size_t>(read_setting("MANR_ROWS", 3000));
     const size_t seed = static_cast<size_t>(read_setting("MANR_SEED", 1));
     const double seconds = read_setting("MANR_SECONDS", 60);
-    const size_t held_count = 2000;
+    const size_t held_count = static_cast<size_t>(read_setting("MANR_HELD", 2000));
     std::vector<uint64_t> numbers;
     const uint64_t row_count = uint64_t{1} << count_inputs(problem, width);
     for (uint64_t number = 0; number < row_count; ++number) numbers.push_back(number);
