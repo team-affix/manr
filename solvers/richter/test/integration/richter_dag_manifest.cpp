@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
+#include <string>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -1015,4 +1017,367 @@ TEST_F(RichterDagArgumentUnwindingIntegrationTest, ACandidateThatDisagreesOnSome
     EXPECT_EQ(count_size(), 19u);
     EXPECT_EQ(count_evaluations(h_expression.get()), 3u);
     expect_all_fresh();
+}
+
+namespace {
+
+// Hand-built models over three input bits, traced on all eight rows (their outputs being what they give), for the
+// moves of shared syntax that only random searches reached before: helper creation and reuse, merges that could make
+// a cycle, the step budget at its edge, a candidate bringing a helper, a node that is several outputs, laws over
+// shared nodes, and measuring and printing such models. Every param node is its own unless a test shares it.
+struct RichterDagSharingIntegrationTest : public RichterDagManifestIntegrationTest {
+    richter_dag_manifest manifest{make_settings(3)};
+    std::shared_ptr<expression> e = make_expression(3);
+    std::shared_ptr<const function_definition> model;
+    std::vector<sample> samples;
+
+    static std::shared_ptr<expression> make_expression(size_t parameter_count) {
+        return std::make_shared<expression>(expression{.parameter_count = parameter_count, .roots = {}, .nodes = {}});
+    }
+    node_id param(expression& into, size_t index) {
+        const node_id id = manifest.id_maker_.make_id();
+        into.nodes.emplace(id, node{.content = node::param{.index = index}});
+        return id;
+    }
+    node_id call(expression& into, const std::shared_ptr<const function_definition>& definition,
+                 std::vector<node_id> children) {
+        const node_id id = manifest.id_maker_.make_id();
+        into.nodes.emplace(id, node{.content = node::call{.definition = definition, .children = std::move(children)}});
+        return id;
+    }
+    // f(xa, xb) = and(xor(xa, xb), not(xa)), written afresh, each param its own node: six nodes.
+    node_id write_f(size_t a, size_t b) {
+        const node_id first = call(*e, manifest.xor_definition_, {param(*e, a), param(*e, b)});
+        const node_id second = call(*e, manifest.not_definition_, {param(*e, a)});
+        return call(*e, manifest.and_definition_, {first, second});
+    }
+    void finish(size_t budget) {
+        model = manifest.definition_maker_.make_definition("model", e);
+        for (uint64_t bits = 0; bits < 8; ++bits) {
+            size_t remaining_steps = k_core_default_budget;
+            const std::vector<bool> inputs = make_inputs(bits, 3);
+            const std::unique_ptr<evaluation> evaluated = manifest.tracing_evaluator_.evaluate(
+                e, columns{.row_count = 1, .bits = {{inputs[0]}, {inputs[1]}, {inputs[2]}}}, remaining_steps);
+            std::vector<bool> outputs;
+            for (const node_id root : e->roots) outputs.push_back(evaluated->records.at(root).outputs.front());
+            samples.push_back(sample{.inputs = inputs, .outputs = outputs});
+        }
+        ASSERT_TRUE(manifest.model_tracer_.trace_model(*model, samples, budget));
+        manifest.model_indexer_.index_model(*e);
+        manifest.vocabulary_store_.set_definitions(manifest.primitives_);
+        expect_all_fresh();
+    }
+    size_t count_size() {
+        return manifest.size_counter_.count_size(*e);
+    }
+    // The most steps any trace record of the model took.
+    size_t find_most_steps() {
+        size_t most = 0;
+        for (record& root : manifest.trace_.get_records()) most = std::max(most, manifest.trace_.get_steps(root));
+        return most;
+    }
+    std::vector<dag_usage> list_usages(node_id id) const {
+        const std::set<dag_usage>& usages = manifest.syntax_store_.get_usages(id);
+        return std::vector<dag_usage>(usages.begin(), usages.end());
+    }
+    // A definition of `parameter_count` params whose body the caller fills.
+    std::shared_ptr<const function_definition> make_body_definition(const std::string& name,
+                                                                    const std::shared_ptr<expression>& body) {
+        return manifest.definition_maker_.make_definition(name, body);
+    }
+    // h(a, b) = and(a, not(b)) over its own params, or f's body, as a definition of two params.
+    std::shared_ptr<const function_definition> make_helper(const std::string& name, bool as_f) {
+        const std::shared_ptr<expression> body = make_expression(2);
+        const node_id a = param(*body, 0);
+        const node_id b = param(*body, 1);
+        const node_id root = as_f ? call(*body, manifest.and_definition_,
+                                         {call(*body, manifest.xor_definition_, {a, b}),
+                                          call(*body, manifest.not_definition_, {param(*body, 0)})})
+                                  : call(*body, manifest.and_definition_,
+                                         {a, call(*body, manifest.not_definition_, {b})});
+        body->roots = {root};
+        return make_body_definition(name, body);
+    }
+    // A candidate of the model's three params whose body is one call of `called` on params `first` and `second`.
+    std::shared_ptr<const function_definition> make_call_candidate(
+        const std::shared_ptr<const function_definition>& called, size_t first, size_t second) {
+        const std::shared_ptr<expression> body = make_expression(3);
+        body->nodes.emplace(1, node{.content = node::param{.index = first}});
+        body->nodes.emplace(2, node{.content = node::param{.index = second}});
+        body->nodes.emplace(3, node{.content = node::call{.definition = called, .children = {1, 2}}});
+        body->roots = {3};
+        return make_body_definition("candidate", body);
+    }
+    // xor(not(p<first>), p<second>) over the model's three params.
+    std::shared_ptr<const function_definition> make_negated_xor(size_t first, size_t second) {
+        const std::shared_ptr<expression> body = make_expression(3);
+        body->nodes.emplace(1, node{.content = node::param{.index = first}});
+        body->nodes.emplace(2, node{.content = node::call{.definition = manifest.not_definition_, .children = {1}}});
+        body->nodes.emplace(3, node{.content = node::param{.index = second}});
+        body->nodes.emplace(4, node{.content = node::call{.definition = manifest.xor_definition_, .children = {2, 3}}});
+        body->roots = {4};
+        return make_body_definition("candidate", body);
+    }
+    // Writes a candidate in place of every usage of a cut's root, checks the plan's gain, helpers counted, against the
+    // size measured after, and returns the plan.
+    dag_write_plan write(const cut& written, const std::shared_ptr<const function_definition>& candidate,
+                         size_t size_after) {
+        const traced_cut traced = manifest.cut_reader_.read_cut(written);
+        const std::vector<dag_usage> usages = list_usages(written.root);
+        const std::optional<dag_write_plan> planned = manifest.write_planner_.plan_write(traced, usages, *candidate);
+        EXPECT_TRUE(planned.has_value());
+        if (!planned.has_value()) return dag_write_plan{};
+        const size_t size_before = count_size();
+        EXPECT_TRUE(manifest.candidate_writer_.try_write_candidate(traced, usages, candidate));
+        const size_t measured = count_size();
+        EXPECT_EQ(measured, size_after);
+        const dag_write_plan& plan = planned.value();
+        EXPECT_EQ(static_cast<long long>(plan.freed.size() + plan.helper_nodes_freed) -
+                      static_cast<long long>(plan.added + plan.helper_nodes_added),
+                  static_cast<long long>(size_before) - static_cast<long long>(measured));
+        expect_all_fresh();
+        return plan;
+    }
+    // Whether the candidate fits in place of the cut's root under the trace's budget.
+    bool fits(const cut& fitted, const std::shared_ptr<const function_definition>& candidate) {
+        const traced_cut traced = manifest.cut_reader_.read_cut(fitted);
+        return manifest.candidate_fitter_.fit_candidate(traced, list_usages(fitted.root), candidate).has_value();
+    }
+    void expect_all_fresh() {
+        expect_store_is_fresh(manifest, *e);
+        expect_trace_is_fresh(manifest, *model, samples);
+        EXPECT_EQ(count_size(), manifest.syntax_store_.get_node_count());
+    }
+};
+
+}
+
+// Three copies of f over different inputs: helper creation, drawing at random, at last extracts one copy and calls it
+// from another, and everything stays fresh after every try, made or not.
+TEST_F(RichterDagSharingIntegrationTest, HelperCreationCallsOneCopyFromAnotherAndKeepsEverythingFresh) {
+    e->roots = {write_f(0, 1), write_f(1, 2), write_f(2, 0)};
+    finish(k_core_default_budget);
+    ASSERT_EQ(count_size(), 18u);
+    bool shared = false;
+    for (size_t attempt = 0; attempt < 2000 && !shared; ++attempt) {
+        manifest.helper_creator_.try_create_helper(*e);
+        expect_all_fresh();
+        ASSERT_FALSE(HasFailure()) << "after attempt " << attempt << "\n"
+                                   << manifest.model_printer_.print_model(*model);
+        for (const std::shared_ptr<const function_definition>& helper : manifest.syntax_store_.get_helpers())
+            shared = shared || manifest.syntax_store_.get_callers(helper->expression.get()) == 2;
+    }
+    EXPECT_TRUE(shared);
+}
+
+// A helper computing f is called once, and is in the vocabulary as the searcher puts it there; reuse, drawing at
+// random, at last writes a call of it in place of another copy, and only ever when that saves nodes.
+TEST_F(RichterDagSharingIntegrationTest, HelperReuseCallsAHelperFromAnotherCopyOnlyWhenThatSavesNodes) {
+    const std::shared_ptr<const function_definition> k = make_helper("k", true);
+    e->roots = {write_f(0, 1), write_f(1, 2), call(*e, k, {param(*e, 2), param(*e, 0)})};
+    finish(k_core_default_budget);
+    ASSERT_EQ(count_size(), 21u);
+    std::vector<std::shared_ptr<const function_definition>> vocabulary = manifest.primitives_;
+    vocabulary.push_back(k);
+    manifest.vocabulary_store_.set_definitions(vocabulary);
+    bool reused = false;
+    for (size_t attempt = 0; attempt < 2000 && !reused; ++attempt) {
+        const size_t size_before = count_size();
+        reused = manifest.helper_reuser_.try_reuse_helpers(*e);
+        if (reused) EXPECT_LT(count_size(), size_before);
+        if (!reused) EXPECT_EQ(count_size(), size_before);
+        expect_all_fresh();
+        ASSERT_FALSE(HasFailure()) << "after attempt " << attempt << "\n"
+                                   << manifest.model_printer_.print_model(*model);
+    }
+    EXPECT_TRUE(reused);
+    EXPECT_GE(manifest.syntax_store_.get_callers(k->expression.get()), 2u);
+}
+
+// s = xor(x0, x1) is read by y0 = and(s, not(x0)) and y1 = or(s, x2); y2 = k(x1, x2) calls k = f. A call of k in
+// place of y0 reads s's params, frees y0, the `not` and its param, and leaves s to y1.
+TEST_F(RichterDagSharingIntegrationTest, ACallOfAHelperInPlaceOfACutWithASharedNodeLeavesThatNode) {
+    const std::shared_ptr<const function_definition> k = make_helper("k", true);
+    const node_id s = call(*e, manifest.xor_definition_, {param(*e, 0), param(*e, 1)});
+    const node_id y0 = call(*e, manifest.and_definition_, {s, call(*e, manifest.not_definition_, {param(*e, 0)})});
+    const node_id y1 = call(*e, manifest.or_definition_, {s, param(*e, 2)});
+    e->roots = {y0, y1, call(*e, k, {param(*e, 1), param(*e, 2)})};
+    finish(k_core_default_budget);
+    ASSERT_EQ(count_size(), 17u);
+    write(cut{.expression = e.get(), .root = y0, .frontier = {}}, make_call_candidate(k, 0, 1), 15);
+    EXPECT_TRUE(e->nodes.contains(s));
+    EXPECT_EQ(manifest.syntax_store_.get_callers(k->expression.get()), 2u);
+}
+
+// p = and(x0, x1) and q = and(p, p) give the same bits, and q reaches p: merging either into the other must leave out
+// the usages that would make a cycle. Many merges are drawn; after each, nothing is stale and nothing reaches itself.
+TEST_F(RichterDagSharingIntegrationTest, MergesBetweenANodeAndOneAboveItWithEqualBitsNeverMakeACycle) {
+    const node_id p = call(*e, manifest.and_definition_, {param(*e, 0), param(*e, 1)});
+    const node_id q = call(*e, manifest.and_definition_, {p, p});
+    e->roots = {q, call(*e, manifest.or_definition_, {p, param(*e, 2)})};
+    finish(k_core_default_budget);
+    std::vector<evaluation*> evaluations;
+    for (const auto& [found, root] : manifest.evaluation_lister_.list_evaluations(e.get()))
+        evaluations.push_back(found);
+    const std::vector<node_id> partners = manifest.merge_partner_finder_.find_partners(*e, p, evaluations);
+    ASSERT_NE(std::find(partners.begin(), partners.end(), q), partners.end());
+    size_t changes = 0;
+    for (size_t attempt = 0; attempt < 300; ++attempt) {
+        changes += manifest.merge_perturber_.perturb_merge(*e) ? 1 : 0;
+        expect_all_fresh();
+        ASSERT_FALSE(HasFailure()) << "after attempt " << attempt << "\n"
+                                   << manifest.model_printer_.print_model(*model);
+    }
+    EXPECT_GT(changes, 0u);
+}
+
+// y0 = not(s) where s = xor(x0, x1) is also read by y1 = and(s, x0), and y2 = not(r) where r = xor(x1, x2) is read
+// by nothing else. The same candidate, xor(not(a), b), fits in place of either root; the write frees s's steps in no
+// row, as s stays, but frees r's. So y0 needs one step of slack more than y2.
+TEST_F(RichterDagSharingIntegrationTest, AWriteIsNotRefundedTheStepsOfANodeOfTheCutThatStays) {
+    const node_id s = call(*e, manifest.xor_definition_, {param(*e, 0), param(*e, 1)});
+    const node_id y0 = call(*e, manifest.not_definition_, {s});
+    const node_id y1 = call(*e, manifest.and_definition_, {s, param(*e, 0)});
+    const node_id r = call(*e, manifest.xor_definition_, {param(*e, 1), param(*e, 2)});
+    const node_id y2 = call(*e, manifest.not_definition_, {r});
+    e->roots = {y0, y1, y2};
+    finish(k_core_default_budget);
+    const size_t used = find_most_steps();
+    const cut shared_cut{.expression = e.get(), .root = y0, .frontier = {}};
+    const cut lone_cut{.expression = e.get(), .root = y2, .frontier = {}};
+    std::optional<size_t> least_shared;
+    std::optional<size_t> least_lone;
+    for (size_t slack = 0; slack < 8; ++slack) {
+        manifest.trace_.set_budget(used + slack);
+        if (!least_shared.has_value() && fits(shared_cut, make_negated_xor(0, 1))) least_shared = slack;
+        if (!least_lone.has_value() && fits(lone_cut, make_negated_xor(1, 2))) least_lone = slack;
+    }
+    ASSERT_TRUE(least_shared.has_value());
+    ASSERT_TRUE(least_lone.has_value());
+    EXPECT_EQ(least_shared.value(), least_lone.value() + 1);
+    manifest.trace_.set_budget(used + least_shared.value());
+    write(shared_cut, make_negated_xor(0, 1), count_size() + 1);
+    EXPECT_TRUE(e->nodes.contains(s));
+}
+
+// A call of a helper nothing called yet brings its six nodes, counted in the gain; a second call brings none.
+TEST_F(RichterDagSharingIntegrationTest, ACandidateCallingAHelperForTheFirstTimeBringsItsNodesInTheGain) {
+    const std::shared_ptr<const function_definition> k = make_helper("k", true);
+    const node_id y0 = write_f(0, 1);
+    const node_id y1 = write_f(1, 2);
+    e->roots = {y0, y1};
+    finish(k_core_default_budget);
+    ASSERT_EQ(count_size(), 12u);
+    const dag_write_plan first = write(cut{.expression = e.get(), .root = y0, .frontier = {}},
+                                       make_call_candidate(k, 0, 1), 15);
+    EXPECT_EQ(first.helper_nodes_added, 6u);
+    EXPECT_EQ(manifest.syntax_store_.get_helpers().size(), 1u);
+    const dag_write_plan second = write(cut{.expression = e.get(), .root = y1, .frontier = {}},
+                                        make_call_candidate(k, 1, 2), 12);
+    EXPECT_EQ(second.helper_nodes_added, 0u);
+    EXPECT_EQ(manifest.syntax_store_.get_callers(k->expression.get()), 2u);
+    EXPECT_EQ(manifest.evaluation_lister_.list_evaluations(k->expression.get()).size(), 2u);
+}
+
+// a = and(x0, x1) is the first and second output and read by y2 = not(a): a write takes all three usages.
+TEST_F(RichterDagSharingIntegrationTest, ANodeThatIsSeveralOutputsIsReplacedInEveryRootSlot) {
+    const node_id a = call(*e, manifest.and_definition_, {param(*e, 0), param(*e, 1)});
+    const node_id y2 = call(*e, manifest.not_definition_, {a});
+    e->roots = {a, a, y2};
+    finish(k_core_default_budget);
+    ASSERT_EQ(count_size(), 4u);
+    const std::shared_ptr<expression> body = make_expression(3);
+    body->nodes.emplace(1, node{.content = node::param{.index = 1}});
+    body->nodes.emplace(2, node{.content = node::param{.index = 0}});
+    body->nodes.emplace(3, node{.content = node::call{.definition = manifest.and_definition_, .children = {1, 2}}});
+    body->roots = {3};
+    write(cut{.expression = e.get(), .root = a, .frontier = {}}, make_body_definition("candidate", body), 4);
+    EXPECT_FALSE(e->nodes.contains(a));
+    EXPECT_EQ(e->roots[0], e->roots[1]);
+    EXPECT_EQ(std::get<node::call>(e->nodes.at(y2).content).children[0], e->roots[0]);
+}
+
+TEST_F(RichterDagSharingIntegrationTest, ANodeThatIsSeveralOutputsIsExtractedAndEveryRootSlotReadsTheCall) {
+    const node_id a = call(*e, manifest.and_definition_, {param(*e, 0), param(*e, 1)});
+    e->roots = {a, a, call(*e, manifest.not_definition_, {a})};
+    finish(k_core_default_budget);
+    ASSERT_NE(manifest.cut_extractor_.try_extract_cut(cut{.expression = e.get(), .root = a, .frontier = {}}, "k"),
+              nullptr);
+    EXPECT_EQ(e->roots[0], e->roots[1]);
+    EXPECT_EQ(std::get<node::call>(e->nodes.at(e->roots[2]).content).children[0], e->roots[0]);
+    expect_all_fresh();
+}
+
+// s = xor(x0, x1) is read twice by a = and(s, s); b = and(s, t) reads s and t, a node of the same content; m = or(n, n)
+// with n = and(x0, x2). Idempotence, and(v, v) -> v, matches a with s its one input, and b with s and t its two,
+// which agree; absorption, or(and(v, w), v) -> v, would cover n by its pattern on one path and take it as an input on
+// the other, so it does not match m. Applied until nothing matches, idempotence leaves s as both outputs.
+TEST_F(RichterDagSharingIntegrationTest, LawsOverSharedNodesMatchOnlyWhereEveryNodeIsEitherCoveredOrAnInput) {
+    const node_id s = call(*e, manifest.xor_definition_, {param(*e, 0), param(*e, 1)});
+    const node_id t = call(*e, manifest.xor_definition_, {param(*e, 0), param(*e, 1)});
+    const node_id a = call(*e, manifest.and_definition_, {s, s});
+    const node_id b = call(*e, manifest.and_definition_, {s, t});
+    const node_id n = call(*e, manifest.and_definition_, {param(*e, 0), param(*e, 2)});
+    const node_id m = call(*e, manifest.or_definition_, {n, n});
+    e->roots = {a, b, m};
+    finish(k_core_default_budget);
+    const term v{.content = term::param{.index = 0}};
+    const term w{.content = term::param{.index = 1}};
+    const law idempotence{.pattern = term{.content = term::call{.definition = manifest.and_definition_,
+                                                                 .children = {v, v}}},
+                          .rewrite = v};
+    const term both{.content = term::call{.definition = manifest.and_definition_, .children = {v, w}}};
+    const law absorption{.pattern = term{.content = term::call{.definition = manifest.or_definition_,
+                                                                .children = {both, v}}},
+                         .rewrite = v};
+    const std::optional<law_match> at_a = manifest.law_matcher_.match_law(*e, a, idempotence);
+    ASSERT_TRUE(at_a.has_value());
+    EXPECT_EQ(at_a.value().cut.frontier, (std::vector<node_id>{s}));
+    const std::optional<law_match> at_b = manifest.law_matcher_.match_law(*e, b, idempotence);
+    ASSERT_TRUE(at_b.has_value());
+    EXPECT_EQ(at_b.value().cut.frontier, (std::vector<node_id>{s, t}));
+    EXPECT_FALSE(manifest.law_matcher_.match_law(*e, m, absorption).has_value());
+    for (size_t attempt = 0; attempt < 200 && (e->nodes.contains(a) || e->nodes.contains(b)); ++attempt) {
+        manifest.law_applier_.try_apply_law(*e, idempotence);
+        expect_all_fresh();
+        ASSERT_FALSE(HasFailure()) << "after attempt " << attempt << "\n"
+                                   << manifest.model_printer_.print_model(*model);
+    }
+    EXPECT_EQ(e->roots[0], s);
+    EXPECT_EQ(e->roots[1], s);
+    EXPECT_FALSE(e->nodes.contains(t));
+}
+
+// s = h(x0, x1), with h(a, b) = and(a, not(b)), is read by y0 = or(s, x2) and y1 = not(s). The accuracy measurer runs
+// the model with its helper on all rows at once; one output flipped in the samples is one wrong bit in that row.
+TEST_F(RichterDagSharingIntegrationTest, AModelWithASharedCallOfAHelperIsMeasuredRowByRowAndBitByBit) {
+    const std::shared_ptr<const function_definition> h = make_helper("h", false);
+    const node_id s = call(*e, h, {param(*e, 0), param(*e, 1)});
+    e->roots = {call(*e, manifest.or_definition_, {s, param(*e, 2)}), call(*e, manifest.not_definition_, {s})};
+    finish(k_core_default_budget);
+    for (const sample& row : samples) {
+        const bool given = row.inputs[0] && !row.inputs[1];
+        ASSERT_EQ(row.outputs, (std::vector<bool>{given || row.inputs[2], !given}));
+    }
+    EXPECT_EQ(manifest.accuracy_measurer_.measure_accuracy(*model, samples),
+              (accuracy{.bits = 1.0,
+                        .rows = 1.0,
+                        .wrong_bits_by_row = std::vector<size_t>(8, 0),
+                        .wrong_rows_by_bit = {0, 0}}));
+    std::vector<sample> flipped = samples;
+    flipped[5].outputs[1] = !flipped[5].outputs[1];
+    std::vector<size_t> wrong(8, 0);
+    wrong[5] = 1;
+    EXPECT_EQ(manifest.accuracy_measurer_.measure_accuracy(*model, flipped),
+              (accuracy{.bits = 15.0 / 16.0, .rows = 7.0 / 8.0, .wrong_bits_by_row = wrong,
+                        .wrong_rows_by_bit = {0, 1}}));
+}
+
+TEST_F(RichterDagSharingIntegrationTest, AModelWithASharedCallOfAHelperPrintsTheCallOnceAndTheHelperAfter) {
+    const std::shared_ptr<const function_definition> h = make_helper("h", false);
+    const node_id s = call(*e, h, {param(*e, 0), param(*e, 1)});
+    e->roots = {call(*e, manifest.or_definition_, {s, param(*e, 2)}), call(*e, manifest.not_definition_, {s})};
+    finish(k_core_default_budget);
+    EXPECT_EQ(manifest.model_printer_.print_model(*model),
+              "s0 = h(x0, x1)\ny0 = or(s0, x2)\ny1 = not(s0)\nh(x0, x1) = and(x0, not(x1))\n");
 }

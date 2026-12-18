@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <numeric>
 #include <fstream>
 #include <algorithm>
 #include <random>
@@ -38,6 +39,26 @@ sample make_row(uint64_t number, size_t width, bool multiplying) {
     for (size_t index = 0; index < output_count; ++index)
         outputs.push_back(((result >> index) & 1) == 1);
     return sample{.inputs = std::move(inputs), .outputs = std::move(outputs)};
+}
+
+// The settings both searches run with.
+richter_settings make_settings(size_t seed) {
+    return richter_settings{.seed = seed,
+                            .law_permille = k_core_default_law_permille,
+                            .growing_law_permille = 200,
+                            .helper_permille = k_core_default_helper_permille,
+                            .temperature = 2.0,
+                            .max_enumerated = k_boolean_default_max_candidates,
+                            .max_enumerated_size = k_boolean_default_max_size,
+                            .max_fits = k_boolean_default_max_fits,
+                            .max_wirings = k_boolean_default_max_wirings,
+                            .random_terms = k_boolean_default_random_terms,
+                            .random_term_children_permille = 500,
+                            .cut_max_root_weight = 16,
+                            .cut_whole_subtree_permille = 50,
+                            .cut_stop_permille = 500,
+                            .cut_child_mean_permille = 1500,
+                            .cut_max_depth = 6};
 }
 
 struct RichterDagComparison : public ::testing::Test {};
@@ -154,22 +175,7 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     std::vector<sample> shown;
     for (size_t index = held_count; index < held_count + rows; ++index)
         shown.push_back(make_row(numbers[index], width, multiplying));
-    const richter_settings settings{.seed = seed,
-                                    .law_permille = k_core_default_law_permille,
-                                    .growing_law_permille = 200,
-                                    .helper_permille = k_core_default_helper_permille,
-                                    .temperature = 2.0,
-                                    .max_enumerated = k_boolean_default_max_candidates,
-                                    .max_enumerated_size = k_boolean_default_max_size,
-                                    .max_fits = k_boolean_default_max_fits,
-                                    .max_wirings = k_boolean_default_max_wirings,
-                                    .random_terms = k_boolean_default_random_terms,
-                                    .random_term_children_permille = 500,
-                                    .cut_max_root_weight = 16,
-                                    .cut_whole_subtree_permille = 50,
-                                    .cut_stop_permille = 500,
-                                    .cut_child_mean_permille = 1500,
-                                    .cut_max_depth = 6};
+    const richter_settings settings = make_settings(seed);
     if (solver == "tree") {
         richter_runtime runtime(shown, settings);
         run(runtime, held, "tree", rows, seed, seconds);
@@ -182,4 +188,55 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
                                                 read_setting("MANR_MERGE_PERMILLE", k_core_default_merge_permille))};
     richter_dag_runtime runtime(shown, dag_settings);
     run(runtime, held, "dag", rows, seed, seconds);
+}
+
+TEST_F(RichterDagComparison, ARowIsTheSumOrTheProductLeastSignificantBitFirst) {
+    // 3 + 5 * 8 on three bits: the left number 3, the right 5.
+    const sample summed = make_row(3 + 5 * 8, 3, false);
+    EXPECT_EQ(summed.inputs, (std::vector<bool>{true, true, false, true, false, true}));
+    EXPECT_EQ(summed.outputs, (std::vector<bool>{false, false, false, true}));
+    EXPECT_EQ(make_row(3 + 5 * 8, 3, true).outputs, (std::vector<bool>{true, true, true, true, false, false}));
+}
+
+TEST_F(RichterDagComparison, RowsAreCountedByTheirWrongBitsAndMarkedWhereWhollyRight) {
+    const accuracy measured{.bits = 0.75, .rows = 0.5, .wrong_bits_by_row = {0, 2, 1, 0}, .wrong_rows_by_bit = {}};
+    EXPECT_EQ(count_rows_by_wrong_bits(measured, 3), (std::vector<size_t>{2, 1, 1, 0}));
+    EXPECT_EQ(mark_right_rows(measured), "1001");
+}
+
+// What a snapshot reports from one run over all the held-out rows must be what running each row alone gives: on a
+// three-bit adder trained on 24 of its 64 rows, both searches' start models are wrong somewhere on the other 40.
+TEST_F(RichterDagComparison, ASnapshotsCountsAgreeWithEvaluatingEachHeldOutRowAlone) {
+    std::vector<sample> shown;
+    std::vector<sample> held;
+    for (uint64_t number = 0; number < 64; ++number)
+        (number % 8 < 3 ? shown : held).push_back(make_row(number * 37 % 64, 3, false));
+    richter_runtime tree(shown, make_settings(1));
+    richter_dag_runtime dag(shown, richter_dag_settings{.richter = make_settings(1),
+                                                        .merge_permille = k_core_default_merge_permille});
+    ASSERT_TRUE(tree.start());
+    ASSERT_TRUE(dag.start());
+    const std::vector<accuracy> measured{tree.measure_accuracy(held), dag.measure_accuracy(held)};
+    std::vector<std::vector<accuracy>> alone(2);
+    for (const sample& row : held) {
+        alone[0].push_back(tree.measure_accuracy(std::vector<sample>{row}));
+        alone[1].push_back(dag.measure_accuracy(std::vector<sample>{row}));
+    }
+    for (size_t solver = 0; solver < 2; ++solver) {
+        ASSERT_EQ(measured[solver].wrong_bits_by_row.size(), held.size());
+        std::vector<size_t> wrong_rows_by_bit(4, 0);
+        size_t wrong_bits = 0;
+        for (size_t row = 0; row < held.size(); ++row) {
+            const accuracy& single = alone[solver][row];
+            EXPECT_EQ(measured[solver].wrong_bits_by_row[row], single.wrong_bits_by_row.front()) << "row " << row;
+            wrong_bits += single.wrong_bits_by_row.front();
+            for (size_t bit = 0; bit < 4; ++bit) wrong_rows_by_bit[bit] += single.wrong_rows_by_bit[bit];
+        }
+        EXPECT_EQ(measured[solver].wrong_rows_by_bit, wrong_rows_by_bit);
+        EXPECT_GT(wrong_bits, 0u);
+        EXPECT_DOUBLE_EQ(measured[solver].bits, 1.0 - static_cast<double>(wrong_bits) / (4.0 * held.size()));
+        const std::vector<size_t> counts = count_rows_by_wrong_bits(measured[solver], 4);
+        EXPECT_EQ(std::accumulate(counts.begin(), counts.end(), size_t{0}), held.size());
+        EXPECT_DOUBLE_EQ(measured[solver].rows, static_cast<double>(counts.front()) / held.size());
+    }
 }
