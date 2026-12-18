@@ -155,7 +155,8 @@ TEST_F(RichterBenchmark, ReportsSizeAndHeldOutAccuracyOverTime) {
             .cut_whole_subtree_permille = static_cast<size_t>(read_setting("MANR_CUT_WHOLE_PERMILLE", 50)),
             .cut_stop_permille = static_cast<size_t>(read_setting("MANR_CUT_STOP_PERMILLE", 500)),
             .cut_child_mean_permille = static_cast<size_t>(read_setting("MANR_CUT_CHILD_MEAN_PERMILLE", 1500)),
-            .cut_max_depth = static_cast<size_t>(read_setting("MANR_CUT_MAX_DEPTH", 6))};
+            .cut_max_depth = static_cast<size_t>(read_setting("MANR_CUT_MAX_DEPTH", 6)),
+            .budget = k_core_default_budget};
         richter_runtime runtime(shown, settings);
         if (!runtime.start()) {
             std::printf("%-15s no start\n", solved.name.c_str());

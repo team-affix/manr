@@ -7,7 +7,8 @@
 richter_tabled_runtime::richter_tabled_runtime(std::vector<sample> samples, const richter_settings& settings)
     : samples_(std::move(samples))
     , manifest_(settings)
-    , model_(nullptr) {}
+    , model_(nullptr)
+    , budget_(settings.budget) {}
 
 void richter_tabled_runtime::add_synthesizer(registered_synthesizer added) {
     DEBUG_ASSERT(model_ == nullptr);
@@ -15,9 +16,9 @@ void richter_tabled_runtime::add_synthesizer(registered_synthesizer added) {
 }
 
 bool richter_tabled_runtime::start() {
-    model_ = manifest_.model_synthesizer_.synthesize_model(samples_, k_core_default_budget);
+    model_ = manifest_.model_synthesizer_.synthesize_model(samples_, budget_);
     if (model_ == nullptr) return false;
-    if (manifest_.model_tracer_.trace_model(*model_, samples_, k_core_default_budget)) return true;
+    if (manifest_.model_tracer_.trace_model(*model_, samples_, budget_)) return true;
     model_ = nullptr;
     return false;
 }

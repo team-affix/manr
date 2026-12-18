@@ -14,7 +14,7 @@
 // subtree size a root's chance grows with, the chance, in thousandths, that a node it takes in brings its whole
 // subtree, else that it stops there, and else how many children, in thousandths, it takes on average whatever its
 // width ((1000 - stop) * mean must stay under a million, so cuts stay small), and how many levels deep it may grow
-// child by child.
+// child by child; and the steps one sample may spend, the budget the start model is traced under.
 struct richter_settings {
     uint64_t seed;
     size_t law_permille;
@@ -32,6 +32,7 @@ struct richter_settings {
     size_t cut_stop_permille;
     size_t cut_child_mean_permille;
     size_t cut_max_depth;
+    size_t budget;
     auto operator<=>(const richter_settings&) const = default;
 };
 

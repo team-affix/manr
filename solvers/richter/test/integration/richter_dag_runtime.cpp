@@ -27,7 +27,8 @@ struct RichterDagRuntimeIntegrationTest : public ::testing::Test {
                                                     .cut_whole_subtree_permille = 50,
                                                     .cut_stop_permille = 500,
                                                     .cut_child_mean_permille = 1500,
-                                                    .cut_max_depth = 6},
+                                                    .cut_max_depth = 6,
+                                                    .budget = k_core_default_budget},
                                         .merge_permille = 50};
     static constexpr size_t iterations = 300;
 
@@ -84,4 +85,12 @@ TEST_F(RichterDagRuntimeIntegrationTest, FitsAThreeBitAdderWhileItShrinks) {
         ASSERT_DOUBLE_EQ(runtime.measure_accuracy(samples).bits, 1.0) << "after chunk " << chunk;
     }
     EXPECT_LT(runtime.best_size(), start_size);
+}
+
+TEST_F(RichterDagRuntimeIntegrationTest, DoesNotStartWhenTheStartModelSpendsMoreStepsThanTheBudget) {
+    const std::vector<sample> samples = make_adder(2);
+    richter_dag_settings tight = settings;
+    tight.richter.budget = 1;
+    richter_dag_runtime runtime(samples, tight);
+    EXPECT_FALSE(runtime.start());
 }

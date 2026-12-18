@@ -43,7 +43,8 @@ struct RichterDagManifestIntegrationTest : public ::testing::Test {
                                                 .cut_whole_subtree_permille = 50,
                                                 .cut_stop_permille = 500,
                                                 .cut_child_mean_permille = 1500,
-                                                .cut_max_depth = 6},
+                                                .cut_max_depth = 6,
+                                                .budget = k_core_default_budget},
                                     .merge_permille = merge_permille};
     }
 

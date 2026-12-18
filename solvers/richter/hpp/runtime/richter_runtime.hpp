@@ -31,6 +31,7 @@ private:
     std::vector<sample> samples_;
     richter_manifest manifest_;
     std::shared_ptr<const function_definition> model_;
+    size_t budget_;
 };
 
 #endif

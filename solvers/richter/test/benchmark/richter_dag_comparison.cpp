@@ -74,7 +74,9 @@ richter_settings make_settings(size_t seed) {
                             .cut_whole_subtree_permille = 50,
                             .cut_stop_permille = 500,
                             .cut_child_mean_permille = 1500,
-                            .cut_max_depth = 6};
+                            .cut_max_depth = 6,
+                            .budget = static_cast<size_t>(
+                                read_setting("MANR_BUDGET", static_cast<double>(k_core_default_budget)))};
 }
 
 struct RichterDagComparison : public ::testing::Test {};
@@ -141,8 +143,9 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
 
 // One search of the problem MANR_PROBLEM names ("add", the default, "mul" or "sort"), MANR_WIDTH bits a number, by the
 // solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and MANR_HELD held-out rows (2,000 unless set),
-// drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time. A snapshot is printed (and the models
-// saved) at the start and after every minute of search, the time it takes left out. Last comes one line: the solver,
+// drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time under MANR_BUDGET steps a row. A
+// snapshot is printed (and the models saved) at the start and after every minute of search, the time it takes left
+// out. Last comes one line: the solver,
 // rows, seed, iterations, seconds, peak memory in KiB, start and final size, held-out bit and row accuracy, and a
 // string with one character per held-out row, 1 where the whole row is right, for a paired test.
 template<typename IRuntime>

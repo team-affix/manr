@@ -7,7 +7,8 @@
 richter_annealing_runtime::richter_annealing_runtime(std::vector<sample> samples, const richter_annealing_settings& settings)
     : samples_(std::move(samples))
     , manifest_(settings)
-    , model_(nullptr) {}
+    , model_(nullptr)
+    , budget_(settings.richter.budget) {}
 
 void richter_annealing_runtime::add_synthesizer(registered_synthesizer added) {
     DEBUG_ASSERT(model_ == nullptr);
@@ -15,9 +16,9 @@ void richter_annealing_runtime::add_synthesizer(registered_synthesizer added) {
 }
 
 bool richter_annealing_runtime::start() {
-    model_ = manifest_.richter_.model_synthesizer_.synthesize_model(samples_, k_core_default_budget);
+    model_ = manifest_.richter_.model_synthesizer_.synthesize_model(samples_, budget_);
     if (model_ == nullptr) return false;
-    if (manifest_.richter_.model_tracer_.trace_model(*model_, samples_, k_core_default_budget)) return true;
+    if (manifest_.richter_.model_tracer_.trace_model(*model_, samples_, budget_)) return true;
     model_ = nullptr;
     return false;
 }
