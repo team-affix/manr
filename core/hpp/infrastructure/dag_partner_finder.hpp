@@ -26,8 +26,8 @@
 #include "value_objects/traced_cut.hpp"
 #include "value_objects/wired_cut.hpp"
 
-// How many data rows of a cut row a copy is tried on first.
-inline constexpr size_t k_core_default_sample_rows = 64;
+// How many data rows of a cut row a copy is called on first.
+inline constexpr size_t k_core_default_first_block_rows = 1;
 
 // Finds a cut of shared syntax and a wiring that give what a traced cut gives on every row it sees, among the entries
 // the cut index keeps with as many inputs: each kept cut is copied once as it is now, touching nothing, then the cut
@@ -35,9 +35,10 @@ inline constexpr size_t k_core_default_sample_rows = 64;
 // hands them, disagrees with the cut row's output on some row, until none are left or the cut rows run out. A kept cut
 // that has left the model, whose frontier is no longer all under its root (its root keeps its ID while its children
 // change), or that no longer takes as many inputs, is dropped from the index with all its entries, and so is the one
-// found. Two cuts overlap if they share a node other than a leaf, which every cut may share. A cut row with more data
-// rows than `sample_rows` is first tried on its first `sample_rows` data rows alone, so that a copy wrong there, as
-// nearly every wrongly wired one is, is dropped without being called on all of them.
+// found. Two cuts overlap if they share a node other than a leaf, which every cut may share. A copy is called on a cut
+// row's data rows block by block, the first `first_block_rows` long and each next one twice as long as the last, and
+// is dropped at the first block it disagrees on: a wrongly wired copy is nearly always dropped within the first few
+// data rows, and a right one costs no more than about two calls on the whole row.
 template<typename IGetCuts, typename ISetCuts, typename IHasNode, typename IWalkNodes, typename IFindRegion,
          typename IFindSignature,
          typename ICopyCut, typename IMakeName>
@@ -45,7 +46,7 @@ struct dag_partner_finder {
     dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode& has_node, IWalkNodes& walk_nodes,
                        IFindRegion& find_region,
                        IFindSignature& find_signature, ICopyCut& copy_cut, IMakeName& make_name,
-                       size_t sample_rows = k_core_default_sample_rows);
+                       size_t first_block_rows = k_core_default_first_block_rows);
     std::optional<wired_cut> find_partner(const traced_cut& first);
 private:
     using copy_t = std::shared_ptr<const function_definition>;
@@ -55,8 +56,9 @@ private:
 
     std::pair<bool, copy_t> look_at(const traced_cut& first, const cut& kept);
     static bool overlap(const traced_cut& first, const cut& kept, const cut_region& region);
-    static bool agree(const function_definition& copy, const std::vector<size_t>& wiring, const cut_row& row);
-    static cut_row sample_row(const cut_row& row, size_t sample_rows);
+    bool agree_by_blocks(const function_definition& copy, const std::vector<size_t>& wiring, const cut_row& row) const;
+    static bool agree(const function_definition& copy, const std::vector<size_t>& wiring, const example_columns& seen);
+    static example_columns slice_rows(const example_columns& seen, size_t begin, size_t row_count);
 
     IGetCuts& get_cuts_;
     ISetCuts& set_cuts_;
@@ -66,7 +68,7 @@ private:
     IFindSignature& find_signature_;
     ICopyCut& copy_cut_;
     IMakeName& make_name_;
-    size_t sample_rows_;
+    size_t first_block_rows_;
 };
 
 #define DAG_PARTNER_FINDER_TEMPLATE                                                                                  \
@@ -79,7 +81,7 @@ DAG_PARTNER_FINDER_TEMPLATE
 DAG_PARTNER_FINDER::dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode& has_node,
                                        IWalkNodes& walk_nodes, IFindRegion& find_region,
                                        IFindSignature& find_signature, ICopyCut& copy_cut, IMakeName& make_name,
-                                       size_t sample_rows)
+                                       size_t first_block_rows)
     : get_cuts_(get_cuts)
     , set_cuts_(set_cuts)
     , has_node_(has_node)
@@ -88,7 +90,7 @@ DAG_PARTNER_FINDER::dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, I
     , find_signature_(find_signature)
     , copy_cut_(copy_cut)
     , make_name_(make_name)
-    , sample_rows_(sample_rows) {}
+    , first_block_rows_(first_block_rows) {}
 
 DAG_PARTNER_FINDER_TEMPLATE
 std::optional<wired_cut> DAG_PARTNER_FINDER::find_partner(const traced_cut& first) {
@@ -103,13 +105,9 @@ std::optional<wired_cut> DAG_PARTNER_FINDER::find_partner(const traced_cut& firs
     }
     for (const cut_row& row : first.rows) {
         if (candidates.empty()) break;
-        const bool sampling = row.seen.inputs.row_count > sample_rows_;
-        const cut_row sampled = sample_row(row, std::min(sample_rows_, row.seen.inputs.row_count));
         std::vector<candidate_t> agreeing;
-        for (const candidate_t& candidate : candidates) {
-            if (sampling && !agree(*candidate.second, candidate.first->wiring, sampled)) continue;
-            if (agree(*candidate.second, candidate.first->wiring, row)) agreeing.push_back(candidate);
-        }
+        for (const candidate_t& candidate : candidates)
+            if (agree_by_blocks(*candidate.second, candidate.first->wiring, row)) agreeing.push_back(candidate);
         candidates = std::move(agreeing);
     }
     std::optional<wired_cut> found;
@@ -162,34 +160,48 @@ bool DAG_PARTNER_FINDER::overlap(const traced_cut& first, const cut& kept, const
     return false;
 }
 
-// Whether a copy, called into scratch on a cut row's input columns as the wiring hands them, gives its output on
-// every row.
+// Whether a copy, called on a cut row's inputs as its wiring hands them, gives the cut row's output: block by block,
+// each twice as long as the last, stopping at the first block it disagrees on or fails to evaluate.
 DAG_PARTNER_FINDER_TEMPLATE
-bool DAG_PARTNER_FINDER::agree(const function_definition& copy, const std::vector<size_t>& wiring, const cut_row& row) {
-    columns arguments{.row_count = row.seen.inputs.row_count, .bits = {}};
+bool DAG_PARTNER_FINDER::agree_by_blocks(const function_definition& copy, const std::vector<size_t>& wiring,
+                                         const cut_row& row) const {
+    const size_t row_count = row.seen.inputs.row_count;
+    size_t block_rows = first_block_rows_;
+    for (size_t begin = 0; begin < row_count; begin += block_rows, block_rows *= 2) {
+        const bool whole = begin == 0 && block_rows >= row_count;
+        const size_t taken = std::min(block_rows, row_count - begin);
+        if (whole && !agree(copy, wiring, row.seen)) return false;
+        if (!whole && !agree(copy, wiring, slice_rows(row.seen, begin, taken))) return false;
+    }
+    return true;
+}
+
+// Whether a copy, called on some inputs as its wiring hands them, gives the output they must give.
+DAG_PARTNER_FINDER_TEMPLATE
+bool DAG_PARTNER_FINDER::agree(const function_definition& copy, const std::vector<size_t>& wiring,
+                               const example_columns& seen) {
+    columns arguments{.row_count = seen.inputs.row_count, .bits = {}};
     for (const size_t input : wiring)
-        arguments.bits.push_back(row.seen.inputs.bits[input]);
+        arguments.bits.push_back(seen.inputs.bits[input]);
     record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
     size_t remaining_steps = std::numeric_limits<size_t>::max();
     try {
-        return copy.callable(scratch, remaining_steps, arguments) == row.seen.output;
+        return copy.callable(scratch, remaining_steps, arguments) == seen.output;
     } catch (const evaluation_failure&) {
         return false;
     }
 }
 
-// The first `sample_rows` data rows of a cut row: its input columns and output cut short, all else as it is.
+// The data rows `begin` to `begin + row_count` of some inputs and their output.
 DAG_PARTNER_FINDER_TEMPLATE
-cut_row DAG_PARTNER_FINDER::sample_row(const cut_row& row, size_t sample_rows) {
-    const std::ptrdiff_t end = static_cast<std::ptrdiff_t>(sample_rows);
-    columns inputs{.row_count = sample_rows, .bits = {}};
-    for (const std::vector<bool>& column : row.seen.inputs.bits)
-        inputs.bits.emplace_back(column.begin(), column.begin() + end);
-    std::vector<bool> output(row.seen.output.begin(), row.seen.output.begin() + end);
-    return cut_row{.evaluation = row.evaluation,
-                   .trace_record = row.trace_record,
-                   .seen = example_columns{.inputs = std::move(inputs), .output = std::move(output)},
-                   .interior_steps = row.interior_steps};
+example_columns DAG_PARTNER_FINDER::slice_rows(const example_columns& seen, size_t begin, size_t row_count) {
+    const std::ptrdiff_t first = static_cast<std::ptrdiff_t>(begin);
+    const std::ptrdiff_t last = static_cast<std::ptrdiff_t>(begin + row_count);
+    columns inputs{.row_count = row_count, .bits = {}};
+    for (const std::vector<bool>& column : seen.inputs.bits)
+        inputs.bits.emplace_back(column.begin() + first, column.begin() + last);
+    return example_columns{.inputs = std::move(inputs),
+                           .output = std::vector<bool>(seen.output.begin() + first, seen.output.begin() + last)};
 }
 
 #undef DAG_PARTNER_FINDER_TEMPLATE

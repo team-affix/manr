@@ -84,7 +84,8 @@ struct DagPartnerFinderTest : public ::testing::Test {
     NiceMock<MockCopyCut> copy_cut;
     NiceMock<MockMakeName> make_name;
     NiceMock<MockCallCopy> call_copy;
-    finder_t sut{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name};
+    // A first block of two data rows: every row below is two data rows long, so each copy is called on it whole.
+    finder_t sut{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 2};
     std::shared_ptr<const function_definition> g = std::make_shared<const function_definition>(
         function_definition{.name = "g", .parameter_count = 1, .callable = {}, .expression = nullptr});
 
@@ -504,41 +505,47 @@ TEST_F(DagPartnerFinderTest, AKeptCutSharingOnlyACallWithNoChildrenWithTheFirstM
     EXPECT_EQ(sut.find_partner(traced), std::optional<wired_cut>(in_order(near)));
 }
 
-TEST_F(DagPartnerFinderTest, ACopyIsTriedOnTheFirstSampleRowsOfARowBeforeTheWholeRow) {
-    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+TEST_F(DagPartnerFinderTest, ACopyIsCalledOnARowsDataRowsInBlocksEachTwiceAsLongAsTheLast) {
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
     kept = {in_order(near)};
-    traced.rows = {make_row(first_seen, {false, true})};
-    const columns first_sample{.row_count = 1, .bits = {{false}, {false}}};
+    const columns seen{.row_count = 4, .bits = {{false, true, false, true}, {true, true, false, false}}};
+    traced.rows = {make_row(seen, {true, false, false, false})};
     InSequence order;
-    EXPECT_CALL(call_copy, call_copy(10, first_sample)).WillOnce(Return(bits_t{false}));
+    EXPECT_CALL(call_copy, call_copy(10, (columns{.row_count = 1, .bits = {{false}, {true}}})))
+        .WillOnce(Return(bits_t{true}));
+    EXPECT_CALL(call_copy, call_copy(10, (columns{.row_count = 2, .bits = {{true, false}, {true, false}}})))
+        .WillOnce(Return(bits_t{false, false}));
+    EXPECT_CALL(call_copy, call_copy(10, (columns{.row_count = 1, .bits = {{true}, {false}}})))
+        .WillOnce(Return(bits_t{false}));
+    EXPECT_EQ(blocked.find_partner(traced), std::optional<wired_cut>(in_order(near)));
+}
+
+TEST_F(DagPartnerFinderTest, ACopyWrongOnAnEarlyBlockIsNeverCalledOnTheLaterOnes) {
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    kept = {in_order(near)};
+    traced.rows = {make_row(first_seen, {false, true})};
+    const columns first_block{.row_count = 1, .bits = {{false}, {false}}};
+    const columns second_block{.row_count = 1, .bits = {{false}, {true}}};
+    EXPECT_CALL(call_copy, call_copy(10, first_block)).WillOnce(Return(bits_t{true}));
+    EXPECT_CALL(call_copy, call_copy(10, second_block)).Times(0);
+    EXPECT_EQ(blocked.find_partner(traced), std::nullopt);
+}
+
+TEST_F(DagPartnerFinderTest, ACopyRightOnEveryBlockButTheLastIsNotFound) {
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    kept = {in_order(near)};
+    traced.rows = {make_row(first_seen, {false, true})};
+    const columns first_block{.row_count = 1, .bits = {{false}, {false}}};
+    const columns second_block{.row_count = 1, .bits = {{false}, {true}}};
+    EXPECT_CALL(call_copy, call_copy(10, first_block)).WillOnce(Return(bits_t{false}));
+    EXPECT_CALL(call_copy, call_copy(10, second_block)).WillOnce(Return(bits_t{false}));
+    EXPECT_EQ(blocked.find_partner(traced), std::nullopt);
+}
+
+TEST_F(DagPartnerFinderTest, ARowNoLongerThanTheFirstBlockIsCalledWholeOnce) {
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 3};
+    kept = {in_order(near)};
+    traced.rows = {make_row(first_seen, {false, true})};
     EXPECT_CALL(call_copy, call_copy(10, first_seen)).WillOnce(Return(bits_t{false, true}));
-    EXPECT_EQ(sampling.find_partner(traced), std::optional<wired_cut>(in_order(near)));
-}
-
-TEST_F(DagPartnerFinderTest, ACopyWrongOnTheSampleRowsIsNeverCalledOnTheWholeRow) {
-    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
-    kept = {in_order(near)};
-    traced.rows = {make_row(first_seen, {false, true})};
-    const columns first_sample{.row_count = 1, .bits = {{false}, {false}}};
-    EXPECT_CALL(call_copy, call_copy(10, first_sample)).WillOnce(Return(bits_t{true}));
-    EXPECT_CALL(call_copy, call_copy(10, first_seen)).Times(0);
-    EXPECT_EQ(sampling.find_partner(traced), std::nullopt);
-}
-
-TEST_F(DagPartnerFinderTest, ACopyRightOnTheSampleRowsButWrongOnTheWholeRowIsNotFound) {
-    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
-    kept = {in_order(near)};
-    traced.rows = {make_row(first_seen, {false, true})};
-    const columns first_sample{.row_count = 1, .bits = {{false}, {false}}};
-    EXPECT_CALL(call_copy, call_copy(10, first_sample)).WillOnce(Return(bits_t{false}));
-    EXPECT_CALL(call_copy, call_copy(10, first_seen)).WillOnce(Return(bits_t{false, false}));
-    EXPECT_EQ(sampling.find_partner(traced), std::nullopt);
-}
-
-TEST_F(DagPartnerFinderTest, ARowNoLongerThanTheSampleIsTriedWholeOnce) {
-    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 2};
-    kept = {in_order(near)};
-    traced.rows = {make_row(first_seen, {false, true})};
-    EXPECT_CALL(call_copy, call_copy(10, first_seen)).WillOnce(Return(bits_t{false, true}));
-    EXPECT_EQ(sampling.find_partner(traced), std::optional<wired_cut>(in_order(near)));
+    EXPECT_EQ(blocked.find_partner(traced), std::optional<wired_cut>(in_order(near)));
 }
