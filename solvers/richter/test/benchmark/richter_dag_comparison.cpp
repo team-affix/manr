@@ -24,20 +24,36 @@ double read_setting(const char* name, double fallback) {
     return value == nullptr ? fallback : std::atof(value);
 }
 
-// The sum of two `width`-bit numbers, as `width + 1` bits, or with `multiplying` their product, as `2 * width` bits,
-// least significant first.
-sample make_row(uint64_t number, size_t width, bool multiplying) {
+// How many input bits a row of the problem has: four numbers to sort, else two numbers.
+size_t count_inputs(const std::string& problem, size_t width) {
+    return problem == "sort" ? 4 * width : 2 * width;
+}
+
+// One row of the problem, least significant bit first. "add": the sum of two `width`-bit numbers, as `width + 1`
+// bits; "mul": their product, as `2 * width` bits; "sort": four `width`-bit numbers, the first in the lowest bits, and
+// the same four sorted, smallest first, as `4 * width` bits.
+sample make_row(uint64_t number, size_t width, const std::string& problem) {
     std::vector<bool> inputs;
-    for (size_t index = 0; index < 2 * width; ++index)
+    for (size_t index = 0; index < count_inputs(problem, width); ++index)
         inputs.push_back(((number >> index) & 1) == 1);
     const uint64_t mask = (uint64_t{1} << width) - 1;
-    const uint64_t left = number & mask;
-    const uint64_t right = (number >> width) & mask;
-    const uint64_t result = multiplying ? left * right : left + right;
-    const size_t output_count = multiplying ? 2 * width : width + 1;
+    std::vector<uint64_t> results;
+    size_t result_width = width;
+    if (problem == "sort") {
+        for (size_t place = 0; place < 4; ++place) results.push_back((number >> (place * width)) & mask);
+        std::sort(results.begin(), results.end());
+    }
+    if (problem != "sort") {
+        const uint64_t left = number & mask;
+        const uint64_t right = (number >> width) & mask;
+        const bool multiplying = problem == "mul";
+        results.push_back(multiplying ? left * right : left + right);
+        result_width = multiplying ? 2 * width : width + 1;
+    }
     std::vector<bool> outputs;
-    for (size_t index = 0; index < output_count; ++index)
-        outputs.push_back(((result >> index) & 1) == 1);
+    for (const uint64_t result : results)
+        for (size_t index = 0; index < result_width; ++index)
+            outputs.push_back(((result >> index) & 1) == 1);
     return sample{.inputs = std::move(inputs), .outputs = std::move(outputs)};
 }
 
@@ -102,27 +118,30 @@ void save_models(IRuntime& runtime, const char* solver, size_t seed, size_t minu
 }
 
 // One line per snapshot: minute, search seconds, iterations, current and best size, the best's iteration, peak memory
-// in KiB; bit and row accuracy on the held-out rows, the held-out rows by their number of wrong bits (0, 1, 2, ...),
+// in KiB, the seconds the snapshot took (measuring and saving); bit and row accuracy on the held-out rows, the held-out rows by their number of wrong bits (0, 1, 2, ...),
 // and the wrong held-out rows at each output bit, least significant first. Training rows are never measured: every
 // model fits them.
 template<typename IRuntime>
 void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const char* solver, size_t seed,
                     size_t minute, double searched, size_t iterations) {
+    const auto began = std::chrono::steady_clock::now();
     const accuracy unseen = runtime.measure_accuracy(held);
+    save_models(runtime, solver, seed, minute);
+    const double taken = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
     const size_t output_count = held.front().outputs.size();
     std::printf("SNAPSHOT %s %zu minute=%zu seconds=%.1f iterations=%zu size=%zu best=%zu best_iteration=%zu "
-                "memory=%ld held_bits=%.5f held_rows=%.5f held_wrong_bits=%s held_wrong_at=%s\n",
+                "memory=%ld snapshot_seconds=%.3f held_bits=%.5f held_rows=%.5f held_wrong_bits=%s "
+                "held_wrong_at=%s\n",
                 solver, seed, minute, searched, iterations, runtime.size(), runtime.best_size(),
-                runtime.best_iteration(), peak_memory(), unseen.bits, unseen.rows,
+                runtime.best_iteration(), peak_memory(), taken, unseen.bits, unseen.rows,
                 join(count_rows_by_wrong_bits(unseen, output_count)).c_str(),
                 join(unseen.wrong_rows_by_bit).c_str());
     std::fflush(stdout);
-    save_models(runtime, solver, seed, minute);
 }
 
-// One search of the adder, or the multiplier when MANR_PROBLEM is "mul", by the solver MANR_SOLVER names ("tree" or
-// "dag"): MANR_ROWS training rows and 2,000 held-out rows drawn apart from them by MANR_SEED, searched for
-// MANR_SECONDS of search time. A snapshot is printed (and the models saved) at the start and after every minute of
+// One search of the problem MANR_PROBLEM names ("add", the default, "mul" or "sort"), MANR_WIDTH bits a number, by
+// the solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and 2,000 held-out rows drawn apart from
+// them by MANR_SEED, searched for MANR_SECONDS of search time. A snapshot is printed (and the models saved) at the start and after every minute of
 // search, the time it takes left out. Last comes one line: the solver, rows, seed, iterations, seconds, peak memory
 // in KiB, start and final size, held-out bit and row accuracy, and a string with one character per held-out row, 1
 // where the whole row is right, for a paired test.
@@ -159,22 +178,23 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     if (solver_name == nullptr) GTEST_SKIP() << "MANR_SOLVER unset";
     const std::string solver = solver_name;
     const size_t width = static_cast<size_t>(read_setting("MANR_WIDTH", 8));
-    const char* const problem = std::getenv("MANR_PROBLEM");
-    const bool multiplying = problem != nullptr && std::string(problem) == "mul";
+    const char* const problem_name = std::getenv("MANR_PROBLEM");
+    const std::string problem = problem_name == nullptr ? "add" : problem_name;
     const size_t rows = static_cast<size_t>(read_setting("MANR_ROWS", 3000));
     const size_t seed = static_cast<size_t>(read_setting("MANR_SEED", 1));
     const double seconds = read_setting("MANR_SECONDS", 60);
     const size_t held_count = 2000;
     std::vector<uint64_t> numbers;
-    for (uint64_t number = 0; number < (uint64_t{1} << (2 * width)); ++number) numbers.push_back(number);
+    const uint64_t row_count = uint64_t{1} << count_inputs(problem, width);
+    for (uint64_t number = 0; number < row_count; ++number) numbers.push_back(number);
     std::mt19937_64 shuffle(seed);
     std::shuffle(numbers.begin(), numbers.end(), shuffle);
     ASSERT_GE(numbers.size(), rows + held_count);
     std::vector<sample> held;
-    for (size_t index = 0; index < held_count; ++index) held.push_back(make_row(numbers[index], width, multiplying));
+    for (size_t index = 0; index < held_count; ++index) held.push_back(make_row(numbers[index], width, problem));
     std::vector<sample> shown;
     for (size_t index = held_count; index < held_count + rows; ++index)
-        shown.push_back(make_row(numbers[index], width, multiplying));
+        shown.push_back(make_row(numbers[index], width, problem));
     const richter_settings settings = make_settings(seed);
     if (solver == "tree") {
         richter_runtime runtime(shown, settings);
@@ -192,10 +212,18 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
 
 TEST_F(RichterDagComparison, ARowIsTheSumOrTheProductLeastSignificantBitFirst) {
     // 3 + 5 * 8 on three bits: the left number 3, the right 5.
-    const sample summed = make_row(3 + 5 * 8, 3, false);
+    const sample summed = make_row(3 + 5 * 8, 3, "add");
     EXPECT_EQ(summed.inputs, (std::vector<bool>{true, true, false, true, false, true}));
     EXPECT_EQ(summed.outputs, (std::vector<bool>{false, false, false, true}));
-    EXPECT_EQ(make_row(3 + 5 * 8, 3, true).outputs, (std::vector<bool>{true, true, true, true, false, false}));
+    EXPECT_EQ(make_row(3 + 5 * 8, 3, "mul").outputs, (std::vector<bool>{true, true, true, true, false, false}));
+}
+
+TEST_F(RichterDagComparison, ASortingRowIsTheFourNumbersSmallestFirst) {
+    // 5, 1, 7, 1 on three bits, the first lowest: 1, 1, 5, 7.
+    const sample sorted = make_row(5 + 1 * 8 + 7 * 64 + 1 * 512, 3, "sort");
+    EXPECT_EQ(sorted.inputs.size(), 12u);
+    EXPECT_EQ(sorted.outputs, (std::vector<bool>{true, false, false, true, false, false,
+                                                 true, false, true, true, true, true}));
 }
 
 TEST_F(RichterDagComparison, RowsAreCountedByTheirWrongBitsAndMarkedWhereWhollyRight) {
@@ -210,7 +238,7 @@ TEST_F(RichterDagComparison, ASnapshotsCountsAgreeWithEvaluatingEachHeldOutRowAl
     std::vector<sample> shown;
     std::vector<sample> held;
     for (uint64_t number = 0; number < 64; ++number)
-        (number % 8 < 3 ? shown : held).push_back(make_row(number * 37 % 64, 3, false));
+        (number % 8 < 3 ? shown : held).push_back(make_row(number * 37 % 64, 3, "add"));
     richter_runtime tree(shown, make_settings(1));
     richter_dag_runtime dag(shown, richter_dag_settings{.richter = make_settings(1),
                                                         .merge_permille = k_core_default_merge_permille});
