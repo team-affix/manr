@@ -59,7 +59,8 @@ struct AccuracyMeasurerTest : public ::testing::Test {
 }
 
 TEST_F(AccuracyMeasurerTest, NoSamplesMeasureAsWhollyAccurate) {
-    EXPECT_EQ(sut.measure_accuracy(model, {}), (accuracy{.bits = 1.0, .rows = 1.0}));
+    EXPECT_EQ(sut.measure_accuracy(model, {}),
+              (accuracy{.bits = 1.0, .rows = 1.0, .wrong_bits_by_row = {}, .wrong_rows_by_bit = {}}));
 }
 
 TEST_F(AccuracyMeasurerTest, NoSamplesRunNothing) {
@@ -75,7 +76,8 @@ TEST_F(AccuracyMeasurerTest, AModelRightOnEveryBitIsWhollyAccurate) {
     transpose_to(samples, sample_columns{
                               .inputs = columns{.row_count = 3, .bits = {{true, true, false}, {true, false, true}}},
                               .outputs = columns{.row_count = 3, .bits = {{true, true, false}, {true, false, false}}}});
-    EXPECT_EQ(sut.measure_accuracy(model, samples), (accuracy{.bits = 1.0, .rows = 1.0}));
+    EXPECT_EQ(sut.measure_accuracy(model, samples),
+              (accuracy{.bits = 1.0, .rows = 1.0, .wrong_bits_by_row = {0, 0, 0}, .wrong_rows_by_bit = {0, 0}}));
 }
 
 TEST_F(AccuracyMeasurerTest, RightBitsAreCountedAcrossEveryRootOfEverySample) {
@@ -103,7 +105,8 @@ TEST_F(AccuracyMeasurerTest, EachRowIsComparedWithItsOwnOutputBits) {
     transpose_to(samples,
                  sample_columns{.inputs = columns{.row_count = 2, .bits = {{true, false}, {false, true}}},
                                 .outputs = columns{.row_count = 2, .bits = {{false, true}, {false, false}}}});
-    EXPECT_EQ(sut.measure_accuracy(model, samples), (accuracy{.bits = 0.5, .rows = 0.0}));
+    EXPECT_EQ(sut.measure_accuracy(model, samples),
+              (accuracy{.bits = 0.5, .rows = 0.0, .wrong_bits_by_row = {1, 1}, .wrong_rows_by_bit = {2, 0}}));
 }
 
 TEST_F(AccuracyMeasurerTest, TheModelIsRunOnceOnEverySampleWithNoStepBudget) {
@@ -152,4 +155,20 @@ TEST_F(AccuracyMeasurerTest, ManyRowsOfMixedRightAndWrongAreCountedRowByRow) {
     const accuracy measured = sut.measure_accuracy(model, samples);
     EXPECT_DOUBLE_EQ(measured.bits, 11.0 / 16.0);
     EXPECT_DOUBLE_EQ(measured.rows, 4.0 / 8.0);
+}
+
+TEST_F(AccuracyMeasurerTest, EachRowsWrongBitsAndEachOutputBitsWrongRowsAreCounted) {
+    // As above: rows 1 and 4 are wrong on their first bit, row 2 on its second, row 7 on both.
+    const std::vector<bool> x0{false, false, true, true, false, false, true, true};
+    const std::vector<bool> x1{false, true, false, true, false, true, false, true};
+    const std::vector<bool> first{false, true, true, true, true, false, true, false};
+    const std::vector<bool> second{false, false, true, true, false, false, false, false};
+    std::vector<sample> samples;
+    for (size_t row = 0; row < 8; ++row)
+        samples.push_back(sample{.inputs = {x0[row], x1[row]}, .outputs = {first[row], second[row]}});
+    transpose_to(samples, sample_columns{.inputs = columns{.row_count = 8, .bits = {x0, x1}},
+                                         .outputs = columns{.row_count = 8, .bits = {first, second}}});
+    const accuracy measured = sut.measure_accuracy(model, samples);
+    EXPECT_EQ(measured.wrong_bits_by_row, (std::vector<size_t>{0, 1, 1, 0, 1, 0, 0, 2}));
+    EXPECT_EQ(measured.wrong_rows_by_bit, (std::vector<size_t>{3, 2}));
 }
