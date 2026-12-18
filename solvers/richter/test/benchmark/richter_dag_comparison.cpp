@@ -24,24 +24,29 @@ double read_setting(const char* name, double fallback) {
     return value == nullptr ? fallback : std::atof(value);
 }
 
-// The sum of two `width`-bit numbers, as `width + 1` bits, least significant first.
-sample make_sum(uint64_t number, size_t width) {
+// The sum of two `width`-bit numbers, as `width + 1` bits, or with `multiplying` their product, as `2 * width` bits,
+// least significant first.
+sample make_row(uint64_t number, size_t width, bool multiplying) {
     std::vector<bool> inputs;
     for (size_t index = 0; index < 2 * width; ++index)
         inputs.push_back(((number >> index) & 1) == 1);
     const uint64_t mask = (uint64_t{1} << width) - 1;
-    const uint64_t sum = (number & mask) + ((number >> width) & mask);
+    const uint64_t left = number & mask;
+    const uint64_t right = (number >> width) & mask;
+    const uint64_t result = multiplying ? left * right : left + right;
+    const size_t output_count = multiplying ? 2 * width : width + 1;
     std::vector<bool> outputs;
-    for (size_t index = 0; index <= width; ++index)
-        outputs.push_back(((sum >> index) & 1) == 1);
+    for (size_t index = 0; index < output_count; ++index)
+        outputs.push_back(((result >> index) & 1) == 1);
     return sample{.inputs = std::move(inputs), .outputs = std::move(outputs)};
 }
 
 struct RichterDagComparison : public ::testing::Test {};
 
 // How the current model does on some rows: bit and row accuracy, how many rows have each number of wrong bits, and
-// how many rows are wrong at each output bit. A row's wrong bits come from its bit accuracy; whether a given bit is
-// wrong comes from flipping that bit of the expected output, which moves the wrong count by one either way.
+// how many rows are wrong at each output bit. A row's wrong bits come from its own bit accuracy. The wrong rows at a
+// bit come from flipping that bit of every expected output at once: each wrong row then counts right and each right
+// row wrong, so the change in bit accuracy gives the count.
 struct row_errors {
     accuracy overall;
     std::vector<size_t> rows_by_wrong_bits;
@@ -52,24 +57,23 @@ struct row_errors {
 template<typename IRuntime>
 row_errors measure_errors(const IRuntime& runtime, const std::vector<sample>& rows) {
     const size_t output_count = rows.front().outputs.size();
+    const double row_count = static_cast<double>(rows.size());
     row_errors measured{.overall = runtime.measure_accuracy(rows),
                         .rows_by_wrong_bits = std::vector<size_t>(output_count + 1, 0),
                         .wrong_rows_by_bit = std::vector<size_t>(output_count, 0),
                         .per_row = {}};
     for (const sample& row : rows) {
-        const auto wrong_in = [&](const sample& checked) {
-            const double right = runtime.measure_accuracy(std::vector<sample>{checked}).bits;
-            return static_cast<size_t>(std::lround((1.0 - right) * static_cast<double>(output_count)));
-        };
-        const size_t wrong = wrong_in(row);
+        const double right = runtime.measure_accuracy(std::vector<sample>{row}).bits;
+        const size_t wrong = static_cast<size_t>(std::lround((1.0 - right) * static_cast<double>(output_count)));
         ++measured.rows_by_wrong_bits[wrong];
         measured.per_row += wrong == 0 ? '1' : '0';
-        if (wrong == 0) continue;
-        for (size_t bit = 0; bit < output_count; ++bit) {
-            sample flipped = row;
-            flipped.outputs[bit] = !flipped.outputs[bit];
-            if (wrong_in(flipped) < wrong) ++measured.wrong_rows_by_bit[bit];
-        }
+    }
+    for (size_t bit = 0; bit < output_count; ++bit) {
+        std::vector<sample> flipped = rows;
+        for (sample& row : flipped) row.outputs[bit] = !row.outputs[bit];
+        const double change = (runtime.measure_accuracy(flipped).bits - measured.overall.bits) *
+                              static_cast<double>(output_count) * row_count;
+        measured.wrong_rows_by_bit[bit] = static_cast<size_t>(std::lround((row_count + change) / 2.0));
     }
     return measured;
 }
@@ -118,10 +122,10 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& shown, const s
     save_models(runtime, solver, seed, minute);
 }
 
-// One search of the adder, by the solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and 2,000
-// held-out rows drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time. A snapshot is printed
-// (and the models saved) at the start and after every minute of search, the time it takes left out. Last comes one
-// line: the solver, rows, seed, iterations, seconds, peak memory in KiB, start and final size, held-out bit and row
+// One search of the adder, or the multiplier when MANR_PROBLEM is "mul", by the solver MANR_SOLVER names ("tree" or
+// "dag"): MANR_ROWS training rows and 2,000 held-out rows drawn apart from them by MANR_SEED, searched for
+// MANR_SECONDS of search time. A snapshot is printed (and the models saved) at the start and after every minute of
+// search, the time it takes left out. Last comes one line: the solver, rows, seed, iterations, seconds, peak memory in KiB, start and final size, held-out bit and row
 // accuracy, and a string with one character per held-out row, 1 where the whole row is right, for a paired test.
 template<typename IRuntime>
 void run(IRuntime& runtime, const std::vector<sample>& shown, const std::vector<sample>& held, const char* solver,
@@ -157,6 +161,8 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     if (solver_name == nullptr) GTEST_SKIP() << "MANR_SOLVER unset";
     const std::string solver = solver_name;
     const size_t width = static_cast<size_t>(read_setting("MANR_WIDTH", 8));
+    const char* const problem = std::getenv("MANR_PROBLEM");
+    const bool multiplying = problem != nullptr && std::string(problem) == "mul";
     const size_t rows = static_cast<size_t>(read_setting("MANR_ROWS", 3000));
     const size_t seed = static_cast<size_t>(read_setting("MANR_SEED", 1));
     const double seconds = read_setting("MANR_SECONDS", 60);
@@ -167,10 +173,10 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     std::shuffle(numbers.begin(), numbers.end(), shuffle);
     ASSERT_GE(numbers.size(), rows + held_count);
     std::vector<sample> held;
-    for (size_t index = 0; index < held_count; ++index) held.push_back(make_sum(numbers[index], width));
+    for (size_t index = 0; index < held_count; ++index) held.push_back(make_row(numbers[index], width, multiplying));
     std::vector<sample> shown;
     for (size_t index = held_count; index < held_count + rows; ++index)
-        shown.push_back(make_sum(numbers[index], width));
+        shown.push_back(make_row(numbers[index], width, multiplying));
     const richter_settings settings{.seed = seed,
                                     .law_permille = k_core_default_law_permille,
                                     .growing_law_permille = 200,
