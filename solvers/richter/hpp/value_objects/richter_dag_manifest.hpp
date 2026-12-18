@@ -95,6 +95,7 @@
 #include "infrastructure/trace.hpp"
 #include "infrastructure/vocabulary_store.hpp"
 #include "infrastructure/wired_call_maker.hpp"
+#include "infrastructure/wiring_drawer.hpp"
 #include "rules/boolean_law_maker.hpp"
 #include "synthesizers/boolean_bdd_synthesizer.hpp"
 #include "synthesizers/boolean_enumerating_synthesizer.hpp"
@@ -242,11 +243,15 @@ struct richter_dag_manifest {
         using boolean_enumerating_synthesizer<vocabulary_store, term_writer_t, definition_maker_t,
                                               name_maker>::boolean_enumerating_synthesizer;
     };
+    struct wiring_drawer_t : wiring_drawer<random_source> {
+        using wiring_drawer<random_source>::wiring_drawer;
+    };
     struct helper_synthesizer_t
         : boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t,
-                                            name_maker> {
+                                            name_maker, wiring_drawer_t> {
         using boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
-                                                definition_maker_t, name_maker>::boolean_tabled_helper_synthesizer;
+                                                definition_maker_t, name_maker,
+                                                wiring_drawer_t>::boolean_tabled_helper_synthesizer;
     };
     struct random_synthesizer_t
         : boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
@@ -426,6 +431,7 @@ struct richter_dag_manifest {
     random_term_maker_t random_term_maker_;
     bdd_synthesizer_t bdd_synthesizer_;
     enumerating_synthesizer_t enumerating_synthesizer_;
+    wiring_drawer_t wiring_drawer_;
     helper_synthesizer_t helper_synthesizer_;
     random_synthesizer_t random_synthesizer_;
     synthesizer_eraser<bdd_synthesizer_t> bdd_eraser_;

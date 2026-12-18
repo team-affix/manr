@@ -56,8 +56,9 @@ richter_tabled_manifest::richter_tabled_manifest(const richter_settings& setting
                        true_definition_, false_definition_)
     , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_,
                                settings.max_enumerated, settings.max_enumerated_size, settings.max_fits)
+    , wiring_drawer_(random_source_)
     , helper_synthesizer_(example_transposer_, vocabulary_store_, term_writer_, definition_maker_, name_maker_,
-                          settings.max_wirings)
+                          wiring_drawer_, settings.max_wirings)
     , random_synthesizer_(example_transposer_, random_term_maker_, term_writer_, definition_maker_, name_maker_,
                           settings.random_terms)
     , bdd_eraser_()

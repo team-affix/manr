@@ -70,8 +70,9 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_,
                                settings.richter.max_enumerated, settings.richter.max_enumerated_size,
                                settings.richter.max_fits)
+    , wiring_drawer_(random_source_)
     , helper_synthesizer_(example_transposer_, vocabulary_store_, term_writer_, definition_maker_, name_maker_,
-                          settings.richter.max_wirings)
+                          wiring_drawer_, settings.richter.max_wirings)
     , random_synthesizer_(example_transposer_, random_term_maker_, term_writer_, definition_maker_, name_maker_,
                           settings.richter.random_terms)
     , bdd_eraser_()

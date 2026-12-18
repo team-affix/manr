@@ -12,9 +12,11 @@
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/primitive_maker.hpp"
+#include "infrastructure/random_source.hpp"
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/vocabulary_store.hpp"
+#include "infrastructure/wiring_drawer.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
 #include "synthesizers/boolean_tabled_helper_synthesizer.hpp"
 #include "value_objects/evaluation_failure.hpp"
@@ -24,10 +26,12 @@ namespace {
 using definition_t = std::shared_ptr<const function_definition>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
 using term_writer_t = term_writer<id_maker>;
-using helper_synthesizer_t =
-    boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t, name_maker>;
-using tabled_helper_synthesizer_t = boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store,
-                                                                      term_writer_t, definition_maker_t, name_maker>;
+using wiring_drawer_t = wiring_drawer<random_source>;
+using helper_synthesizer_t = boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
+                                                        definition_maker_t, name_maker, wiring_drawer_t>;
+using tabled_helper_synthesizer_t =
+    boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t,
+                                      name_maker, wiring_drawer_t>;
 
 // A proposal as compared: its name, the helper it calls and the input wired to each of its params.
 struct call_t {
@@ -134,13 +138,18 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
         }
         return calls;
     }
-    // Both synthesizers on the same vocabulary and rows; the tabled one tables helpers of at most
-    // `max_tabled_params` params. Returns the calls proposed, after expecting them the same.
+    // Both synthesizers on the same vocabulary and rows, each drawing wirings from its own source of the same seed, so
+    // both try the same wirings; the tabled one tables helpers of at most `max_tabled_params` params. Returns the calls
+    // proposed, after expecting them the same.
     std::vector<call_t> expect_same_calls(const function_signature& signature, const std::vector<example>& rows,
                                           size_t max_wirings, size_t max_tabled_params) {
-        helper_synthesizer_t plain{transposer, vocabulary, writer, definitions, plain_names, max_wirings};
-        tabled_helper_synthesizer_t tabled{transposer, vocabulary, writer, definitions, tabled_names, max_wirings,
-                                           max_tabled_params};
+        random_source plain_source(7);
+        random_source tabled_source(7);
+        wiring_drawer_t plain_drawer(plain_source);
+        wiring_drawer_t tabled_drawer(tabled_source);
+        helper_synthesizer_t plain{transposer, vocabulary, writer, definitions, plain_names, plain_drawer, max_wirings};
+        tabled_helper_synthesizer_t tabled{transposer,    vocabulary,    writer, definitions, tabled_names,
+                                           tabled_drawer, max_wirings, max_tabled_params};
         const std::vector<call_t> plain_calls = read_calls(plain.synthesize(signature, rows));
         const std::vector<call_t> tabled_calls = read_calls(tabled.synthesize(signature, rows));
         EXPECT_EQ(plain_calls, tabled_calls);

@@ -17,26 +17,26 @@
 #include "value_objects/term.hpp"
 #include "debug_assert.hpp"
 
-// How many ways of wiring inputs to helpers one data set may try, unless the caller says otherwise.
-inline constexpr size_t k_boolean_default_max_tabled_wirings = 2000;
+// How many ways of wiring inputs to one helper one data set may try, unless the caller says otherwise.
+inline constexpr size_t k_boolean_default_max_tabled_wirings = 50;
 // The most params a helper may have for its truth table to be made, unless the caller says otherwise: a table holds
 // two to the power of that many bits.
 inline constexpr size_t k_boolean_default_max_tabled_params = 12;
 
 // Proposes every call of a helper the model already has that fits the rows: each helper of the vocabulary, fewest
-// params first in vocabulary order, on every way of wiring the inputs to its params, an input used for several params
-// allowed. This is how a helper found in one place is reused in another, however large it is. Stops once it has
-// tried as many wirings as it may. A helper of few enough params, whose table is smaller than the rows it would
-// otherwise be called on, is called once, on every setting of them, into a truth table, and each wiring is then
+// params first in vocabulary order, on the ways of wiring the inputs to its params that the wiring drawer lists, an
+// input used for several params allowed: every one of them if there are few enough, else as many as it may try, drawn
+// at random, none twice. This is how a helper found in one place is reused in another, however large it is. A helper
+// of few enough params, whose table is smaller than the rows it would otherwise be called on, is called once, on every setting of them, into a truth table, and each wiring is then
 // fitted by looking up each row's wired inputs there, stopping at the first row it gets wrong; any other helper, or one
 // whose table cannot be made, is called on all the rows at once for each wiring instead. Either way the same wirings
 // fit, since a helper gives each row what that row's arguments make it give, whatever the other rows.
 template<typename ITransposeExamples, typename IGetDefinitions, typename IWriteTerms, typename IMakeDefinition,
-         typename IMakeName>
+         typename IMakeName, typename IDrawWirings>
 struct boolean_tabled_helper_synthesizer {
     boolean_tabled_helper_synthesizer(ITransposeExamples& transpose_examples, IGetDefinitions& get_definitions,
                                       IWriteTerms& write_terms, IMakeDefinition& make_definition,
-                                      IMakeName& make_name,
+                                      IMakeName& make_name, IDrawWirings& draw_wirings,
                                       size_t max_tabled_wirings = k_boolean_default_max_tabled_wirings,
                                       size_t max_tabled_params = k_boolean_default_max_tabled_params);
     std::vector<std::shared_ptr<const function_definition>> synthesize(const function_signature& signature,
@@ -52,28 +52,32 @@ private:
     IWriteTerms& write_terms_;
     IMakeDefinition& make_definition_;
     IMakeName& make_name_;
+    IDrawWirings& draw_wirings_;
     size_t max_tabled_wirings_;
     size_t max_tabled_params_;
 };
 
 #define BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE                                                                   \
     template<typename ITransposeExamples, typename IGetDefinitions, typename IWriteTerms, typename IMakeDefinition,  \
-             typename IMakeName>
+             typename IMakeName, typename IDrawWirings>
 #define BOOLEAN_TABLED_HELPER_SYNTHESIZER                                                                            \
-    boolean_tabled_helper_synthesizer<ITransposeExamples, IGetDefinitions, IWriteTerms, IMakeDefinition, IMakeName>
+    boolean_tabled_helper_synthesizer<ITransposeExamples, IGetDefinitions, IWriteTerms, IMakeDefinition, IMakeName,  \
+                                      IDrawWirings>
 
 BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE
 BOOLEAN_TABLED_HELPER_SYNTHESIZER::boolean_tabled_helper_synthesizer(ITransposeExamples& transpose_examples,
                                                                      IGetDefinitions& get_definitions,
                                                                      IWriteTerms& write_terms,
                                                                      IMakeDefinition& make_definition,
-                                                                     IMakeName& make_name, size_t max_tabled_wirings,
+                                                                     IMakeName& make_name, IDrawWirings& draw_wirings,
+                                                                     size_t max_tabled_wirings,
                                                                      size_t max_tabled_params)
     : transpose_examples_(transpose_examples)
     , get_definitions_(get_definitions)
     , write_terms_(write_terms)
     , make_definition_(make_definition)
     , make_name_(make_name)
+    , draw_wirings_(draw_wirings)
     , max_tabled_wirings_(max_tabled_wirings)
     , max_tabled_params_(max_tabled_params) {}
 
@@ -91,37 +95,26 @@ std::vector<std::shared_ptr<const function_definition>> BOOLEAN_TABLED_HELPER_SY
                 helpers.push_back(&definition);
     std::vector<std::shared_ptr<const function_definition>> proposed;
     std::optional<example_columns> seen;
-    size_t tries = 0;
     const size_t input_count = signature.parameter_count;
     for (const std::shared_ptr<const function_definition>* const helper : helpers) {
         if (input_count == 0) break;
-        if (tries >= max_tabled_wirings_) break;
-        // The rows it would be called on otherwise: every row, for each wiring it may still try.
-        size_t wirings_left = max_tabled_wirings_ - tries;
-        size_t wiring_count = 1;
-        for (size_t param = 0; param < (*helper)->parameter_count && wiring_count < wirings_left; ++param)
-            wiring_count *= input_count;
-        wirings_left = std::min(wirings_left, wiring_count);
-        const std::optional<std::vector<bool>> table = make_table(**helper, rows.size() * wirings_left);
+        const std::vector<std::vector<size_t>> wirings =
+            draw_wirings_.draw_wirings((*helper)->parameter_count, input_count, max_tabled_wirings_);
+        if (wirings.empty()) continue;
+        // The rows it would be called on otherwise: every row, for each wiring it tries.
+        const std::optional<std::vector<bool>> table = make_table(**helper, rows.size() * wirings.size());
         const bool transposing = !table.has_value() && !seen.has_value();
         if (transposing) seen = transpose_examples_.transpose_examples(rows);
-        std::vector<size_t> wiring((*helper)->parameter_count, 0);
-        for (bool more = true; more && tries < max_tabled_wirings_; ++tries) {
+        for (const std::vector<size_t>& wiring : wirings) {
             const bool fits =
                 table.has_value() ? fit_table(table.value(), wiring, rows) : fit_calls(**helper, wiring, seen.value());
-            if (fits) {
-                std::vector<term> children;
-                for (const size_t input : wiring)
-                    children.push_back(term{.content = term::param{.index = input}});
-                const term call{.content = term::call{.definition = *helper, .children = std::move(children)}};
-                proposed.push_back(make_definition_.make_definition(make_name_.make_name(),
-                                                                    write_terms_.write_terms(input_count, {call})));
-            }
-            // The next wiring, counting in base `input_count`; past the last, none is left.
-            size_t place = 0;
-            while (place < wiring.size() && ++wiring[place] == input_count)
-                wiring[place++] = 0;
-            more = place < wiring.size();
+            if (!fits) continue;
+            std::vector<term> children;
+            for (const size_t input : wiring)
+                children.push_back(term{.content = term::param{.index = input}});
+            const term call{.content = term::call{.definition = *helper, .children = std::move(children)}};
+            proposed.push_back(make_definition_.make_definition(make_name_.make_name(),
+                                                                write_terms_.write_terms(input_count, {call})));
         }
     }
     return proposed;

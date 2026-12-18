@@ -17,6 +17,7 @@ using ::testing::Return;
 using ::testing::ReturnRef;
 
 using definition_t = std::shared_ptr<const function_definition>;
+using wirings_t = std::vector<std::vector<size_t>>;
 
 struct MockTransposeExamples {
     MOCK_METHOD(example_columns, transpose_examples, (const std::vector<example>&), (const));
@@ -38,9 +39,13 @@ struct MockMakeName {
     MOCK_METHOD(std::string, make_name, ());
 };
 
+struct MockDrawWirings {
+    MOCK_METHOD(wirings_t, draw_wirings, (size_t, size_t, size_t), (const));
+};
+
 using test_helper_synthesizer_t =
     boolean_helper_synthesizer<NiceMock<MockTransposeExamples>, NiceMock<MockGetDefinitions>, NiceMock<MockWriteTerms>,
-                               NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>>;
+                               NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>, NiceMock<MockDrawWirings>>;
 
 // Helpers have an expression; primitives do not. Every term written is appended to `written`, in order. The
 // transposer is a mock: each test prepares the columns it gives with `transposed`.
@@ -50,6 +55,7 @@ struct BooleanHelperSynthesizerTest : public ::testing::Test {
     NiceMock<MockWriteTerms> write_terms;
     NiceMock<MockMakeDefinition> make_definition;
     NiceMock<MockMakeName> make_name;
+    NiceMock<MockDrawWirings> draw_wirings;
 
     definition_t and_primitive = make_definition_of("and", 2, &and_rows, false);
     definition_t and_helper = make_definition_of("f_and", 2, &and_rows, true);
@@ -83,11 +89,25 @@ struct BooleanHelperSynthesizerTest : public ::testing::Test {
                 return expression_written;
             });
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(made));
+        // By default every wiring in counting order, the first param fastest, as many as the most asks for.
+        ON_CALL(draw_wirings, draw_wirings(_, _, _))
+            .WillByDefault([](size_t param_count, size_t input_count, size_t max_wirings) {
+                wirings_t wirings;
+                std::vector<size_t> wiring(param_count, 0);
+                for (bool more = input_count > 0 || param_count == 0; more && wirings.size() < max_wirings;) {
+                    wirings.push_back(wiring);
+                    size_t place = 0;
+                    while (place < wiring.size() && ++wiring[place] == input_count)
+                        wiring[place++] = 0;
+                    more = place < wiring.size();
+                }
+                return wirings;
+            });
     }
 
     test_helper_synthesizer_t make_sut(size_t max_wirings) {
         return test_helper_synthesizer_t(transpose_examples, get_definitions, write_terms, make_definition, make_name,
-                                         max_wirings);
+                                         draw_wirings, max_wirings);
     }
 
     // Makes the transposer give these rows by column, once.
@@ -299,8 +319,8 @@ TEST_F(BooleanHelperSynthesizerTest, ProposesOnlyTheFitsTriedWithinTheLimit) {
     EXPECT_EQ(find_wiring(0, xor_helper), (std::vector<size_t>{1, 0}));
 }
 
-TEST_F(BooleanHelperSynthesizerTest, CountsWiringsAcrossHelpers) {
-    // `f_id` uses two wirings and fits neither; `f_and(x1, x0)` would be the fourth, the second of `f_and`'s own.
+TEST_F(BooleanHelperSynthesizerTest, EachHelperIsTriedOnTheWiringsDrawnForItAlone) {
+    // Three wirings each: `f_id` fits none, and `f_and` fits its second and third, `f_and(x1, x0)` and `f_and(x0, x1)`.
     vocabulary = {and_helper, identity_helper};
     test_helper_synthesizer_t sut = make_sut(3);
     const std::vector<example> rows{example{.inputs = {false, false}, .output = false},
@@ -308,8 +328,27 @@ TEST_F(BooleanHelperSynthesizerTest, CountsWiringsAcrossHelpers) {
                                     example{.inputs = {true, false}, .output = false},
                                     example{.inputs = {true, true}, .output = true}};
     transposed(rows);
-    EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
-    EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, rows).empty());
+    EXPECT_CALL(draw_wirings, draw_wirings(1u, 2u, 3u));
+    EXPECT_CALL(draw_wirings, draw_wirings(2u, 2u, 3u));
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, rows).size(), 2u);
+    ASSERT_EQ(written.size(), 2u);
+    EXPECT_EQ(find_wiring(0, and_helper), (std::vector<size_t>{1, 0}));
+    EXPECT_EQ(find_wiring(1, and_helper), (std::vector<size_t>{0, 1}));
+}
+
+TEST_F(BooleanHelperSynthesizerTest, TriesExactlyTheWiringsDrawn) {
+    vocabulary = {and_helper};
+    test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
+    const std::vector<example> rows{example{.inputs = {false, false}, .output = false},
+                                    example{.inputs = {false, true}, .output = false},
+                                    example{.inputs = {true, false}, .output = false},
+                                    example{.inputs = {true, true}, .output = true}};
+    transposed(rows);
+    EXPECT_CALL(draw_wirings, draw_wirings(2u, 2u, k_boolean_default_max_wirings))
+        .WillOnce(Return(wirings_t{{0, 1}}));
+    EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, rows).size(), 1u);
+    ASSERT_EQ(written.size(), 1u);
+    EXPECT_EQ(find_wiring(0, and_helper), (std::vector<size_t>{0, 1}));
 }
 
 TEST_F(BooleanHelperSynthesizerTest, ProposesNothingWithoutInputs) {
