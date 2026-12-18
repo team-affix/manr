@@ -14,10 +14,7 @@ using ::testing::_;
 using ::testing::NiceMock;
 
 struct MockReadInputs {
-    MOCK_METHOD(std::vector<node>, read_inputs, (const expression&, const cut_region&), (const));
-};
-struct MockFindNode {
-    MOCK_METHOD(std::optional<node_id>, find_node, (const expression*, const node&), (const));
+    MOCK_METHOD(std::vector<dag_input>, read_inputs, (const expression&, const cut_region&), (const));
 };
 struct MockGetCallers {
     MOCK_METHOD(size_t, get_callers, (const expression*), (const));
@@ -28,16 +25,14 @@ struct MockPlanCascade {
 
 // Shared syntax over 1 = p0 and 2 = p1: 3 = g(1), 4 = f(3, 2) and 5 = f(4, 3), the one root; 3 is read by 4 and 5.
 // The cut is rooted at 4, with 2 its one edge and its interior 4 and 3 reading the arguments: its inputs are 2, then
-// p0 and p1. The store holds what the expression holds; no helper has a call. The cascade, by default, records the
+// p0 and p1. No helper has a call. The cascade, by default, records the
 // simulation it is handed and frees what `cascade_frees` names.
 struct DagWritePlannerTest : public ::testing::Test {
     NiceMock<MockReadInputs> read_inputs;
-    NiceMock<MockFindNode> find_node;
     NiceMock<MockGetCallers> get_callers;
     NiceMock<MockPlanCascade> plan_cascade;
-    dag_write_planner<NiceMock<MockReadInputs>, NiceMock<MockFindNode>, NiceMock<MockGetCallers>,
-                      NiceMock<MockPlanCascade>>
-        sut{read_inputs, find_node, get_callers, plan_cascade};
+    dag_write_planner<NiceMock<MockReadInputs>, NiceMock<MockGetCallers>, NiceMock<MockPlanCascade>> sut{
+        read_inputs, get_callers, plan_cascade};
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
     std::shared_ptr<const function_definition> g = std::make_shared<const function_definition>(
@@ -58,13 +53,9 @@ struct DagWritePlannerTest : public ::testing::Test {
         e.nodes.emplace(4, node{.content = node::call{.definition = f, .children = {3, 2}}});
         e.nodes.emplace(5, node{.content = node::call{.definition = f, .children = {4, 3}}});
         ON_CALL(read_inputs, read_inputs(_, _)).WillByDefault([this](const expression&, const cut_region&) {
-            return std::vector<node>{e.nodes.at(2), node{.content = node::param{.index = 0}},
-                                     node{.content = node::param{.index = 1}}};
-        });
-        ON_CALL(find_node, find_node(_, _)).WillByDefault([this](const expression*, const node& content) {
-            for (const auto& [id, held] : e.nodes)
-                if (held == content) return std::optional<node_id>(id);
-            return std::optional<node_id>();
+            return std::vector<dag_input>{dag_input{.source = node_id{2}},
+                                          dag_input{.source = node::param{.index = 0}},
+                                          dag_input{.source = node::param{.index = 1}}};
         });
         ON_CALL(get_callers, get_callers(_)).WillByDefault(::testing::Return(0));
         ON_CALL(plan_cascade, plan_cascade(_, _, _, _))
@@ -82,8 +73,9 @@ struct DagWritePlannerTest : public ::testing::Test {
 
 }
 
-// candidate(e, a, b) = f(b, f(e, e)): both `f`s are new, and the edge 2 is e and b, so the new nodes read it three
-// times; the root 4 loses its usage. The cascade is planned from the root and what it frees is the plan's.
+// candidate(e, a, b) = f(b, f(e, e)): both `f`s are new and so is b, a param of the expression; the edge 2 is e, so
+// the new nodes read it twice; the root 4 loses its usage. The cascade is planned from the root and what it frees is
+// the plan's.
 TEST_F(DagWritePlannerTest, NewNodesAreAddedAndTheCascadeIsPlannedFromTheRootOverTheUsagesTheyChange) {
     expression body{.parameter_count = 3, .roots = {5}, .nodes = {}};
     body.nodes.emplace(1, node{.content = node::param{.index = 2}});
@@ -95,51 +87,47 @@ TEST_F(DagWritePlannerTest, NewNodesAreAddedAndTheCascadeIsPlannedFromTheRootOve
     EXPECT_CALL(plan_cascade, plan_cascade(::testing::Ref(e), 4, _, _));
     EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)),
               std::optional<dag_write_plan>(dag_write_plan{
-                  .added = 2, .freed = {4}, .reused = {}, .helper_nodes_added = 0, .helper_nodes_freed = 0}));
-    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{2, 3}, {4, -1}}));
+                  .added = 3, .freed = {4}, .helper_nodes_added = 0, .helper_nodes_freed = 0}));
+    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{2, 2}, {4, -1}}));
 }
 
-// candidate(e, a, b) = f(g(a), e) is 4 itself: no plan.
-TEST_F(DagWritePlannerTest, ACandidateThatIsTheCutsRootIsNoPlan) {
+// candidate(e, a, b) = f(g(a), e) has the content of 4 itself, but nothing is interned: a new `f`, a new `g` and a new
+// param, and the edge 2 is read once more.
+TEST_F(DagWritePlannerTest, ACandidateWithTheContentOfAnExistingNodeIsStillNew) {
     expression body{.parameter_count = 3, .roots = {3}, .nodes = {}};
     body.nodes.emplace(1, node{.content = node::param{.index = 1}});
     body.nodes.emplace(2, node{.content = node::call{.definition = g, .children = {1}}});
     body.nodes.emplace(4, node{.content = node::param{.index = 0}});
     body.nodes.emplace(3, node{.content = node::call{.definition = f, .children = {2, 4}}});
-    EXPECT_CALL(plan_cascade, plan_cascade(_, _, _, _)).Times(0);
-    EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)), std::nullopt);
+    EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)).value().added, 3u);
+    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{2, 1}, {4, -1}}));
 }
 
-// candidate(e, a, b) = g(a) is the existing 3: reused, and it takes the root's usage.
-TEST_F(DagWritePlannerTest, ACandidateThatIsAnExistingNodeReusesItAndTakesTheRootsUsages) {
-    expression body{.parameter_count = 3, .roots = {2}, .nodes = {}};
-    body.nodes.emplace(1, node{.content = node::param{.index = 1}});
-    body.nodes.emplace(2, node{.content = node::call{.definition = g, .children = {1}}});
-    const std::optional<dag_write_plan> planned = sut.plan_write(traced, root_usages, *make_candidate(body));
-    ASSERT_TRUE(planned.has_value());
-    EXPECT_EQ(planned.value().added, 0u);
-    EXPECT_EQ(planned.value().reused, (std::vector<node_id>{3}));
-    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{3, 1}, {4, -1}}));
+// candidate(e, a, b) = e is the edge 2 itself: nothing is added, and 2 takes the root's usage.
+TEST_F(DagWritePlannerTest, ACandidateThatIsAnEdgeAddsNothingAndTheEdgeTakesTheRootsUsages) {
+    expression body{.parameter_count = 3, .roots = {1}, .nodes = {}};
+    body.nodes.emplace(1, node{.content = node::param{.index = 0}});
+    EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)).value().added, 0u);
+    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{2, 1}, {4, -1}}));
 }
 
-// The root is read by 5, which is 3's parent: writing g(a), which is 3, under 5 is fine, but under 3 itself a cycle.
-TEST_F(DagWritePlannerTest, AUsageWhoseParentTheCandidateReusesIsNoPlan) {
-    expression body{.parameter_count = 3, .roots = {2}, .nodes = {}};
-    body.nodes.emplace(1, node{.content = node::param{.index = 1}});
-    body.nodes.emplace(2, node{.content = node::call{.definition = g, .children = {1}}});
-    EXPECT_EQ(sut.plan_write(traced, {dag_usage{.parent = 3, .slot = 0}}, *make_candidate(body)), std::nullopt);
+// Every usage taken is one more usage of the candidate's root, here the edge 2, and one fewer of the cut's root.
+TEST_F(DagWritePlannerTest, EveryUsageTakenMovesFromTheRoot) {
+    expression body{.parameter_count = 3, .roots = {1}, .nodes = {}};
+    body.nodes.emplace(1, node{.content = node::param{.index = 0}});
+    sut.plan_write(traced, {dag_usage{.parent = 5, .slot = 0}, dag_usage{.parent = std::nullopt, .slot = 0}},
+                   *make_candidate(body));
+    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{2, 2}, {4, -2}}));
 }
 
-// candidate(e, a, b) = f(g(b), g(b)) with g(b) twice: one new `g` and one new `f`.
-TEST_F(DagWritePlannerTest, EqualNewNodesAreAddedOnce) {
-    expression body{.parameter_count = 3, .roots = {5}, .nodes = {}};
+// candidate(e, a, b) = f(g(b), g(b)) with g(b) one body node read twice: one new `g`, one new `f` and one new param.
+TEST_F(DagWritePlannerTest, ABodyNodeReachedTwiceIsAddedOnce) {
+    expression body{.parameter_count = 3, .roots = {3}, .nodes = {}};
     body.nodes.emplace(1, node{.content = node::param{.index = 2}});
     body.nodes.emplace(2, node{.content = node::call{.definition = g, .children = {1}}});
-    body.nodes.emplace(3, node{.content = node::param{.index = 2}});
-    body.nodes.emplace(4, node{.content = node::call{.definition = g, .children = {3}}});
-    body.nodes.emplace(5, node{.content = node::call{.definition = f, .children = {2, 4}}});
-    EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)).value().added, 2u);
-    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{2, 1}, {4, -1}}));
+    body.nodes.emplace(3, node{.content = node::call{.definition = f, .children = {2, 2}}});
+    EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)).value().added, 3u);
+    EXPECT_EQ(cascaded_changes, (std::unordered_map<node_id, long long>{{4, -1}}));
 }
 
 // A helper h(x) = k(x) with no call yet, where k(x) = g(x) is a helper with no call either: calling h brings h's two
@@ -163,6 +151,18 @@ TEST_F(DagWritePlannerTest, ACallOfAHelperWithNoCallBringsItsNodesAndTheHelpersI
     EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)).value().helper_nodes_added, 4u);
     ON_CALL(get_callers, get_callers(h_body.get())).WillByDefault(::testing::Return(1));
     EXPECT_EQ(sut.plan_write(traced, root_usages, *make_candidate(body)).value().helper_nodes_added, 0u);
+}
+
+// The cut of the param node 1 alone reads the first argument through 1 itself: projecting onto it changes nothing.
+TEST_F(DagWritePlannerTest, ACandidateThatIsTheCutsOwnRootIsNoPlan) {
+    traced.cut = cut{.expression = &e, .root = 1, .frontier = {}};
+    ON_CALL(read_inputs, read_inputs(_, _))
+        .WillByDefault(::testing::Return(std::vector<dag_input>{dag_input{.source = node_id{1}},
+                                                                dag_input{.source = node::param{.index = 1}}}));
+    expression body{.parameter_count = 2, .roots = {1}, .nodes = {}};
+    body.nodes.emplace(1, node{.content = node::param{.index = 0}});
+    EXPECT_CALL(plan_cascade, plan_cascade(_, _, _, _)).Times(0);
+    EXPECT_FALSE(sut.plan_write(traced, root_usages, *make_candidate(body)).has_value());
 }
 
 TEST_F(DagWritePlannerTest, ACandidateWithNoBodyIsNoPlan) {

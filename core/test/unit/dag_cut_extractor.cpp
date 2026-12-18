@@ -37,8 +37,11 @@ struct MockFindSlack {
 struct MockCopyCut {
     MOCK_METHOD(copied_cut, copy_cut, (const cut&, const cut_region&, const function_signature&, std::string));
 };
-struct MockInternNode {
-    MOCK_METHOD((std::pair<node_id, bool>), intern_node, (expression&, const node&));
+struct MockReadInputs {
+    MOCK_METHOD(std::vector<dag_input>, read_inputs, (const expression&, const cut_region&), (const));
+};
+struct MockWriteNode {
+    MOCK_METHOD(node_id, write_node, (expression&, const node&));
 };
 struct MockRedirectUsages {
     MOCK_METHOD(std::vector<node_id>, redirect_usages, (expression&, const std::vector<dag_usage>&, node_id));
@@ -62,9 +65,9 @@ struct MockIndexColumns {
 
 // The model over 1 = p0 and 2 = p1 reads 3 = and(1, 2) under 4 = or(3, 1), its root, and 1 under 4 too. The cut of 3,
 // with no frontier, has 3, 1 and 2 inside and reads both arguments; 1 is a param used outside it, so it stays and the
-// helper copies it. The copy makes the helper's 13, 11 and 12 from 3, 1 and 2. Interning the call finds the params 1
-// and 2 and makes 20; pointing 3's usage at it frees 3. In the one row, x0 = 0 and x1 = 1, and the trace record has
-// 20 steps and a slack of 10; `and` took 1 step.
+// helper copies it. The copy makes the helper's 13, 11 and 12 from 3, 1 and 2. The call reads the params 1 and 2 of
+// the interior, so it makes 20 alone; pointing 3's usage at it frees 3. In the one row, x0 = 0 and x1 = 1, and the
+// trace record has 20 steps and a slack of 10; `and` took 1 step.
 struct DagCutExtractorTest : public ::testing::Test {
     NiceMock<MockFindRegion> find_region;
     NiceMock<MockFindSignature> find_signature;
@@ -73,7 +76,8 @@ struct DagCutExtractorTest : public ::testing::Test {
     NiceMock<MockCountSteps> count_steps;
     NiceMock<MockFindSlack> find_slack;
     NiceMock<MockCopyCut> copy_cut;
-    NiceMock<MockInternNode> intern_node;
+    NiceMock<MockReadInputs> read_inputs;
+    NiceMock<MockWriteNode> write_node;
     NiceMock<MockRedirectUsages> redirect_usages;
     NiceMock<MockWarmNeighbourhood> warm_neighbourhood;
     NiceMock<MockUnindexColumns> unindex_columns;
@@ -82,12 +86,12 @@ struct DagCutExtractorTest : public ::testing::Test {
     NiceMock<MockIndexColumns> index_columns;
     dag_cut_extractor<NiceMock<MockFindRegion>, NiceMock<MockFindSignature>, NiceMock<MockGetUsages>,
                       NiceMock<MockListEvaluations>, NiceMock<MockCountSteps>, NiceMock<MockFindSlack>,
-                      NiceMock<MockCopyCut>, NiceMock<MockInternNode>, NiceMock<MockRedirectUsages>,
-                      NiceMock<MockWarmNeighbourhood>, NiceMock<MockUnindexColumns>, NiceMock<MockGetSteps>,
-                      NiceMock<MockSetSteps>, NiceMock<MockIndexColumns>>
-        sut{find_region,     find_signature, get_usages,  list_evaluations, count_steps,
-            find_slack,      copy_cut,       intern_node, redirect_usages,  warm_neighbourhood,
-            unindex_columns, get_steps,      set_steps,   index_columns};
+                      NiceMock<MockCopyCut>, NiceMock<MockReadInputs>, NiceMock<MockWriteNode>,
+                      NiceMock<MockRedirectUsages>, NiceMock<MockWarmNeighbourhood>, NiceMock<MockUnindexColumns>,
+                      NiceMock<MockGetSteps>, NiceMock<MockSetSteps>, NiceMock<MockIndexColumns>>
+        sut{find_region,     find_signature, get_usages, list_evaluations, count_steps,     find_slack,
+            copy_cut,        read_inputs,    write_node, redirect_usages,  warm_neighbourhood, unindex_columns,
+            get_steps,       set_steps,      index_columns};
     std::shared_ptr<const function_definition> and_definition = std::make_shared<const function_definition>(
         function_definition{.name = "and", .parameter_count = 2, .callable = {}, .expression = nullptr});
     std::shared_ptr<const function_definition> or_definition = std::make_shared<const function_definition>(
@@ -138,11 +142,10 @@ struct DagCutExtractorTest : public ::testing::Test {
         ON_CALL(copy_cut, copy_cut(_, _, _, _))
             .WillByDefault(
                 Return(copied_cut{.helper = helper, .copied = {{3, 13}, {1, 11}, {2, 12}}, .edge_params = {}}));
-        ON_CALL(intern_node, intern_node(_, _)).WillByDefault([](expression&, const node& content) {
-            if (const node::param* const param = std::get_if<node::param>(&content.content))
-                return std::make_pair(node_id{param->index + 1}, false);
-            return std::make_pair(node_id{20}, true);
-        });
+        ON_CALL(read_inputs, read_inputs(_, _))
+            .WillByDefault(Return(std::vector<dag_input>{dag_input{.source = node_id{1}},
+                                                         dag_input{.source = node_id{2}}}));
+        ON_CALL(write_node, write_node(_, _)).WillByDefault(Return(node_id{20}));
         ON_CALL(redirect_usages, redirect_usages(_, _, _)).WillByDefault(Return(std::vector<node_id>{3}));
         ON_CALL(get_steps, get_steps(_)).WillByDefault(Return(20));
     }
@@ -150,17 +153,15 @@ struct DagCutExtractorTest : public ::testing::Test {
 
 }
 
-TEST_F(DagCutExtractorTest, TheCutIsCopiedThenACallOnItsInputsIsInternedAndTakesEveryUsageOfTheRoot) {
+TEST_F(DagCutExtractorTest, TheCutIsCopiedThenACallOnItsInputsIsWrittenAndTakesEveryUsageOfTheRoot) {
     InSequence ordered;
     EXPECT_CALL(copy_cut, copy_cut(extracted, region, function_signature{.parameter_count = 2}, std::string("h")))
         .WillOnce(Return(copied_cut{.helper = helper, .copied = {{3, 13}, {1, 11}, {2, 12}}, .edge_params = {}}));
-    EXPECT_CALL(intern_node, intern_node(Ref(model), node{.content = node::param{.index = 0}}))
-        .WillOnce(Return(std::make_pair(node_id{1}, false)));
-    EXPECT_CALL(intern_node, intern_node(Ref(model), node{.content = node::param{.index = 1}}))
-        .WillOnce(Return(std::make_pair(node_id{2}, false)));
-    EXPECT_CALL(intern_node,
-                intern_node(Ref(model), node{.content = node::call{.definition = helper, .children = {1, 2}}}))
-        .WillOnce(Return(std::make_pair(node_id{20}, true)));
+    EXPECT_CALL(read_inputs, read_inputs(Ref(model), region))
+        .WillOnce(Return(std::vector<dag_input>{dag_input{.source = node_id{1}}, dag_input{.source = node_id{2}}}));
+    EXPECT_CALL(write_node,
+                write_node(Ref(model), node{.content = node::call{.definition = helper, .children = {1, 2}}}))
+        .WillOnce(Return(node_id{20}));
     EXPECT_CALL(redirect_usages,
                 redirect_usages(Ref(model), std::vector<dag_usage>{dag_usage{.parent = 4, .slot = 0}}, 20))
         .WillOnce(Return(std::vector<node_id>{3}));
@@ -201,7 +202,7 @@ TEST_F(DagCutExtractorTest, ACutWhoseInteriorIsUsedOutsideItIsRefusedAndNothingC
     ON_CALL(find_region, find_region(_))
         .WillByDefault(Return(cut_region{.interior = {4, 3, 1, 2}, .edges = {}, .reads_arguments = true}));
     EXPECT_CALL(copy_cut, copy_cut(_, _, _, _)).Times(0);
-    EXPECT_CALL(intern_node, intern_node(_, _)).Times(0);
+    EXPECT_CALL(write_node, write_node(_, _)).Times(0);
     EXPECT_EQ(sut.try_extract_cut(cut{.expression = &model, .root = 4, .frontier = {}}, "h"), nullptr);
 }
 
@@ -238,8 +239,10 @@ TEST_F(DagCutExtractorTest, AnEdgeParamTakesTheEdgesBitsAndAParamNodeMadeTakesIt
     ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(function_signature{.parameter_count = 3}));
     ON_CALL(copy_cut, copy_cut(_, _, _, _))
         .WillByDefault(Return(copied_cut{.helper = helper, .copied = {{4, 14}, {1, 11}}, .edge_params = {15}}));
-    ON_CALL(intern_node, intern_node(_, node{.content = node::param{.index = 1}}))
-        .WillByDefault(Return(std::make_pair(node_id{21}, true)));
+    ON_CALL(read_inputs, read_inputs(_, _))
+        .WillByDefault(Return(std::vector<dag_input>{dag_input{.source = node_id{3}}, dag_input{.source = node_id{1}},
+                                                     dag_input{.source = node::param{.index = 1}}}));
+    ON_CALL(write_node, write_node(_, node{.content = node::param{.index = 1}})).WillByDefault(Return(node_id{21}));
     ON_CALL(redirect_usages, redirect_usages(_, _, _)).WillByDefault(Return(std::vector<node_id>{4}));
     EXPECT_CALL(index_columns,
                 index_columns(Ref(model), std::vector<node_id>{21, 20}, std::vector<evaluation*>{&evaluated}));

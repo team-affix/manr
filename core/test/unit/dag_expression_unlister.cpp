@@ -17,17 +17,12 @@ struct MockEraseUsage {
 struct MockEraseNode {
     MOCK_METHOD(void, erase_node, (node_id));
 };
-struct MockEraseContent {
-    MOCK_METHOD(void, erase_content, (const expression*, const node&));
-};
 
 // A helper over 1 = p0: 2 = g(1) and 3 = f(2, 2), its root.
 struct DagExpressionUnlisterTest : public ::testing::Test {
     NiceMock<MockEraseUsage> erase_usage;
     NiceMock<MockEraseNode> erase_node;
-    NiceMock<MockEraseContent> erase_content;
-    dag_expression_unlister<NiceMock<MockEraseUsage>, NiceMock<MockEraseNode>, NiceMock<MockEraseContent>> sut{
-        erase_usage, erase_node, erase_content};
+    dag_expression_unlister<NiceMock<MockEraseUsage>, NiceMock<MockEraseNode>> sut{erase_usage, erase_node};
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
     std::shared_ptr<const function_definition> g = std::make_shared<const function_definition>(
@@ -53,12 +48,10 @@ TEST_F(DagExpressionUnlisterTest, EveryUsageGoesBeforeAnyNodeTheRootsFirst) {
     sut.unlist_expression(helper);
 }
 
-TEST_F(DagExpressionUnlisterTest, EachNodeGoesThenItsContent) {
+TEST_F(DagExpressionUnlisterTest, EachNodeGoes) {
     InSequence ordered;
-    for (const node_id id : {1, 2, 3}) {
+    for (const node_id id : {1, 2, 3})
         EXPECT_CALL(erase_node, erase_node(id));
-        EXPECT_CALL(erase_content, erase_content(&helper, helper.nodes.at(id)));
-    }
     sut.unlist_expression(helper);
 }
 

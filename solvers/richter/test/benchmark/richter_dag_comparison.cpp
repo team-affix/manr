@@ -110,8 +110,6 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     richter_settings dag_richter = settings;
     dag_richter.temperature = read_setting("MANR_DAG_TEMPERATURE", settings.temperature);
     const richter_dag_settings dag_settings{.richter = dag_richter,
-                                            .all_usages_permille =
-                                                static_cast<size_t>(read_setting("MANR_ALL_USAGES_PERMILLE", 500)),
                                             .merge_permille = static_cast<size_t>(
                                                 read_setting("MANR_MERGE_PERMILLE", k_core_default_merge_permille))};
     richter_dag_runtime runtime(shown, dag_settings);

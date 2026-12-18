@@ -28,7 +28,6 @@ struct RichterDagRuntimeIntegrationTest : public ::testing::Test {
                                                     .cut_stop_permille = 500,
                                                     .cut_child_mean_permille = 1500,
                                                     .cut_max_depth = 6},
-                                        .all_usages_permille = 500,
                                         .merge_permille = 50};
     static constexpr size_t iterations = 300;
 

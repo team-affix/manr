@@ -14,10 +14,10 @@ using ::testing::Ref;
 using ::testing::Return;
 
 struct MockReadInputs {
-    MOCK_METHOD(std::vector<node>, read_inputs, (const expression&, const cut_region&), (const));
+    MOCK_METHOD(std::vector<dag_input>, read_inputs, (const expression&, const cut_region&), (const));
 };
-struct MockInternBody {
-    MOCK_METHOD(dag_interned_body, intern_body, (const expression&, expression&, const std::vector<node>&));
+struct MockWriteBody {
+    MOCK_METHOD(dag_written_body, write_body, (const expression&, expression&, const std::vector<dag_input>&));
 };
 struct MockRedirectUsages {
     MOCK_METHOD(std::vector<node_id>, redirect_usages, (expression&, const std::vector<dag_usage>&, node_id));
@@ -53,7 +53,7 @@ struct MockIndexColumns {
 // each, and the trace record had 20.
 struct DagCutReplacerTest : public ::testing::Test {
     NiceMock<MockReadInputs> read_inputs;
-    NiceMock<MockInternBody> intern_body;
+    NiceMock<MockWriteBody> write_body;
     NiceMock<MockRedirectUsages> redirect_usages;
     NiceMock<MockWarmNeighbourhood> warm_neighbourhood;
     NiceMock<MockReplaceRecords> replace_records;
@@ -62,11 +62,11 @@ struct DagCutReplacerTest : public ::testing::Test {
     NiceMock<MockSetSteps> set_steps;
     NiceMock<MockUnindexColumns> unindex_columns;
     NiceMock<MockIndexColumns> index_columns;
-    dag_cut_replacer<NiceMock<MockReadInputs>, NiceMock<MockInternBody>, NiceMock<MockRedirectUsages>,
+    dag_cut_replacer<NiceMock<MockReadInputs>, NiceMock<MockWriteBody>, NiceMock<MockRedirectUsages>,
                      NiceMock<MockWarmNeighbourhood>, NiceMock<MockReplaceRecords>, NiceMock<MockCountSteps>,
                      NiceMock<MockGetSteps>, NiceMock<MockSetSteps>, NiceMock<MockUnindexColumns>,
                      NiceMock<MockIndexColumns>>
-        sut{read_inputs, intern_body, redirect_usages, warm_neighbourhood, replace_records, count_steps,
+        sut{read_inputs, write_body, redirect_usages, warm_neighbourhood, replace_records, count_steps,
             get_steps,   set_steps,   unindex_columns, index_columns};
     expression model{.parameter_count = 1, .roots = {7}, .nodes = {}};
     std::shared_ptr<expression> body =
@@ -76,7 +76,7 @@ struct DagCutReplacerTest : public ::testing::Test {
     evaluation evaluated{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     record trace_record{.outputs = {}, .steps = 0, .evaluations = {}};
     std::vector<dag_usage> usages{dag_usage{.parent = std::nullopt, .slot = 0}};
-    std::vector<node> inputs{node{.content = node::param{.index = 0}}};
+    std::vector<dag_input> inputs{dag_input{.source = node::param{.index = 0}}};
 
     replacement make_replacement() {
         record call{.outputs = {true}, .steps = 1, .evaluations = {}};
@@ -93,8 +93,8 @@ struct DagCutReplacerTest : public ::testing::Test {
     }
     void SetUp() override {
         ON_CALL(read_inputs, read_inputs(_, _)).WillByDefault(Return(inputs));
-        ON_CALL(intern_body, intern_body(_, _, _))
-            .WillByDefault(Return(dag_interned_body{.root = 30, .created = {{3, 30}}}));
+        ON_CALL(write_body, write_body(_, _, _))
+            .WillByDefault(Return(dag_written_body{.root = 30, .created = {{3, 30}}}));
         ON_CALL(redirect_usages, redirect_usages(_, _, _)).WillByDefault(Return(std::vector<node_id>{7, 6}));
         ON_CALL(replace_records, replace_records(_, _, _, _)).WillByDefault([](auto&&...) {
             std::vector<record> taken;
@@ -109,11 +109,11 @@ struct DagCutReplacerTest : public ::testing::Test {
 
 }
 
-TEST_F(DagCutReplacerTest, TheBodyIsInternedOnTheCutsInputsThenTheUsagesAreRedirectedThenWarmed) {
+TEST_F(DagCutReplacerTest, TheBodyIsWrittenOnTheCutsInputsThenTheUsagesAreRedirectedThenWarmed) {
     InSequence ordered;
     EXPECT_CALL(read_inputs, read_inputs(Ref(model), _)).WillOnce(Return(inputs));
-    EXPECT_CALL(intern_body, intern_body(Ref(*body), Ref(model), inputs))
-        .WillOnce(Return(dag_interned_body{.root = 30, .created = {{3, 30}}}));
+    EXPECT_CALL(write_body, write_body(Ref(*body), Ref(model), inputs))
+        .WillOnce(Return(dag_written_body{.root = 30, .created = {{3, 30}}}));
     EXPECT_CALL(redirect_usages, redirect_usages(Ref(model), usages, 30))
         .WillOnce(Return(std::vector<node_id>{7, 6}));
     EXPECT_CALL(warm_neighbourhood, warm_neighbourhood(Ref(model), 30));

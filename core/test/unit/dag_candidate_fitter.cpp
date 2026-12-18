@@ -31,7 +31,7 @@ struct MockFitColumns {
 };
 
 // One evaluation of the model under one trace record, in which nodes 7, 8 and 9 took 2, 3 and 5 steps. The plan frees
-// 7 and reuses 8; the trace record has 10 steps of slack, so the candidate may spend 10 + 2 + 3.
+// 7; the trace record has 10 steps of slack, so the candidate may spend 10 + 2.
 struct DagCandidateFitterTest : public ::testing::Test {
     NiceMock<MockDetectCycle> detect_cycle;
     NiceMock<MockPlanWrite> plan_write;
@@ -65,7 +65,7 @@ struct DagCandidateFitterTest : public ::testing::Test {
         ON_CALL(detect_cycle, detect_cycle(_, _)).WillByDefault(Return(false));
         ON_CALL(plan_write, plan_write(_, _, _))
             .WillByDefault(Return(dag_write_plan{
-                .added = 1, .freed = {7}, .reused = {8}, .helper_nodes_added = 0, .helper_nodes_freed = 0}));
+                .added = 1, .freed = {7}, .helper_nodes_added = 0, .helper_nodes_freed = 0}));
         ON_CALL(find_slack, find_slack(_)).WillByDefault(Return(10));
         ON_CALL(count_steps, count_steps(_)).WillByDefault([](const record& counted) { return counted.steps; });
         ON_CALL(fit_columns, fit_columns(_, _, _)).WillByDefault([](auto&&...) {
@@ -76,10 +76,10 @@ struct DagCandidateFitterTest : public ::testing::Test {
 
 }
 
-TEST_F(DagCandidateFitterTest, TheCandidateMaySpendTheSlackAndTheStepsOfTheNodesFreedAndReused) {
+TEST_F(DagCandidateFitterTest, TheCandidateMaySpendTheSlackAndTheStepsOfTheNodesFreed) {
     EXPECT_CALL(fit_columns, fit_columns(Ref(*candidate), Ref(traced.rows[0].seen), _))
         .WillOnce([](const function_definition&, const example_columns&, size_t& remaining_steps) {
-            EXPECT_EQ(remaining_steps, 15u);
+            EXPECT_EQ(remaining_steps, 12u);
             return std::optional<record>(record{.outputs = {true}, .steps = 1, .evaluations = {}});
         });
     const std::optional<replacement> fitted = sut.fit_candidate(traced, usages, candidate);

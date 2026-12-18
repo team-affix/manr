@@ -46,7 +46,7 @@ struct MockDraw {
 // the first node is drawn and kept, every node has the most heat, and the walk finds 4 nodes. A whole subtree is
 // taken below 100 thousandths and a node stops below 200; otherwise each child is taken with mean 800 over the child
 // count, out of 2000 for two children. The draws out of 1000 and 2000 come from `thousands` and `two_thousands` in
-// turn, 999 and 1999 (neither, and sever) once those run out. Every usage is taken below 300 thousandths.
+// turn, 999 and 1999 (neither, and sever) once those run out. Every usage of the root is taken.
 struct DagRandomCutMakerTest : public ::testing::Test {
     NiceMock<MockGetNodeCount> get_node_count;
     NiceMock<MockGetNode> get_node;
@@ -56,7 +56,7 @@ struct DagRandomCutMakerTest : public ::testing::Test {
     NiceMock<MockDraw> draw;
     dag_random_cut_maker<NiceMock<MockGetNodeCount>, NiceMock<MockGetNode>, NiceMock<MockGetHeat>,
                          NiceMock<MockGetUsages>, NiceMock<MockWalkNodes>, NiceMock<MockDraw>>
-        sut{get_node_count, get_node, get_heat, get_usages, walk_nodes, draw, 4, 100, 200, 800, 6, 300};
+        sut{get_node_count, get_node, get_heat, get_usages, walk_nodes, draw, 4, 100, 200, 800, 6};
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
     expression model{.parameter_count = 2,
@@ -116,24 +116,15 @@ TEST_F(DagRandomCutMakerTest, ANodeReachedByTwoPathsIsDecidedOnceTheFirstTimeItI
     EXPECT_EQ(made.cut, (cut{.expression = &model, .root = 1, .frontier = {3, 4}}));
 }
 
-TEST_F(DagRandomCutMakerTest, EveryUsageOfTheRootIsTakenUnderItsChance) {
-    thousands = {999, 999, 299};
+TEST_F(DagRandomCutMakerTest, EveryUsageOfTheRootIsTakenWithoutADraw) {
+    EXPECT_CALL(draw, draw(2)).Times(0);
     EXPECT_EQ(sut.make_cut(model).value().usages,
               (std::vector<dag_usage>{dag_usage{.parent = std::nullopt, .slot = 0},
                                       dag_usage{.parent = std::nullopt, .slot = 1}}));
 }
 
-TEST_F(DagRandomCutMakerTest, OtherwiseOneUsageIsDrawnAlike) {
-    thousands = {999, 999, 300};
-    EXPECT_CALL(draw, draw(2)).WillOnce(Return(1));
-    EXPECT_EQ(sut.make_cut(model).value().usages,
-              (std::vector<dag_usage>{dag_usage{.parent = std::nullopt, .slot = 1}}));
-}
-
-TEST_F(DagRandomCutMakerTest, ARootWithOneUsageTakesItWithoutADraw) {
+TEST_F(DagRandomCutMakerTest, ARootWithOneUsageTakesIt) {
     listed = {{&model, 2}};
     EXPECT_CALL(draw, draw(1)).WillOnce(Return(0));
-    thousands = {999, 999};
-    EXPECT_CALL(draw, draw(1000)).Times(2);
     EXPECT_EQ(sut.make_cut(model).value().usages, (std::vector<dag_usage>{dag_usage{.parent = 1, .slot = 0}}));
 }

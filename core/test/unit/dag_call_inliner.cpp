@@ -15,8 +15,8 @@ using ::testing::Ref;
 using ::testing::Return;
 using ::testing::ReturnRef;
 
-struct MockInternBody {
-    MOCK_METHOD(dag_interned_body, intern_body, (const expression&, expression&, const std::vector<node>&));
+struct MockWriteBody {
+    MOCK_METHOD(dag_written_body, write_body, (const expression&, expression&, const std::vector<dag_input>&));
 };
 struct MockGetUsages {
     MOCK_METHOD(const std::set<dag_usage>&, get_usages, (node_id), (const));
@@ -54,11 +54,11 @@ struct MockIndexColumns {
 };
 
 // The model over 1 = p0 and 5 = p1 reads 2 = h(1, 5), a call of the helper h(x, y) = g(x), whose nodes are 11 = p0,
-// 13 = p1 and 12 = g(11). Its body interns as node 30, created from 12; the call's usages are pointed at 30, freeing
+// 13 = p1 and 12 = g(11). Its body is written as node 30, created from 12; the call's usages are pointed at 30, freeing
 // the call and 5. In the one evaluation, under a trace record of 20 steps, the call's record owns the helper's
 // evaluation and counts 7 steps with it; the body's 12 took 1 step; and 5's record, dropped, 3.
 struct DagCallInlinerTest : public ::testing::Test {
-    NiceMock<MockInternBody> intern_body;
+    NiceMock<MockWriteBody> write_body;
     NiceMock<MockGetUsages> get_usages;
     NiceMock<MockRedirectUsages> redirect_usages;
     NiceMock<MockWarmNeighbourhood> warm_neighbourhood;
@@ -69,11 +69,11 @@ struct DagCallInlinerTest : public ::testing::Test {
     NiceMock<MockSetSteps> set_steps;
     NiceMock<MockUnindexColumns> unindex_columns;
     NiceMock<MockIndexColumns> index_columns;
-    dag_call_inliner<NiceMock<MockInternBody>, NiceMock<MockGetUsages>, NiceMock<MockRedirectUsages>,
+    dag_call_inliner<NiceMock<MockWriteBody>, NiceMock<MockGetUsages>, NiceMock<MockRedirectUsages>,
                      NiceMock<MockWarmNeighbourhood>, NiceMock<MockListEvaluations>, NiceMock<MockReplaceRecords>,
                      NiceMock<MockCountSteps>, NiceMock<MockGetSteps>, NiceMock<MockSetSteps>,
                      NiceMock<MockUnindexColumns>, NiceMock<MockIndexColumns>>
-        sut{intern_body, get_usages, redirect_usages, warm_neighbourhood, list_evaluations, replace_records,
+        sut{write_body, get_usages, redirect_usages, warm_neighbourhood, list_evaluations, replace_records,
             count_steps, get_steps,  set_steps,       unindex_columns,    index_columns};
     std::shared_ptr<const function_definition> g = std::make_shared<const function_definition>(
         function_definition{.name = "g", .parameter_count = 1, .callable = {}, .expression = nullptr});
@@ -85,7 +85,7 @@ struct DagCallInlinerTest : public ::testing::Test {
     evaluation evaluated{.expression = nullptr, .arguments = {}, .records = {}, .owners = {2}};
     record root{.outputs = {}, .steps = 0, .evaluations = {}};
     std::set<dag_usage> usages{dag_usage{.parent = std::nullopt, .slot = 0}};
-    std::vector<node> arguments{node{.content = node::param{.index = 0}}, node{.content = node::param{.index = 1}}};
+    std::vector<dag_input> arguments{dag_input{.source = node_id{1}}, dag_input{.source = node_id{5}}};
 
     void SetUp() override {
         body->nodes.emplace(11, node{.content = node::param{.index = 0}});
@@ -101,8 +101,8 @@ struct DagCallInlinerTest : public ::testing::Test {
         evaluated.records.emplace(2, std::move(call));
         ON_CALL(list_evaluations, list_evaluations(_))
             .WillByDefault(Return(std::vector<std::pair<evaluation*, record*>>{{&evaluated, &root}}));
-        ON_CALL(intern_body, intern_body(_, _, _))
-            .WillByDefault(Return(dag_interned_body{.root = 30, .created = {{12, 30}}}));
+        ON_CALL(write_body, write_body(_, _, _))
+            .WillByDefault(Return(dag_written_body{.root = 30, .created = {{12, 30}}}));
         ON_CALL(get_usages, get_usages(2)).WillByDefault(ReturnRef(usages));
         ON_CALL(redirect_usages, redirect_usages(_, _, _)).WillByDefault(Return(std::vector<node_id>{2, 5}));
         ON_CALL(replace_records, replace_records(_, _, _, _)).WillByDefault([](auto&&...) {
@@ -119,12 +119,12 @@ struct DagCallInlinerTest : public ::testing::Test {
 
 }
 
-TEST_F(DagCallInlinerTest, TheBodyIsInternedOnTheCallsChildrenThenTheCallsUsagesArePointedAtItThenWarmed) {
+TEST_F(DagCallInlinerTest, TheBodyIsWrittenOnTheCallsChildrenThenTheCallsUsagesArePointedAtItThenWarmed) {
     InSequence ordered;
     EXPECT_CALL(list_evaluations, list_evaluations(&model))
         .WillOnce(Return(std::vector<std::pair<evaluation*, record*>>{{&evaluated, &root}}));
-    EXPECT_CALL(intern_body, intern_body(Ref(*body), Ref(model), arguments))
-        .WillOnce(Return(dag_interned_body{.root = 30, .created = {{12, 30}}}));
+    EXPECT_CALL(write_body, write_body(Ref(*body), Ref(model), arguments))
+        .WillOnce(Return(dag_written_body{.root = 30, .created = {{12, 30}}}));
     EXPECT_CALL(redirect_usages,
                 redirect_usages(Ref(model), std::vector<dag_usage>(usages.begin(), usages.end()), 30))
         .WillOnce(Return(std::vector<node_id>{2, 5}));
@@ -161,7 +161,7 @@ TEST_F(DagCallInlinerTest, TheCreatedNodesAreKeyedOverTheEvaluationsAfterTheReco
 
 TEST_F(DagCallInlinerTest, ACallOfAPrimitiveIsNotInlinedAndNothingChanges) {
     model.nodes.emplace(3, node{.content = node::call{.definition = g, .children = {1}}});
-    EXPECT_CALL(intern_body, intern_body(_, _, _)).Times(0);
+    EXPECT_CALL(write_body, write_body(_, _, _)).Times(0);
     EXPECT_CALL(redirect_usages, redirect_usages(_, _, _)).Times(0);
     EXPECT_FALSE(sut.try_inline_call(model, 3));
 }

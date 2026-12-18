@@ -19,7 +19,7 @@
 #include "infrastructure/cut_reader.hpp"
 #include "infrastructure/cut_row_deduplicator.hpp"
 #include "infrastructure/cycle_detector.hpp"
-#include "infrastructure/dag_body_interner.hpp"
+#include "infrastructure/dag_body_writer.hpp"
 #include "infrastructure/dag_call_indexer.hpp"
 #include "infrastructure/dag_call_inliner.hpp"
 #include "infrastructure/dag_call_unindexer.hpp"
@@ -50,9 +50,9 @@
 #include "infrastructure/dag_move_acceptor.hpp"
 #include "infrastructure/dag_neighbourhood_warmer.hpp"
 #include "infrastructure/dag_node_freer.hpp"
-#include "infrastructure/dag_node_interner.hpp"
 #include "infrastructure/dag_node_merger.hpp"
 #include "infrastructure/dag_node_walker.hpp"
+#include "infrastructure/dag_node_writer.hpp"
 #include "infrastructure/dag_partner_finder.hpp"
 #include "infrastructure/dag_random_cut_maker.hpp"
 #include "infrastructure/dag_record_dropper.hpp"
@@ -60,7 +60,6 @@
 #include "infrastructure/dag_region_finder.hpp"
 #include "infrastructure/dag_syntax_store.hpp"
 #include "infrastructure/dag_synthesis_perturber.hpp"
-#include "infrastructure/dag_term_writer.hpp"
 #include "infrastructure/dag_tracing_evaluator.hpp"
 #include "infrastructure/dag_usage_redirector.hpp"
 #include "infrastructure/dag_write_planner.hpp"
@@ -103,11 +102,13 @@
 #include "synthesizers/boolean_tabled_helper_synthesizer.hpp"
 #include "value_objects/richter_dag_settings.hpp"
 
-// The Richter solver over bits on shared syntax, stage one: every expression is an interned graph in which equal
-// syntax is one node, and the size is its distinct nodes. The search makes cut replacements only, each in place of
-// one usage of the cut's root or all of them; no laws and no helper moves yet. The primitives are `and`, `or`, `xor`,
-// `not`, `true` and `false`; the start model is the smallest that the registered synthesizers propose for each output
-// bit, the bits sharing what they have in common; the synthesizers are those of the tabled solver. Constituents are
+// The Richter solver over bits on shared syntax: every expression is a graph in which a node may have several parents,
+// counted once in the size. Nothing is interned: equal syntax is shared only where a move made it so, by a merge of
+// two nodes with equal bits, by inlining a call whose param is read twice, or by a candidate reading an edge twice. A
+// cut replacement takes every usage of the cut's root, and a node of the cut that a parent outside it uses stays. The
+// search makes every move of the tree's search, and merges. The primitives are `and`, `or`, `xor`, `not`, `true` and
+// `false`; the start model is the smallest that the registered synthesizers propose for each output bit, a tree for
+// each; the synthesizers are those of the tabled solver. Constituents are
 // declared in dependency order.
 struct richter_dag_manifest {
     using definition_t = std::shared_ptr<const function_definition>;
@@ -133,11 +134,11 @@ struct richter_dag_manifest {
     struct evaluation_lister_t : dag_evaluation_lister<trace, evaluation_finder> {
         using dag_evaluation_lister<trace, evaluation_finder>::dag_evaluation_lister;
     };
-    struct expression_lister_t : dag_expression_lister<dag_syntax_store, dag_syntax_store, dag_syntax_store> {
-        using dag_expression_lister<dag_syntax_store, dag_syntax_store, dag_syntax_store>::dag_expression_lister;
+    struct expression_lister_t : dag_expression_lister<dag_syntax_store, dag_syntax_store> {
+        using dag_expression_lister<dag_syntax_store, dag_syntax_store>::dag_expression_lister;
     };
-    struct expression_unlister_t : dag_expression_unlister<dag_syntax_store, dag_syntax_store, dag_syntax_store> {
-        using dag_expression_unlister<dag_syntax_store, dag_syntax_store, dag_syntax_store>::dag_expression_unlister;
+    struct expression_unlister_t : dag_expression_unlister<dag_syntax_store, dag_syntax_store> {
+        using dag_expression_unlister<dag_syntax_store, dag_syntax_store>::dag_expression_unlister;
     };
     struct call_indexer_t
         : dag_call_indexer<dag_syntax_store, dag_syntax_store, dag_syntax_store, expression_lister_t> {
@@ -155,26 +156,17 @@ struct richter_dag_manifest {
     struct column_unindexer_t : dag_column_unindexer<dag_column_store, dag_column_store> {
         using dag_column_unindexer<dag_column_store, dag_column_store>::dag_column_unindexer;
     };
-    struct node_interner_t
-        : dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                            call_indexer_t> {
-        using dag_node_interner<dag_syntax_store, id_maker, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                                call_indexer_t>::dag_node_interner;
+    struct node_writer_t : dag_node_writer<id_maker, dag_syntax_store, dag_syntax_store, call_indexer_t> {
+        using dag_node_writer<id_maker, dag_syntax_store, dag_syntax_store, call_indexer_t>::dag_node_writer;
     };
-    struct node_freer_t
-        : dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                         dag_syntax_store> {
-        using dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                             dag_syntax_store>::dag_node_freer;
+    struct node_freer_t : dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store> {
+        using dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store>::dag_node_freer;
     };
-    struct usage_redirector_t
-        : dag_usage_redirector<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                               dag_syntax_store, node_freer_t> {
-        using dag_usage_redirector<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                                   dag_syntax_store, dag_syntax_store, node_freer_t>::dag_usage_redirector;
+    struct usage_redirector_t : dag_usage_redirector<dag_syntax_store, dag_syntax_store, node_freer_t> {
+        using dag_usage_redirector<dag_syntax_store, dag_syntax_store, node_freer_t>::dag_usage_redirector;
     };
-    struct body_interner_t : dag_body_interner<node_interner_t> {
-        using dag_body_interner<node_interner_t>::dag_body_interner;
+    struct body_writer_t : dag_body_writer<node_writer_t> {
+        using dag_body_writer<node_writer_t>::dag_body_writer;
     };
     struct neighbourhood_warmer_t : dag_neighbourhood_warmer<dag_syntax_store, dag_syntax_store> {
         using dag_neighbourhood_warmer<dag_syntax_store, dag_syntax_store>::dag_neighbourhood_warmer;
@@ -191,10 +183,8 @@ struct richter_dag_manifest {
     struct cascade_planner_t : dag_cascade_planner<dag_syntax_store, dag_syntax_store> {
         using dag_cascade_planner<dag_syntax_store, dag_syntax_store>::dag_cascade_planner;
     };
-    struct write_planner_t
-        : dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store, cascade_planner_t> {
-        using dag_write_planner<dag_input_reader, dag_syntax_store, dag_syntax_store,
-                                cascade_planner_t>::dag_write_planner;
+    struct write_planner_t : dag_write_planner<dag_input_reader, dag_syntax_store, cascade_planner_t> {
+        using dag_write_planner<dag_input_reader, dag_syntax_store, cascade_planner_t>::dag_write_planner;
     };
     struct gain_finder_t : dag_gain_finder<write_planner_t> {
         using dag_gain_finder<write_planner_t>::dag_gain_finder;
@@ -208,9 +198,9 @@ struct richter_dag_manifest {
         using dag_record_replacer<dag_record_dropper>::dag_record_replacer;
     };
     struct cut_replacer_t
-        : dag_cut_replacer<dag_input_reader, body_interner_t, usage_redirector_t, neighbourhood_warmer_t,
+        : dag_cut_replacer<dag_input_reader, body_writer_t, usage_redirector_t, neighbourhood_warmer_t,
                            record_replacer_t, step_counter, trace, trace, column_unindexer_t, column_indexer_t> {
-        using dag_cut_replacer<dag_input_reader, body_interner_t, usage_redirector_t, neighbourhood_warmer_t,
+        using dag_cut_replacer<dag_input_reader, body_writer_t, usage_redirector_t, neighbourhood_warmer_t,
                                record_replacer_t, step_counter, trace, trace, column_unindexer_t,
                                column_indexer_t>::dag_cut_replacer;
     };
@@ -237,9 +227,6 @@ struct richter_dag_manifest {
     };
     struct term_writer_t : term_writer<id_maker> {
         using term_writer<id_maker>::term_writer;
-    };
-    struct dag_term_writer_t : dag_term_writer<id_maker> {
-        using dag_term_writer<id_maker>::dag_term_writer;
     };
     struct term_reader_t : term_reader<subtree_reader> {
         using term_reader<subtree_reader>::term_reader;
@@ -272,10 +259,9 @@ struct richter_dag_manifest {
     };
     struct model_synthesizer_t
         : model_synthesizer<example_deduplicator, candidate_collector_t, example_transposer, column_fitter,
-                            size_counter_t, term_reader_t, dag_term_writer_t, definition_maker_t> {
+                            size_counter_t, term_reader_t, term_writer_t, definition_maker_t> {
         using model_synthesizer<example_deduplicator, candidate_collector_t, example_transposer, column_fitter,
-                                size_counter_t, term_reader_t, dag_term_writer_t,
-                                definition_maker_t>::model_synthesizer;
+                                size_counter_t, term_reader_t, term_writer_t, definition_maker_t>::model_synthesizer;
     };
     struct synthesis_perturber_t
         : dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator, candidate_collector_t,
@@ -288,10 +274,10 @@ struct richter_dag_manifest {
     };
     struct cut_extractor_t
         : dag_cut_extractor<region_finder_t, signature_finder, dag_syntax_store, evaluation_lister_t, step_counter,
-                            slack_finder_t, cut_copier_t, node_interner_t, usage_redirector_t, neighbourhood_warmer_t,
-                            column_unindexer_t, trace, trace, column_indexer_t> {
+                            slack_finder_t, cut_copier_t, dag_input_reader, node_writer_t, usage_redirector_t,
+                            neighbourhood_warmer_t, column_unindexer_t, trace, trace, column_indexer_t> {
         using dag_cut_extractor<region_finder_t, signature_finder, dag_syntax_store, evaluation_lister_t, step_counter,
-                                slack_finder_t, cut_copier_t, node_interner_t, usage_redirector_t,
+                                slack_finder_t, cut_copier_t, dag_input_reader, node_writer_t, usage_redirector_t,
                                 neighbourhood_warmer_t, column_unindexer_t, trace, trace,
                                 column_indexer_t>::dag_cut_extractor;
     };
@@ -323,10 +309,10 @@ struct richter_dag_manifest {
         using helper_perturber<helper_reuser_t, helper_creator_t, random_source>::helper_perturber;
     };
     struct call_inliner_t
-        : dag_call_inliner<body_interner_t, dag_syntax_store, usage_redirector_t, neighbourhood_warmer_t,
+        : dag_call_inliner<body_writer_t, dag_syntax_store, usage_redirector_t, neighbourhood_warmer_t,
                            evaluation_lister_t, record_replacer_t, step_counter, trace, trace, column_unindexer_t,
                            column_indexer_t> {
-        using dag_call_inliner<body_interner_t, dag_syntax_store, usage_redirector_t, neighbourhood_warmer_t,
+        using dag_call_inliner<body_writer_t, dag_syntax_store, usage_redirector_t, neighbourhood_warmer_t,
                                evaluation_lister_t, record_replacer_t, step_counter, trace, trace, column_unindexer_t,
                                column_indexer_t>::dag_call_inliner;
     };
@@ -415,10 +401,10 @@ struct richter_dag_manifest {
     dag_column_hasher column_hasher_;
     column_indexer_t column_indexer_;
     column_unindexer_t column_unindexer_;
-    node_interner_t node_interner_;
+    node_writer_t node_writer_;
     node_freer_t node_freer_;
     usage_redirector_t usage_redirector_;
-    body_interner_t body_interner_;
+    body_writer_t body_writer_;
     neighbourhood_warmer_t neighbourhood_warmer_;
     node_cooler_t node_cooler_;
     model_indexer_t model_indexer_;
@@ -434,7 +420,6 @@ struct richter_dag_manifest {
     expression_finder expression_finder_;
     size_counter_t size_counter_;
     term_writer_t term_writer_;
-    dag_term_writer_t dag_term_writer_;
     subtree_reader subtree_reader_;
     term_reader_t term_reader_;
     vocabulary_store vocabulary_store_;

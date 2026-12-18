@@ -55,7 +55,7 @@ struct MockDraw {
 
 // Ten nodes are listed; the draw of 4 gives node 5 of the model, whose partners are 3 and 8. Node 5 is read by 9 and
 // 4; the partner 8 reaches 4, so a usage under 4 would make a cycle. The model is evaluated once. Draws are 0 unless a
-// test says otherwise, so the drawn node is the one at 0, which is 5 too, its first partner 3 is chosen, and every
+// test says otherwise, so the drawn node is the one at 0, which is 5 too, and its first partner 3 is chosen. Every
 // usage is taken. The cascade frees 5 and 6, and the move is accepted.
 struct DagMergePerturberTest : public ::testing::Test {
     NiceMock<MockGetNodeCount> get_node_count;
@@ -73,8 +73,7 @@ struct DagMergePerturberTest : public ::testing::Test {
                         NiceMock<MockPlanCascade>, NiceMock<MockAcceptMove>, NiceMock<MockMergeNodes>,
                         NiceMock<MockDraw>>
         sut{get_node_count, get_node,     list_evaluations, find_partners, get_usages,
-            walk_nodes,     plan_cascade, accept_move,      merge_nodes,   draw,
-            500};
+            walk_nodes,     plan_cascade, accept_move,      merge_nodes,   draw};
     expression model{.parameter_count = 1, .roots = {9}, .nodes = {}};
     evaluation evaluated{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     record root{.outputs = {}, .steps = 0, .evaluations = {}};
@@ -103,31 +102,21 @@ struct DagMergePerturberTest : public ::testing::Test {
 
 }
 
-TEST_F(DagMergePerturberTest, ANodeIsDrawnThenAPartnerThenWhetherEveryUsageGoes) {
+TEST_F(DagMergePerturberTest, ANodeIsDrawnThenAPartnerAndEveryUsageGoes) {
     InSequence ordered;
     EXPECT_CALL(draw, draw(10u)).WillOnce(Return(4));
     EXPECT_CALL(get_node, get_node(4)).WillOnce(Return(std::make_pair(&model, node_id{5})));
     EXPECT_CALL(find_partners, find_partners(Ref(model), 5, std::vector<evaluation*>{&evaluated}))
         .WillOnce(Return(std::vector<node_id>{3, 8}));
     EXPECT_CALL(draw, draw(2u)).WillOnce(Return(0));
-    EXPECT_CALL(draw, draw(1000u)).WillOnce(Return(0));
     EXPECT_CALL(merge_nodes, merge_nodes(Ref(model), std::vector<dag_usage>{under_four, under_nine}, 3, _));
     EXPECT_TRUE(sut.perturb_merge(model));
 }
 
-TEST_F(DagMergePerturberTest, ADrawAtThePermilleTakesOneUsageDrawnAlike) {
+TEST_F(DagMergePerturberTest, NoDrawChoosesWhichUsagesGo) {
     EXPECT_CALL(draw, draw(_)).Times(AnyNumber());
-    EXPECT_CALL(draw, draw(1000u)).WillOnce(Return(500));
-    EXPECT_CALL(draw, draw(2u)).WillOnce(Return(0)).WillOnce(Return(1));
-    EXPECT_CALL(merge_nodes, merge_nodes(_, std::vector<dag_usage>{under_nine}, 3, _));
-    sut.perturb_merge(model);
-}
-
-TEST_F(DagMergePerturberTest, ANodeWithOneUsageTakesItWithNoDraw) {
-    EXPECT_CALL(draw, draw(_)).Times(AnyNumber());
-    ON_CALL(get_usages, get_usages(5)).WillByDefault(ReturnRef(one_usage));
     EXPECT_CALL(draw, draw(1000u)).Times(0);
-    EXPECT_CALL(merge_nodes, merge_nodes(_, std::vector<dag_usage>{under_nine}, 3, _));
+    EXPECT_CALL(merge_nodes, merge_nodes(_, std::vector<dag_usage>{under_four, under_nine}, 3, _));
     sut.perturb_merge(model);
 }
 

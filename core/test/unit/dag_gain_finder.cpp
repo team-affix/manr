@@ -34,14 +34,14 @@ struct DagGainFinderTest : public ::testing::Test {
 TEST_F(DagGainFinderTest, TheGainIsTheNodesFreedLessThoseAddedCountingTheHelpersBroughtAndFreed) {
     EXPECT_CALL(plan_write, plan_write(Ref(traced), usages, Ref(candidate)))
         .WillOnce(Return(dag_write_plan{
-            .added = 2, .freed = {4, 5, 6}, .reused = {7}, .helper_nodes_added = 3, .helper_nodes_freed = 5}));
+            .added = 2, .freed = {4, 5, 6}, .helper_nodes_added = 3, .helper_nodes_freed = 5}));
     EXPECT_EQ(sut.find_gain(traced, usages, candidate), std::optional<long long>(3));
 }
 
 TEST_F(DagGainFinderTest, AWriteThatGrowsTheModelHasANegativeGain) {
     ON_CALL(plan_write, plan_write(_, _, _))
         .WillByDefault(Return(dag_write_plan{
-            .added = 1, .freed = {}, .reused = {}, .helper_nodes_added = 4, .helper_nodes_freed = 0}));
+            .added = 1, .freed = {}, .helper_nodes_added = 4, .helper_nodes_freed = 0}));
     EXPECT_EQ(sut.find_gain(traced, usages, candidate), std::optional<long long>(-5));
 }
 

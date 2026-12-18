@@ -16,17 +16,13 @@
 #include "value_objects/node.hpp"
 #include "value_objects/node_id.hpp"
 
-// What shared syntax keeps so that no move walks the model: for each expression the model reaches, the node holding
-// each content (no two nodes of one expression have the same content); for every listed node, its usages (the edges
-// into it) and its heat, how likely it is to root a cut; every listed node in one list to draw from, and every call of a
-// helper in another, each in no order but arrival, an entry leaving by the last one taking its place; and for each
-// expression how many listed calls reach it (its callers), with the helpers listed in the order they came. A listed node
-// with no usage is freed by whoever wrote it.
+// What shared syntax keeps so that no move walks the model: for every listed node, its usages (the edges into it, so
+// how many parents share it) and its heat, how likely it is to root a cut; every listed node in one list to draw from,
+// and every call of a helper in another, each in no order but arrival, an entry leaving by the last one taking its
+// place; and for each expression how many listed calls reach it (its callers), with the helpers listed in the order
+// they came. A listed node with no usage is freed by whoever wrote it.
 struct dag_syntax_store {
     dag_syntax_store();
-    std::optional<node_id> find_node(const expression* e, const node& content) const;
-    void insert_content(const expression* e, const node& content, node_id id);
-    void erase_content(const expression* e, const node& content);
     size_t get_node_count() const;
     std::pair<expression*, node_id> get_node(size_t index) const;
     bool has_node(node_id id) const;
@@ -45,11 +41,9 @@ struct dag_syntax_store {
     void set_callers(const expression* e, size_t callers, std::shared_ptr<const function_definition> definition);
     const std::vector<std::shared_ptr<const function_definition>>& get_helpers() const;
 private:
-    using contents_t = std::map<node, node_id>;
     using list_t = std::vector<std::pair<expression*, node_id>>;
     using positions_t = std::unordered_map<node_id, size_t>;
 
-    std::unordered_map<const expression*, contents_t> contents_;
     list_t nodes_;
     std::vector<size_t> heats_;
     positions_t positions_;

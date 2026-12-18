@@ -9,30 +9,13 @@
 
 namespace {
 
-// Two expressions, and the contents of a param and a call.
+// Two expressions.
 struct DagSyntaxStoreTest : public ::testing::Test {
     dag_syntax_store sut;
     expression first{.parameter_count = 1, .roots = {}, .nodes = {}};
     expression second{.parameter_count = 1, .roots = {}, .nodes = {}};
-    std::shared_ptr<const function_definition> named = std::make_shared<const function_definition>(
-        function_definition{.name = "f", .parameter_count = 1, .callable = {}, .expression = nullptr});
-    node param{.content = node::param{.index = 0}};
-    node call{.content = node::call{.definition = named, .children = {1}}};
 };
 
-}
-
-TEST_F(DagSyntaxStoreTest, AContentIsFoundInTheExpressionItWasInsertedIn) {
-    sut.insert_content(&first, call, 2);
-    EXPECT_EQ(sut.find_node(&first, call), std::optional<node_id>(2));
-    EXPECT_EQ(sut.find_node(&second, call), std::nullopt);
-    EXPECT_EQ(sut.find_node(&first, param), std::nullopt);
-}
-
-TEST_F(DagSyntaxStoreTest, AnErasedContentIsFoundNoMore) {
-    sut.insert_content(&first, call, 2);
-    sut.erase_content(&first, call);
-    EXPECT_EQ(sut.find_node(&first, call), std::nullopt);
 }
 
 TEST_F(DagSyntaxStoreTest, AListedNodeIsDrawnByItsPositionAndStartsCold) {
@@ -119,11 +102,6 @@ TEST_F(DagSyntaxStoreTest, AHelperIsListedWhileItHasCallersAndTheModelNever) {
 }
 
 #ifdef DEBUG
-TEST_F(DagSyntaxStoreTest, AContentInsertedTwiceIsRejected) {
-    sut.insert_content(&first, call, 2);
-    EXPECT_THROW(sut.insert_content(&first, call, 3), std::logic_error);
-}
-
 TEST_F(DagSyntaxStoreTest, ANodeStillUsedCannotBeErased) {
     sut.insert_node(&first, 1);
     sut.insert_usage(1, dag_usage{.parent = std::nullopt, .slot = 0});

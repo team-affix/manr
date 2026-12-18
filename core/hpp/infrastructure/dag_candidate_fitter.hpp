@@ -17,9 +17,9 @@
 
 // Shows that a candidate can replace a cut of shared syntax, without touching the model: the candidate is called on
 // what the cut saw in every row, all the rows of one evaluation at once, and must give what the cut gave. Each trace
-// record has one counter for all of its rows: its slack, plus the steps the write would free there, plus the steps of
-// the existing nodes the candidate's would be, which its call charges again although the write keeps them; so the
-// candidate may spend no more than the write leaves room for. The cut is in the model, which nothing calls, so the
+// record has one counter for all of its rows: its slack, plus the steps the write would free there; so the candidate
+// may spend no more than the write leaves room for. A node of the cut that other parents keep is not freed, so its
+// steps are not refunded. The cut is in the model, which nothing calls, so the
 // candidate's calls never evaluate it again. Returns nothing if the candidate has the wrong number of inputs, would
 // make a cycle, cannot be written, disagrees anywhere, or runs out of steps.
 template<typename IDetectCycle, typename IPlanWrite, typename IFindSlack, typename ICountSteps, typename IFitColumns>
@@ -66,8 +66,6 @@ std::optional<replacement> DAG_CANDIDATE_FITTER::fit_candidate(
         if (counter.second) counter.first->second = find_slack_.find_slack(*row.trace_record);
         for (const node_id freed : planned.value().freed)
             counter.first->second += count_steps_.count_steps(row.evaluation->records.at(freed));
-        for (const node_id reused : planned.value().reused)
-            counter.first->second += count_steps_.count_steps(row.evaluation->records.at(reused));
     }
     replacement fitted{.cut = traced.cut, .region = traced.region, .candidate = std::move(candidate), .rows = {}};
     for (const cut_row& row : traced.rows) {

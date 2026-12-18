@@ -15,6 +15,7 @@
 #include "value_objects/copied_cut.hpp"
 #include "value_objects/cut.hpp"
 #include "value_objects/cut_region.hpp"
+#include "value_objects/dag_input.hpp"
 #include "value_objects/dag_usage.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
@@ -25,8 +26,9 @@
 #include "debug_assert.hpp"
 
 // Extracts a cut of shared syntax into a helper, with no evaluation: a law, the mirror image of inlining a call. The
-// cut is copied into a new helper whose params are the cut's inputs, a call of it on those inputs is interned (with a
-// param node for each argument of the expression, if the cut reads them), and every usage of the cut's root is pointed
+// cut is copied into a new helper whose params are the cut's inputs, a call of it on those inputs is written (each
+// argument of the expression, if the cut reads them, read by a param node of the interior, which stays, or a new one),
+// and every usage of the cut's root is pointed
 // at the call, so the interior is freed. Only a cut whose interior nothing outside it uses is extracted, leaves aside:
 // a param, or a call of a primitive with no children, may be used elsewhere too, and stays there while the helper has
 // its own copy. In every evaluation of the expression, the freed interior's records move into a new evaluation of the
@@ -36,15 +38,16 @@
 // Returns the helper's definition, or null, changing nothing, when the interior is used outside the cut or a trace
 // record does not have the steps the extraction adds.
 template<typename IFindRegion, typename IFindSignature, typename IGetUsages, typename IListEvaluations,
-         typename ICountSteps, typename IFindSlack, typename ICopyCut, typename IInternNode, typename IRedirectUsages,
-         typename IWarmNeighbourhood, typename IUnindexColumns, typename IGetSteps, typename ISetSteps,
-         typename IIndexColumns>
+         typename ICountSteps, typename IFindSlack, typename ICopyCut, typename IReadInputs, typename IWriteNode,
+         typename IRedirectUsages, typename IWarmNeighbourhood, typename IUnindexColumns, typename IGetSteps,
+         typename ISetSteps, typename IIndexColumns>
 struct dag_cut_extractor {
     dag_cut_extractor(IFindRegion& find_region, IFindSignature& find_signature, IGetUsages& get_usages,
                       IListEvaluations& list_evaluations, ICountSteps& count_steps, IFindSlack& find_slack,
-                      ICopyCut& copy_cut, IInternNode& intern_node, IRedirectUsages& redirect_usages,
-                      IWarmNeighbourhood& warm_neighbourhood, IUnindexColumns& unindex_columns, IGetSteps& get_steps,
-                      ISetSteps& set_steps, IIndexColumns& index_columns);
+                      ICopyCut& copy_cut, IReadInputs& read_inputs, IWriteNode& write_node,
+                      IRedirectUsages& redirect_usages, IWarmNeighbourhood& warm_neighbourhood,
+                      IUnindexColumns& unindex_columns, IGetSteps& get_steps, ISetSteps& set_steps,
+                      IIndexColumns& index_columns);
     std::shared_ptr<const function_definition> try_extract_cut(const cut& extracted, std::string name);
 private:
     using set_t = std::unordered_set<node_id>;
@@ -56,7 +59,8 @@ private:
     ICountSteps& count_steps_;
     IFindSlack& find_slack_;
     ICopyCut& copy_cut_;
-    IInternNode& intern_node_;
+    IReadInputs& read_inputs_;
+    IWriteNode& write_node_;
     IRedirectUsages& redirect_usages_;
     IWarmNeighbourhood& warm_neighbourhood_;
     IUnindexColumns& unindex_columns_;
@@ -67,19 +71,20 @@ private:
 
 #define DAG_CUT_EXTRACTOR_TEMPLATE                                                                                   \
     template<typename IFindRegion, typename IFindSignature, typename IGetUsages, typename IListEvaluations,          \
-             typename ICountSteps, typename IFindSlack, typename ICopyCut, typename IInternNode,                     \
-             typename IRedirectUsages, typename IWarmNeighbourhood, typename IUnindexColumns, typename IGetSteps,     \
-             typename ISetSteps, typename IIndexColumns>
+             typename ICountSteps, typename IFindSlack, typename ICopyCut, typename IReadInputs,                     \
+             typename IWriteNode, typename IRedirectUsages, typename IWarmNeighbourhood, typename IUnindexColumns,   \
+             typename IGetSteps, typename ISetSteps, typename IIndexColumns>
 #define DAG_CUT_EXTRACTOR                                                                                            \
     dag_cut_extractor<IFindRegion, IFindSignature, IGetUsages, IListEvaluations, ICountSteps, IFindSlack, ICopyCut,  \
-                      IInternNode, IRedirectUsages, IWarmNeighbourhood, IUnindexColumns, IGetSteps, ISetSteps,       \
-                      IIndexColumns>
+                      IReadInputs, IWriteNode, IRedirectUsages, IWarmNeighbourhood, IUnindexColumns, IGetSteps,      \
+                      ISetSteps, IIndexColumns>
 
 DAG_CUT_EXTRACTOR_TEMPLATE
 DAG_CUT_EXTRACTOR::dag_cut_extractor(IFindRegion& find_region, IFindSignature& find_signature,
                                      IGetUsages& get_usages, IListEvaluations& list_evaluations,
                                      ICountSteps& count_steps, IFindSlack& find_slack, ICopyCut& copy_cut,
-                                     IInternNode& intern_node, IRedirectUsages& redirect_usages,
+                                     IReadInputs& read_inputs, IWriteNode& write_node,
+                                     IRedirectUsages& redirect_usages,
                                      IWarmNeighbourhood& warm_neighbourhood, IUnindexColumns& unindex_columns,
                                      IGetSteps& get_steps, ISetSteps& set_steps, IIndexColumns& index_columns)
     : find_region_(find_region)
@@ -89,7 +94,8 @@ DAG_CUT_EXTRACTOR::dag_cut_extractor(IFindRegion& find_region, IFindSignature& f
     , count_steps_(count_steps)
     , find_slack_(find_slack)
     , copy_cut_(copy_cut)
-    , intern_node_(intern_node)
+    , read_inputs_(read_inputs)
+    , write_node_(write_node)
     , redirect_usages_(redirect_usages)
     , warm_neighbourhood_(warm_neighbourhood)
     , unindex_columns_(unindex_columns)
@@ -125,17 +131,21 @@ std::shared_ptr<const function_definition> DAG_CUT_EXTRACTOR::try_extract_cut(co
         if (find_slack_.find_slack(*root) < steps) return nullptr;
     const function_signature signature = find_signature_.find_signature(extracted, region);
     const copied_cut made = copy_cut_.copy_cut(extracted, region, signature, std::move(name));
-    std::vector<node_id> children = region.edges;
+    std::vector<node_id> children;
     std::vector<std::pair<node_id, size_t>> made_params;
-    const size_t argument_count = region.reads_arguments ? e.parameter_count : 0;
-    for (size_t index = 0; index < argument_count; ++index) {
-        const auto [param_node, created] = intern_node_.intern_node(e, node{.content = node::param{.index = index}});
+    for (const dag_input& input : read_inputs_.read_inputs(e, region)) {
+        if (const node_id* const shared = std::get_if<node_id>(&input.source)) {
+            children.push_back(*shared);
+            continue;
+        }
+        const node::param param = std::get<node::param>(input.source);
+        const node_id param_node = write_node_.write_node(e, node{.content = param});
         children.push_back(param_node);
-        if (created) made_params.emplace_back(param_node, index);
+        made_params.emplace_back(param_node, param.index);
     }
-    const auto [call_node, call_created] =
-        intern_node_.intern_node(e, node{.content = node::call{.definition = made.helper, .children = children}});
-    DEBUG_ASSERT(call_created);
+    const size_t argument_count = region.reads_arguments ? e.parameter_count : 0;
+    const node_id call_node =
+        write_node_.write_node(e, node{.content = node::call{.definition = made.helper, .children = children}});
     const std::set<dag_usage>& usages = get_usages_.get_usages(extracted.root);
     const std::vector<node_id> freed =
         redirect_usages_.redirect_usages(e, std::vector<dag_usage>(usages.begin(), usages.end()), call_node);

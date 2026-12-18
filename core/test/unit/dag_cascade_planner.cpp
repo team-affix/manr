@@ -38,7 +38,7 @@ struct DagCascadePlannerTest : public ::testing::Test {
     expression e{.parameter_count = 1, .roots = {5}, .nodes = {}};
     std::map<node_id, std::set<dag_usage>> usages;
     dag_simulation simulated{.usage_changes = {}, .callers = {}};
-    dag_write_plan planned{.added = 0, .freed = {}, .reused = {}, .helper_nodes_added = 0, .helper_nodes_freed = 0};
+    dag_write_plan planned{.added = 0, .freed = {}, .helper_nodes_added = 0, .helper_nodes_freed = 0};
 
     void SetUp() override {
         body->nodes.emplace(1, node{.content = node::param{.index = 0}});

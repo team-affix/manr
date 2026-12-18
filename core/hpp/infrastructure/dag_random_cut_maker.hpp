@@ -17,22 +17,22 @@
 #include "value_objects/node.hpp"
 #include "debug_assert.hpp"
 
-// Makes a random cut of shared syntax as the tree's cut maker does, and chooses which usages of its root it takes. Its
+// Makes a random cut of shared syntax as the tree's cut maker does, taking every usage of its root. Its
 // root is a node drawn from the list of what the model reaches, every one as likely, and kept with chance the number
 // of distinct nodes below it, up to a cap, over the cap, times its heat over the most, else another is drawn. The cut
 // grows down from the root: at each node it takes in, it takes everything below with one chance (in thousandths);
 // otherwise it stops there with another, severing every child; otherwise it takes each child with chance the mean
 // over the node's child count, and severs it, an input of the cut, if not. A node reached by several paths is decided
 // once, the first time it is met: taken in or severed, it is so for every path. A child as deep below the root as the
-// depth limit is always severed. Then the cut takes every usage of its root with one chance (in thousandths), or one
-// usage drawn alike, which is every usage when the root has one. Nothing when the model has no nodes.
+// depth limit is always severed. A node taken in that other parents also use is shared, and stays for them when the cut
+// is replaced. Nothing when the model has no nodes.
 template<typename IGetNodeCount, typename IGetNode, typename IGetHeat, typename IGetUsages, typename IWalkNodes,
          typename IDraw>
 struct dag_random_cut_maker {
     dag_random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IGetHeat& get_heat,
                          IGetUsages& get_usages, IWalkNodes& walk_nodes, IDraw& draw, size_t max_root_weight,
                          size_t whole_subtree_permille, size_t stop_permille, size_t child_mean_permille,
-                         size_t max_depth, size_t all_usages_permille);
+                         size_t max_depth);
     std::optional<dag_cut> make_cut(expression& model);
 private:
     using decided_t = std::unordered_set<node_id>;
@@ -49,7 +49,6 @@ private:
     size_t stop_permille_;
     size_t child_mean_permille_;
     size_t max_depth_;
-    size_t all_usages_permille_;
 };
 
 #define DAG_RANDOM_CUT_MAKER_TEMPLATE                                                                                \
@@ -62,8 +61,7 @@ DAG_RANDOM_CUT_MAKER_TEMPLATE
 DAG_RANDOM_CUT_MAKER::dag_random_cut_maker(IGetNodeCount& get_node_count, IGetNode& get_node, IGetHeat& get_heat,
                                            IGetUsages& get_usages, IWalkNodes& walk_nodes, IDraw& draw,
                                            size_t max_root_weight, size_t whole_subtree_permille,
-                                           size_t stop_permille, size_t child_mean_permille, size_t max_depth,
-                                           size_t all_usages_permille)
+                                           size_t stop_permille, size_t child_mean_permille, size_t max_depth)
     : get_node_count_(get_node_count)
     , get_node_(get_node)
     , get_heat_(get_heat)
@@ -74,8 +72,7 @@ DAG_RANDOM_CUT_MAKER::dag_random_cut_maker(IGetNodeCount& get_node_count, IGetNo
     , whole_subtree_permille_(whole_subtree_permille)
     , stop_permille_(stop_permille)
     , child_mean_permille_(child_mean_permille)
-    , max_depth_(max_depth)
-    , all_usages_permille_(all_usages_permille) {}
+    , max_depth_(max_depth) {}
 
 DAG_RANDOM_CUT_MAKER_TEMPLATE
 std::optional<dag_cut> DAG_RANDOM_CUT_MAKER::make_cut(expression&) {
@@ -95,12 +92,7 @@ std::optional<dag_cut> DAG_RANDOM_CUT_MAKER::make_cut(expression&) {
         grow_cut(*e, root, 0, decided, made.cut.frontier);
         const std::set<dag_usage>& usages = get_usages_.get_usages(root);
         DEBUG_ASSERT(!usages.empty());
-        const bool every_usage = usages.size() == 1 || draw_.draw(1000) < all_usages_permille_;
-        if (every_usage) {
-            made.usages.assign(usages.begin(), usages.end());
-            return made;
-        }
-        made.usages.push_back(*std::next(usages.begin(), static_cast<long>(draw_.draw(usages.size()))));
+        made.usages.assign(usages.begin(), usages.end());
         return made;
     }
 }

@@ -1,17 +1,16 @@
 #ifndef DAG_INPUT_READER_HPP
 #define DAG_INPUT_READER_HPP
 
-#include <cstddef>
 #include <vector>
 #include "value_objects/cut_region.hpp"
+#include "value_objects/dag_input.hpp"
 #include "value_objects/expression.hpp"
-#include "value_objects/node.hpp"
 
-// Reads the content of each input of a cut of shared syntax, in the order of its signature: each edge's, then, if the
-// cut reads the arguments, a param of the expression for each. Interning one gives the input's node, or, for a param
-// the expression no longer holds, a new one.
+// Reads what each input of a cut of shared syntax stands for, in the order of its signature: each edge's node, then,
+// if the cut reads the arguments, for each a param node of the cut's interior that reads it, the first such, which a
+// candidate then shares, or a new param where the interior has none.
 struct dag_input_reader {
-    std::vector<node> read_inputs(const expression& e, const cut_region& region) const;
+    std::vector<dag_input> read_inputs(const expression& e, const cut_region& region) const;
 };
 
 #endif

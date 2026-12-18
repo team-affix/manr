@@ -2,8 +2,7 @@
 #include "debug_assert.hpp"
 
 dag_syntax_store::dag_syntax_store()
-    : contents_()
-    , nodes_()
+    : nodes_()
     , heats_()
     , positions_()
     , usages_()
@@ -12,27 +11,6 @@ dag_syntax_store::dag_syntax_store()
     , callers_()
     , helpers_()
     , helper_positions_() {}
-
-std::optional<node_id> dag_syntax_store::find_node(const expression* e, const node& content) const {
-    const auto contents = contents_.find(e);
-    if (contents == contents_.end()) return std::nullopt;
-    const auto found = contents->second.find(content);
-    if (found == contents->second.end()) return std::nullopt;
-    return found->second;
-}
-
-void dag_syntax_store::insert_content(const expression* e, const node& content, node_id id) {
-    const bool inserted = contents_[e].emplace(content, id).second;
-    DEBUG_ASSERT(inserted);
-}
-
-// An expression left with no content is forgotten, so that another one made later at its address starts afresh.
-void dag_syntax_store::erase_content(const expression* e, const node& content) {
-    contents_t& contents = contents_.at(e);
-    const size_t erased = contents.erase(content);
-    DEBUG_ASSERT(erased == 1);
-    if (contents.empty()) contents_.erase(e);
-}
 
 size_t dag_syntax_store::get_node_count() const {
     return nodes_.size();

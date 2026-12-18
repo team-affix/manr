@@ -25,7 +25,7 @@
 // matched; a variable named twice whose second match is another node makes that node one more input, and the one rule
 // decides whether they agree. A node a pattern call covers on one path and a variable matches on another would be both
 // inside the cut and one of its inputs, so that is no match. A pattern that is a variable alone covers the node itself,
-// its children its inputs, and reads it as its own content over them, which interns back onto the node.
+// its children its inputs, and reads it as its own content over them, written as a new node in its place.
 struct dag_law_matcher {
     std::optional<law_match> match_law(expression& e, node_id id, const law& matched) const;
 private:

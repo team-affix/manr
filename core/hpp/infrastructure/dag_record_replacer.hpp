@@ -7,7 +7,7 @@
 #include "value_objects/node_id.hpp"
 #include "debug_assert.hpp"
 
-// Replaces records in one evaluation of an expression of shared syntax, after a body was interned into it: the
+// Replaces records in one evaluation of an expression of shared syntax, after a body was written into it: the
 // records of the freed nodes are dropped, and each node the body created gets the record its body node had in the
 // call's evaluation of the body, which is then dropped with whatever else it holds. The dropped records are returned
 // in the order freed, with everything they own.
