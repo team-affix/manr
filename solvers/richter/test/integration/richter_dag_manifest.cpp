@@ -728,3 +728,291 @@ TEST_F(RichterDagManifestIntegrationTest, ALawWhosePatternIsAVariableAloneWrapsT
     expect_store_is_fresh(manifest, *built.e);
     expect_trace_is_fresh(manifest, *built.definition, built.samples);
 }
+
+namespace {
+
+// Argument unwinding in shared syntax: a helper's context holds the rows of every call node of it, each call node's
+// rows as one evaluation, and a write that frees a call node takes its evaluation out, with everything evaluated under
+// it, so the helper's cuts see only the rows of the call nodes left. A call node shared by several parents is one
+// evaluation, and an equal call node of its own is another. The model, over (x0, x1, x2), is
+//     s = h(x0, x1),  u = h(x2, x0),  t = h(x0, x1),  y0 = or(s, u),  y1 = not(s),  y2 = xor(t, x2)
+// with h(a, b) = and(a, g(b)) and g(c) = not(c): s is shared by y0 and y1, and t is a call node equal to s but its own.
+// Every param node is its own. Ten rows whose bits differ from row to row (two repeat others), so a column landing on
+// the wrong node, row or call shows. The model has 12 nodes, h 4 and g 2: 18 in all.
+struct RichterDagArgumentUnwindingIntegrationTest : public RichterDagManifestIntegrationTest {
+    richter_dag_manifest manifest{make_settings(1)};
+    std::vector<std::vector<bool>> inputs{{false, false, false}, {true, false, false}, {false, true, false},
+                                          {true, true, false},   {false, false, true},  {true, false, true},
+                                          {false, true, true},   {true, true, true},    {true, false, false},
+                                          {false, true, true}};
+    std::vector<sample> samples;
+    std::shared_ptr<expression> g_expression = make_expression(1);
+    node_id g_c;
+    node_id g_root;
+    std::shared_ptr<const function_definition> g;
+    std::shared_ptr<expression> h_expression = make_expression(2);
+    node_id h_a;
+    node_id h_b;
+    node_id h_g_call;
+    node_id h_root;
+    std::shared_ptr<const function_definition> h;
+    std::shared_ptr<expression> model_expression = make_expression(3);
+    node_id s_x0;
+    node_id s_x1;
+    node_id s;
+    node_id u_x2;
+    node_id u_x0;
+    node_id u;
+    node_id y0;
+    node_id y1;
+    node_id t;
+    node_id y2;
+    std::shared_ptr<const function_definition> model;
+
+    void SetUp() override {
+        g_c = param(*g_expression, 0);
+        g_root = call(*g_expression, manifest.not_definition_, {g_c});
+        g_expression->roots = {g_root};
+        g = manifest.definition_maker_.make_definition("g", g_expression);
+        h_a = param(*h_expression, 0);
+        h_b = param(*h_expression, 1);
+        h_g_call = call(*h_expression, g, {h_b});
+        h_root = call(*h_expression, manifest.and_definition_, {h_a, h_g_call});
+        h_expression->roots = {h_root};
+        h = manifest.definition_maker_.make_definition("h", h_expression);
+        expression& e = *model_expression;
+        s_x0 = param(e, 0);
+        s_x1 = param(e, 1);
+        s = call(e, h, {s_x0, s_x1});
+        u_x2 = param(e, 2);
+        u_x0 = param(e, 0);
+        u = call(e, h, {u_x2, u_x0});
+        y0 = call(e, manifest.or_definition_, {s, u});
+        y1 = call(e, manifest.not_definition_, {s});
+        t = call(e, h, {param(e, 0), param(e, 1)});
+        y2 = call(e, manifest.xor_definition_, {t, param(e, 2)});
+        e.roots = {y0, y1, y2};
+        model = manifest.definition_maker_.make_definition("model", model_expression);
+        for (const std::vector<bool>& row : inputs) {
+            const bool first = row[0] && !row[1];
+            const bool second = row[2] && !row[0];
+            samples.push_back(sample{.inputs = row, .outputs = {first || second, !first, first != row[2]}});
+        }
+        ASSERT_TRUE(manifest.model_tracer_.trace_model(*model, samples, k_core_default_budget));
+        manifest.model_indexer_.index_model(e);
+        manifest.vocabulary_store_.set_definitions(manifest.primitives_);
+    }
+
+    static std::shared_ptr<expression> make_expression(size_t parameter_count) {
+        return std::make_shared<expression>(expression{.parameter_count = parameter_count, .roots = {}, .nodes = {}});
+    }
+    node_id param(expression& e, size_t index) {
+        const node_id id = manifest.id_maker_.make_id();
+        e.nodes.emplace(id, node{.content = node::param{.index = index}});
+        return id;
+    }
+    node_id call(expression& e, const std::shared_ptr<const function_definition>& definition,
+                 std::vector<node_id> children) {
+        const node_id id = manifest.id_maker_.make_id();
+        e.nodes.emplace(id, node{.content = node::call{.definition = definition, .children = std::move(children)}});
+        return id;
+    }
+    // A body over `parameter_count` params: node 1 is p(first), node 2 is p(second), and the root is `root_of` over
+    // them, its first child negated when `negated` holds.
+    std::shared_ptr<const function_definition> make_body(size_t parameter_count,
+                                                         const std::shared_ptr<const function_definition>& root_of,
+                                                         size_t first, size_t second, bool negated) {
+        const std::shared_ptr<expression> body = make_expression(parameter_count);
+        body->nodes.emplace(1, node{.content = node::param{.index = first}});
+        body->nodes.emplace(2, node{.content = node::param{.index = second}});
+        body->nodes.emplace(3, node{.content = node::call{.definition = manifest.not_definition_,
+                                                          .children = {negated ? node_id{1} : node_id{2}}}});
+        body->nodes.emplace(4, node{.content = node::call{.definition = root_of,
+                                                          .children = negated ? std::vector<node_id>{3, 2}
+                                                                              : std::vector<node_id>{1, 3}}});
+        body->roots = {4};
+        return manifest.definition_maker_.make_definition("candidate", body);
+    }
+    // Input `index` of every row, as a column.
+    std::vector<bool> input_column(size_t index) const {
+        std::vector<bool> made;
+        for (const std::vector<bool>& row : inputs) made.push_back(row[index]);
+        return made;
+    }
+    size_t count_evaluations(const expression* e) const {
+        return manifest.evaluation_lister_.list_evaluations(e).size();
+    }
+    // The input columns each cut row sees, in order.
+    std::multiset<std::vector<std::vector<bool>>> read_seen_inputs(const cut& read) const {
+        std::multiset<std::vector<std::vector<bool>>> seen;
+        for (const cut_row& row : manifest.cut_reader_.read_cut(read).rows) seen.insert(row.seen.inputs.bits);
+        return seen;
+    }
+    size_t count_size() {
+        return manifest.size_counter_.count_size(*model_expression);
+    }
+    // Writes a candidate in place of every usage of a cut's root, and checks the plan's gain, which counts helpers too,
+    // against the size after.
+    void write(const cut& written, const std::shared_ptr<const function_definition>& candidate, size_t size_after) {
+        const traced_cut traced = manifest.cut_reader_.read_cut(written);
+        const std::set<dag_usage>& taken = manifest.syntax_store_.get_usages(written.root);
+        const std::vector<dag_usage> usages(taken.begin(), taken.end());
+        const std::optional<dag_write_plan> planned = manifest.write_planner_.plan_write(traced, usages, *candidate);
+        ASSERT_TRUE(planned.has_value());
+        const size_t size_before = count_size();
+        ASSERT_TRUE(manifest.candidate_writer_.try_write_candidate(traced, usages, candidate));
+        const size_t measured = count_size();
+        EXPECT_EQ(measured, size_after);
+        const dag_write_plan& plan = planned.value();
+        EXPECT_EQ(static_cast<long long>(plan.freed.size() + plan.helper_nodes_freed) -
+                      static_cast<long long>(plan.added + plan.helper_nodes_added),
+                  static_cast<long long>(size_before) - static_cast<long long>(measured));
+    }
+    void expect_all_fresh() {
+        expect_store_is_fresh(manifest, *model_expression);
+        expect_trace_is_fresh(manifest, *model, samples);
+    }
+};
+
+}
+
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, EachCallNodeOfAHelperIsOneEvaluationOfItAndOfWhatItCalls) {
+    EXPECT_EQ(count_evaluations(h_expression.get()), 3u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 3u);
+    EXPECT_EQ(count_size(), 19u);
+    expect_all_fresh();
+}
+
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ACutInAHelperSeesTheRowsOfEveryCallNodeOfIt) {
+    const std::vector<bool> x0 = input_column(0);
+    const std::vector<bool> x1 = input_column(1);
+    const std::vector<bool> x2 = input_column(2);
+    EXPECT_EQ(read_seen_inputs(cut{.expression = h_expression.get(), .root = h_root, .frontier = {}}),
+              (std::multiset<std::vector<std::vector<bool>>>{{x0, x1}, {x2, x0}, {x0, x1}}));
+}
+
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ACutInAHelperOfAHelperSeesTheRowsOfEveryCallBelowEveryCall) {
+    EXPECT_EQ(read_seen_inputs(cut{.expression = g_expression.get(), .root = g_root, .frontier = {}}),
+              (std::multiset<std::vector<std::vector<bool>>>{{input_column(1)}, {input_column(0)},
+                                                             {input_column(1)}}));
+}
+
+// and(x0, not(x1)) in place of s, over s's own param nodes: two nodes come, s goes, and both its parents read the new
+// root; h and g each lose the one evaluation s made.
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ReplacingASharedCallTakesEveryUsageAndUnwindsItsRowsOnce) {
+    write(cut{.expression = model_expression.get(), .root = s, .frontier = {}},
+          make_body(3, manifest.and_definition_, 0, 1, false), 20);
+    EXPECT_FALSE(model_expression->nodes.contains(s));
+    const node_id written = std::get<node::call>(model_expression->nodes.at(y0).content).children[0];
+    EXPECT_EQ(std::get<node::call>(model_expression->nodes.at(y1).content).children[0], written);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 2u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 2u);
+    EXPECT_EQ(read_seen_inputs(cut{.expression = h_expression.get(), .root = h_root, .frontier = {}}),
+              (std::multiset<std::vector<std::vector<bool>>>{{input_column(2), input_column(0)},
+                                                             {input_column(0), input_column(1)}}));
+    expect_all_fresh();
+}
+
+// The last call node of h goes with h's four nodes and g's two: the gain counts them.
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ReplacingEveryCallOfAHelperFreesItAndItsHelperWithTheirRows) {
+    write(cut{.expression = model_expression.get(), .root = s, .frontier = {}},
+          make_body(3, manifest.and_definition_, 0, 1, false), 20);
+    write(cut{.expression = model_expression.get(), .root = u, .frontier = {}},
+          make_body(3, manifest.and_definition_, 2, 0, false), 21);
+    expect_all_fresh();
+    write(cut{.expression = model_expression.get(), .root = t, .frontier = {}},
+          make_body(3, manifest.and_definition_, 0, 1, false), 16);
+    EXPECT_TRUE(manifest.syntax_store_.get_helpers().empty());
+    EXPECT_EQ(count_evaluations(h_expression.get()), 0u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 0u);
+    expect_all_fresh();
+}
+
+// not(b) in place of h's call of g: every evaluation of h is rewritten, and g, called no more, goes with its rows.
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ReplacingInsideAHelperRewritesTheRowsOfEveryCallOfIt) {
+    const std::shared_ptr<expression> body = make_expression(2);
+    body->nodes.emplace(1, node{.content = node::param{.index = 1}});
+    body->nodes.emplace(2, node{.content = node::call{.definition = manifest.not_definition_, .children = {1}}});
+    body->roots = {2};
+    write(cut{.expression = h_expression.get(), .root = h_g_call, .frontier = {}},
+          manifest.definition_maker_.make_definition("candidate", body), 17);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 3u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 0u);
+    EXPECT_EQ(manifest.syntax_store_.get_helpers().size(), 1u);
+    expect_all_fresh();
+}
+
+// The cut of y1 takes s in, but y0 still reads s: or(not(x0), x1) in place of y1 frees y1 alone, and s keeps its
+// evaluation of h.
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ACallInACutThatAParentOutsideItUsesKeepsItsRows) {
+    write(cut{.expression = model_expression.get(), .root = y1, .frontier = {}},
+          make_body(3, manifest.or_definition_, 0, 1, true), 20);
+    EXPECT_TRUE(model_expression->nodes.contains(s));
+    EXPECT_EQ(count_evaluations(h_expression.get()), 3u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 3u);
+    expect_all_fresh();
+}
+
+// Inlining u writes h's and and its call of g into the model over u's children: h loses u's evaluation, and g keeps
+// three, one now called from the model.
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, InliningOneCallOfAHelperMovesItsRowsIntoTheCaller) {
+    ASSERT_TRUE(manifest.call_inliner_.try_inline_call(*model_expression, u));
+    EXPECT_EQ(count_size(), 20u);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 2u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 3u);
+    expect_all_fresh();
+}
+
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, InliningASharedCallPointsEveryUsageAtTheBody) {
+    ASSERT_TRUE(manifest.call_inliner_.try_inline_call(*model_expression, s));
+    const node_id written = std::get<node::call>(model_expression->nodes.at(y0).content).children[0];
+    EXPECT_EQ(std::get<node::call>(model_expression->nodes.at(y1).content).children[0], written);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 2u);
+    expect_all_fresh();
+}
+
+// t gives what s gives on every row: merging t into s frees t and its two params, and t's evaluation of h goes.
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, MergingTwoEqualCallsUnwindsTheRowsOfTheOneFreed) {
+    const std::set<dag_usage>& taken = manifest.syntax_store_.get_usages(t);
+    manifest.node_merger_.merge_nodes(*model_expression, std::vector<dag_usage>(taken.begin(), taken.end()), s,
+                                      manifest.evaluation_lister_.list_evaluations(model_expression.get()));
+    EXPECT_EQ(count_size(), 16u);
+    EXPECT_EQ(manifest.syntax_store_.get_usages(s).size(), 3u);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 2u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 2u);
+    expect_all_fresh();
+}
+
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ExtractingACallTakesItsRowsAlongAndInliningItBackKeepsThem) {
+    const std::shared_ptr<const function_definition> extracted = manifest.cut_extractor_.try_extract_cut(
+        cut{.expression = model_expression.get(), .root = u, .frontier = {}}, "k");
+    ASSERT_NE(extracted, nullptr);
+    EXPECT_EQ(count_evaluations(extracted->expression.get()), 1u);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 3u);
+    EXPECT_EQ(count_evaluations(g_expression.get()), 3u);
+    expect_all_fresh();
+    const node_id k_call = std::get<node::call>(model_expression->nodes.at(y0).content).children[1];
+    ASSERT_TRUE(manifest.call_inliner_.try_inline_call(*model_expression, k_call));
+    EXPECT_EQ(count_evaluations(extracted->expression.get()), 0u);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 3u);
+    EXPECT_EQ(count_size(), 19u);
+    expect_all_fresh();
+}
+
+// and(x0, x1) in place of s disagrees with it on the rows where x1 is set.
+TEST_F(RichterDagArgumentUnwindingIntegrationTest, ACandidateThatDisagreesOnSomeRowsIsRefusedAndNothingChanges) {
+    const std::shared_ptr<expression> body = make_expression(3);
+    body->nodes.emplace(1, node{.content = node::param{.index = 0}});
+    body->nodes.emplace(2, node{.content = node::param{.index = 1}});
+    body->nodes.emplace(3, node{.content = node::call{.definition = manifest.and_definition_, .children = {1, 2}}});
+    body->roots = {3};
+    const traced_cut traced =
+        manifest.cut_reader_.read_cut(cut{.expression = model_expression.get(), .root = s, .frontier = {}});
+    const std::set<dag_usage>& taken = manifest.syntax_store_.get_usages(s);
+    EXPECT_FALSE(manifest.candidate_writer_.try_write_candidate(
+        traced, std::vector<dag_usage>(taken.begin(), taken.end()),
+        manifest.definition_maker_.make_definition("candidate", body)));
+    EXPECT_EQ(count_size(), 19u);
+    EXPECT_EQ(count_evaluations(h_expression.get()), 3u);
+    expect_all_fresh();
+}
