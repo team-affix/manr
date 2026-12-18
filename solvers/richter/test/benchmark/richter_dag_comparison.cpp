@@ -44,18 +44,27 @@ uint64_t scramble(uint64_t number) {
     return mixed ^ (mixed >> 31);
 }
 
-// The three numbers of a "mulrel" row drawn as `left` and `right`: on half the rows, the two and their product; on the
-// rest, the two and their product with one of the three, each as likely, replaced by any other number as wide (`width`
-// bits for the first two, `2 * width` for the product). Which, and the other number, follow from the scramble of the
-// two drawn numbers.
+// The three numbers of a "mulrel" row drawn as `left` and `right`, started from the two and their product: on a
+// quarter of the rows, kept as they are; on three eighths, one of the three, each as likely, replaced by any other
+// number as wide (`width` bits for the first two, `2 * width` for the product); on the last three eighths, one bit of
+// the `4 * width` bits of all three flipped, each bit as likely. Which, and the other number or the bit, follow from
+// the scramble of the two drawn numbers.
 std::array<uint64_t, 3> make_triple(uint64_t left, uint64_t right, size_t width) {
     std::array<uint64_t, 3> numbers{left, right, left * right};
     const uint64_t scrambled = scramble(left | (right << width));
-    const bool holding = (scrambled & 1) == 0;
+    const bool holding = (scrambled & 3) == 0;
     if (holding) return numbers;
-    const size_t replaced = static_cast<size_t>((scrambled >> 1) % 3);
+    const bool flipping = ((scrambled >> 2) & 1) == 1;
+    if (flipping) {
+        const size_t bit = static_cast<size_t>((scrambled >> 8) % (4 * width));
+        const size_t place = bit < width ? 0 : bit < 2 * width ? 1 : 2;
+        const size_t offset = place == 0 ? 0 : place == 1 ? width : 2 * width;
+        numbers[place] ^= uint64_t{1} << (bit - offset);
+        return numbers;
+    }
+    const size_t replaced = static_cast<size_t>((scrambled >> 3) % 3);
     const size_t replaced_width = replaced == 2 ? 2 * width : width;
-    const uint64_t other = (scrambled >> 8) & ((uint64_t{1} << replaced_width) - 1);
+    const uint64_t other = (scrambled >> 16) & ((uint64_t{1} << replaced_width) - 1);
     numbers[replaced] = other == numbers[replaced] ? other ^ 1 : other;
     return numbers;
 }
@@ -287,30 +296,42 @@ TEST_F(RichterDagComparison, AMultiplyingRelationRowIsItsThreeNumbersAndWhetherT
     EXPECT_EQ(asked.outputs, (std::vector<bool>{numbers[0] * numbers[1] == numbers[2]}));
 }
 
-TEST_F(RichterDagComparison, HalfTheMultiplyingRelationRowsHoldAndTheRestHaveOneNumberReplacedEachAsLikely) {
-    // Over every pair of 6-bit numbers: each changed row differs from the drawn pair and its product in one number,
-    // which fits its width.
+TEST_F(RichterDagComparison, AQuarterOfTheMultiplyingRelationRowsHoldAndTheRestAreOneBitOffOrHaveANumberReplaced) {
+    // Over every pair of 6-bit numbers: a changed row differs from the drawn pair and its product in one number, which
+    // fits its width; one bit off in all 24 bits on three eighths of the rows, and a number replaced on the rest.
     std::array<size_t, 3> replaced{0, 0, 0};
     size_t holding = 0;
+    size_t one_bit_off = 0;
     for (uint64_t left = 0; left < 64; ++left)
         for (uint64_t right = 0; right < 64; ++right) {
             const std::array<uint64_t, 3> numbers = make_triple(left, right, 6);
             const std::array<uint64_t, 3> drawn{left, right, left * right};
             size_t differing = 0;
+            size_t differing_bits = 0;
+            size_t place_changed = 0;
             for (size_t place = 0; place < 3; ++place) {
                 if (numbers[place] == drawn[place]) continue;
                 ++differing;
-                ++replaced[place];
+                differing_bits += static_cast<size_t>(__builtin_popcountll(numbers[place] ^ drawn[place]));
+                place_changed = place;
             }
             EXPECT_LE(differing, 1u);
             EXPECT_LT(numbers[0], 64u);
             EXPECT_LT(numbers[1], 64u);
             EXPECT_LT(numbers[2], uint64_t{1} << 12);
             holding += differing == 0 ? 1 : 0;
+            one_bit_off += differing_bits == 1 ? 1 : 0;
+            replaced[place_changed] += differing_bits > 1 ? 1 : 0;
         }
-    EXPECT_NEAR(static_cast<double>(holding) / 4096, 0.5, 0.03);
-    for (const size_t count : replaced)
-        EXPECT_NEAR(static_cast<double>(count) / 4096, 1.0 / 6, 0.03);
+    // A replaced number is itself one bit off by chance: 6 of the 63 other 6-bit numbers, 12 of the 4,095 other
+    // 12-bit ones.
+    const double first_off = 6.0 / 63;
+    const double product_off = 12.0 / 4095;
+    EXPECT_NEAR(static_cast<double>(holding) / 4096, 0.25, 0.03);
+    EXPECT_NEAR(static_cast<double>(one_bit_off) / 4096, 0.375 + 0.125 * (2 * first_off + product_off), 0.03);
+    EXPECT_NEAR(static_cast<double>(replaced[0]) / 4096, 0.125 * (1 - first_off), 0.03);
+    EXPECT_NEAR(static_cast<double>(replaced[1]) / 4096, 0.125 * (1 - first_off), 0.03);
+    EXPECT_NEAR(static_cast<double>(replaced[2]) / 4096, 0.125 * (1 - product_off), 0.03);
 }
 
 TEST_F(RichterDagComparison, RowsAreCountedByTheirWrongBitsAndMarkedWhereWhollyRight) {
