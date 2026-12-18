@@ -35,17 +35,18 @@ inline constexpr size_t k_core_default_first_block_rows = 1;
 // hands them, disagrees with the cut row's output on some row, until none are left or the cut rows run out. A kept cut
 // that has left the model, whose frontier is no longer all under its root (its root keeps its ID while its children
 // change), or that no longer takes as many inputs, is dropped from the index with all its entries, and so is the one
-// found. Two cuts overlap if they share a node other than a leaf, which every cut may share. A copy is called on a cut
-// row's data rows block by block, the first `first_block_rows` long and each next one twice as long as the last, and
-// is dropped at the first block it disagrees on: a wrongly wired copy is nearly always dropped within the first few
-// data rows, and a right one costs no more than about two calls on the whole row.
+// found. Two cuts overlap if they share a node other than a leaf, which every cut may share. A copy is evaluated
+// plainly, keeping no record, on a cut row's data rows block by block, the first `first_block_rows` long and each next
+// one twice as long as the last, and is dropped at the first block it disagrees on: a wrongly wired copy is nearly
+// always dropped within the first few data rows, and a right one costs no more than about two evaluations of the whole
+// row.
 template<typename IGetCuts, typename ISetCuts, typename IHasNode, typename IWalkNodes, typename IFindRegion,
-         typename IFindSignature,
-         typename ICopyCut, typename IMakeName>
+         typename IFindSignature, typename ICopyCut, typename IMakeName, typename IEvaluatePlainly>
 struct dag_partner_finder {
     dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode& has_node, IWalkNodes& walk_nodes,
                        IFindRegion& find_region,
                        IFindSignature& find_signature, ICopyCut& copy_cut, IMakeName& make_name,
+                       IEvaluatePlainly& evaluate_plainly,
                        size_t first_block_rows = k_core_default_first_block_rows);
     std::optional<wired_cut> find_partner(const traced_cut& first);
 private:
@@ -57,7 +58,7 @@ private:
     std::pair<bool, copy_t> look_at(const traced_cut& first, const cut& kept);
     static bool overlap(const traced_cut& first, const cut& kept, const cut_region& region);
     bool agree_by_blocks(const function_definition& copy, const std::vector<size_t>& wiring, const cut_row& row) const;
-    static bool agree(const function_definition& copy, const std::vector<size_t>& wiring, const example_columns& seen);
+    bool agree(const function_definition& copy, const std::vector<size_t>& wiring, const example_columns& seen) const;
     static example_columns slice_rows(const example_columns& seen, size_t begin, size_t row_count);
 
     IGetCuts& get_cuts_;
@@ -68,20 +69,22 @@ private:
     IFindSignature& find_signature_;
     ICopyCut& copy_cut_;
     IMakeName& make_name_;
+    IEvaluatePlainly& evaluate_plainly_;
     size_t first_block_rows_;
 };
 
 #define DAG_PARTNER_FINDER_TEMPLATE                                                                                  \
     template<typename IGetCuts, typename ISetCuts, typename IHasNode, typename IWalkNodes, typename IFindRegion,     \
-             typename IFindSignature, typename ICopyCut, typename IMakeName>
+             typename IFindSignature, typename ICopyCut, typename IMakeName, typename IEvaluatePlainly>
 #define DAG_PARTNER_FINDER                                                                                           \
-    dag_partner_finder<IGetCuts, ISetCuts, IHasNode, IWalkNodes, IFindRegion, IFindSignature, ICopyCut, IMakeName>
+    dag_partner_finder<IGetCuts, ISetCuts, IHasNode, IWalkNodes, IFindRegion, IFindSignature, ICopyCut, IMakeName,   \
+                       IEvaluatePlainly>
 
 DAG_PARTNER_FINDER_TEMPLATE
 DAG_PARTNER_FINDER::dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode& has_node,
                                        IWalkNodes& walk_nodes, IFindRegion& find_region,
                                        IFindSignature& find_signature, ICopyCut& copy_cut, IMakeName& make_name,
-                                       size_t first_block_rows)
+                                       IEvaluatePlainly& evaluate_plainly, size_t first_block_rows)
     : get_cuts_(get_cuts)
     , set_cuts_(set_cuts)
     , has_node_(has_node)
@@ -90,6 +93,7 @@ DAG_PARTNER_FINDER::dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, I
     , find_signature_(find_signature)
     , copy_cut_(copy_cut)
     , make_name_(make_name)
+    , evaluate_plainly_(evaluate_plainly)
     , first_block_rows_(first_block_rows) {}
 
 DAG_PARTNER_FINDER_TEMPLATE
@@ -176,17 +180,15 @@ bool DAG_PARTNER_FINDER::agree_by_blocks(const function_definition& copy, const 
     return true;
 }
 
-// Whether a copy, called on some inputs as its wiring hands them, gives the output they must give.
+// Whether a copy, evaluated plainly on some inputs as its wiring hands them, gives the output they must give.
 DAG_PARTNER_FINDER_TEMPLATE
 bool DAG_PARTNER_FINDER::agree(const function_definition& copy, const std::vector<size_t>& wiring,
-                               const example_columns& seen) {
+                               const example_columns& seen) const {
     columns arguments{.row_count = seen.inputs.row_count, .bits = {}};
     for (const size_t input : wiring)
         arguments.bits.push_back(seen.inputs.bits[input]);
-    record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
-    size_t remaining_steps = std::numeric_limits<size_t>::max();
     try {
-        return copy.callable(scratch, remaining_steps, arguments) == seen.output;
+        return evaluate_plainly_.evaluate(*copy.expression, arguments).front() == seen.output;
     } catch (const evaluation_failure&) {
         return false;
     }

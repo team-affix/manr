@@ -107,8 +107,9 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                      column_unindexer_, trace_, trace_, column_indexer_)
     , cut_index_()
     , cut_indexer_(cut_index_, cut_index_, random_source_)
+    , plain_evaluator_()
     , partner_finder_(cut_index_, cut_index_, syntax_store_, node_walker_, region_finder_, signature_finder_,
-                      cut_copier_, name_maker_)
+                      cut_copier_, name_maker_, plain_evaluator_)
     , wired_call_maker_(term_writer_, definition_maker_, name_maker_)
     , helper_creator_(uniform_cut_maker_, cut_reader_, partner_finder_, cut_indexer_, cut_extractor_,
                       wired_call_maker_, candidate_writer_, name_maker_)

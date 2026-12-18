@@ -77,6 +77,7 @@
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/node_cooler.hpp"
+#include "infrastructure/plain_evaluator.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/random_source.hpp"
 #include "infrastructure/random_term_maker.hpp"
@@ -291,9 +292,9 @@ struct richter_dag_manifest {
     };
     struct partner_finder_t
         : dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t, signature_finder,
-                             cut_copier_t, name_maker> {
+                             cut_copier_t, name_maker, plain_evaluator> {
         using dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t,
-                                 signature_finder, cut_copier_t, name_maker>::dag_partner_finder;
+                                 signature_finder, cut_copier_t, name_maker, plain_evaluator>::dag_partner_finder;
     };
     struct wired_call_maker_t : wired_call_maker<term_writer_t, definition_maker_t, name_maker> {
         using wired_call_maker<term_writer_t, definition_maker_t, name_maker>::wired_call_maker;
@@ -453,6 +454,7 @@ struct richter_dag_manifest {
     cut_extractor_t cut_extractor_;
     cut_index cut_index_;
     cut_indexer_t cut_indexer_;
+    plain_evaluator plain_evaluator_;
     partner_finder_t partner_finder_;
     wired_call_maker_t wired_call_maker_;
     helper_creator_t helper_creator_;

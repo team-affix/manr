@@ -47,18 +47,22 @@ struct MockCopyCut {
     MOCK_METHOD(copied_cut, copy_cut, (const cut&, const cut_region&, const function_signature&, std::string),
                 (const));
 };
+struct MockEvaluatePlainly {
+    MOCK_METHOD(std::vector<bits_t>, evaluate, (const expression&, const columns&), (const));
+};
+
 struct MockMakeName {
     MOCK_METHOD(std::string, make_name, ());
 };
-// What the copy of the kept cut rooted at `root` gives on the input columns of some rows: each copy's callable asks
-// it, so a test sees which copies are called on which rows.
+// What the copy of the kept cut rooted at `root` gives on the input columns of some rows: the plain evaluator asks it
+// for each copy it evaluates, so a test sees which copies are evaluated on which rows.
 struct MockCallCopy {
     MOCK_METHOD(bits_t, call_copy, (node_id root, const columns& inputs));
 };
 
 using finder_t = dag_partner_finder<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>, NiceMock<MockHasNode>,
                                     NiceMock<MockWalkNodes>, NiceMock<MockFindRegion>, NiceMock<MockFindSignature>,
-                                    NiceMock<MockCopyCut>, NiceMock<MockMakeName>>;
+                                    NiceMock<MockCopyCut>, NiceMock<MockMakeName>, NiceMock<MockEvaluatePlainly>>;
 
 // The first cut is rooted at 1, with interior {1, 2, 3}, the edge 4 and two inputs, a and b. It has three cut rows,
 // each an evaluation of two data rows, and it gives !a && b on each:
@@ -83,9 +87,11 @@ struct DagPartnerFinderTest : public ::testing::Test {
     NiceMock<MockFindSignature> find_signature;
     NiceMock<MockCopyCut> copy_cut;
     NiceMock<MockMakeName> make_name;
+    NiceMock<MockEvaluatePlainly> evaluate_plainly;
     NiceMock<MockCallCopy> call_copy;
     // A first block of two data rows: every row below is two data rows long, so each copy is called on it whole.
-    finder_t sut{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 2};
+    finder_t sut{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature,
+                 copy_cut, make_name, evaluate_plainly, 2};
     std::shared_ptr<const function_definition> g = std::make_shared<const function_definition>(
         function_definition{.name = "g", .parameter_count = 1, .callable = {}, .expression = nullptr});
 
@@ -139,10 +145,9 @@ struct DagPartnerFinderTest : public ::testing::Test {
         const definition_t helper = std::make_shared<const function_definition>(function_definition{
             .name = "copy",
             .parameter_count = 2,
-            .callable = [this, root](record&, size_t&, const columns& arguments) {
-                return call_copy.call_copy(root, arguments);
-            },
-            .expression = nullptr});
+            .callable = {},
+            .expression =
+                std::make_shared<expression>(expression{.parameter_count = 2, .roots = {root}, .nodes = {}})});
         return copied_cut{.helper = helper, .copied = {}, .edge_params = {}};
     }
 
@@ -170,6 +175,9 @@ struct DagPartnerFinderTest : public ::testing::Test {
             return apply_table(inputs, {false, false, true, false});
         });
         ON_CALL(make_name, make_name()).WillByDefault(Return("name"));
+        ON_CALL(evaluate_plainly, evaluate(_, _)).WillByDefault([this](const expression& e, const columns& arguments) {
+            return std::vector<bits_t>{call_copy.call_copy(e.roots.front(), arguments)};
+        });
     }
 };
 
@@ -506,7 +514,8 @@ TEST_F(DagPartnerFinderTest, AKeptCutSharingOnlyACallWithNoChildrenWithTheFirstM
 }
 
 TEST_F(DagPartnerFinderTest, ACopyIsCalledOnARowsDataRowsInBlocksEachTwiceAsLongAsTheLast) {
-    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature,
+                     copy_cut, make_name, evaluate_plainly, 1};
     kept = {in_order(near)};
     const columns seen{.row_count = 4, .bits = {{false, true, false, true}, {true, true, false, false}}};
     traced.rows = {make_row(seen, {true, false, false, false})};
@@ -521,7 +530,8 @@ TEST_F(DagPartnerFinderTest, ACopyIsCalledOnARowsDataRowsInBlocksEachTwiceAsLong
 }
 
 TEST_F(DagPartnerFinderTest, ACopyWrongOnAnEarlyBlockIsNeverCalledOnTheLaterOnes) {
-    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature,
+                     copy_cut, make_name, evaluate_plainly, 1};
     kept = {in_order(near)};
     traced.rows = {make_row(first_seen, {false, true})};
     const columns first_block{.row_count = 1, .bits = {{false}, {false}}};
@@ -532,7 +542,8 @@ TEST_F(DagPartnerFinderTest, ACopyWrongOnAnEarlyBlockIsNeverCalledOnTheLaterOnes
 }
 
 TEST_F(DagPartnerFinderTest, ACopyRightOnEveryBlockButTheLastIsNotFound) {
-    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature,
+                     copy_cut, make_name, evaluate_plainly, 1};
     kept = {in_order(near)};
     traced.rows = {make_row(first_seen, {false, true})};
     const columns first_block{.row_count = 1, .bits = {{false}, {false}}};
@@ -543,7 +554,8 @@ TEST_F(DagPartnerFinderTest, ACopyRightOnEveryBlockButTheLastIsNotFound) {
 }
 
 TEST_F(DagPartnerFinderTest, ARowNoLongerThanTheFirstBlockIsCalledWholeOnce) {
-    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 3};
+    finder_t blocked{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature,
+                     copy_cut, make_name, evaluate_plainly, 3};
     kept = {in_order(near)};
     traced.rows = {make_row(first_seen, {false, true})};
     EXPECT_CALL(call_copy, call_copy(10, first_seen)).WillOnce(Return(bits_t{false, true}));
