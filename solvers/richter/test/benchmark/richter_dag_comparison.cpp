@@ -24,19 +24,59 @@ double read_setting(const char* name, double fallback) {
     return value == nullptr ? fallback : std::atof(value);
 }
 
-// How many input bits a row of the problem has: four numbers to sort, else two numbers.
-size_t count_inputs(const std::string& problem, size_t width) {
+// How many bits are drawn for a row of the problem: four numbers to sort, else two numbers.
+size_t count_drawn_bits(const std::string& problem, size_t width) {
     return problem == "sort" ? 4 * width : 2 * width;
+}
+
+// How many input bits a row of the problem has: for "mulrel", two numbers and a third twice as wide, else the drawn
+// bits.
+size_t count_inputs(const std::string& problem, size_t width) {
+    return problem == "mulrel" ? 4 * width : count_drawn_bits(problem, width);
+}
+
+// A fixed scramble of a number (splitmix64), so that what a "mulrel" row asks is set by the row's two numbers alone.
+uint64_t scramble(uint64_t number) {
+    uint64_t mixed = number + 0x9e3779b97f4a7c15ULL;
+    mixed = (mixed ^ (mixed >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    mixed = (mixed ^ (mixed >> 27)) * 0x94d049bb133111ebULL;
+    return mixed ^ (mixed >> 31);
+}
+
+// The third number of a "mulrel" row of `left` and `right`, `2 * width` bits: their product on half the rows; on a
+// quarter, the product with one bit flipped; on the last quarter, any other number. Which, and the flipped bit or the
+// other number, follow from the scramble of the two numbers.
+uint64_t make_third(uint64_t left, uint64_t right, size_t width) {
+    const uint64_t product = left * right;
+    const uint64_t scrambled = scramble(left | (right << width));
+    const uint64_t mask = (uint64_t{1} << (2 * width)) - 1;
+    const uint64_t kind = scrambled & 3;
+    if (kind < 2) return product;
+    if (kind == 2) return product ^ (uint64_t{1} << ((scrambled >> 2) % (2 * width)));
+    const uint64_t other = (scrambled >> 8) & mask;
+    return other == product ? product ^ 1 : other;
 }
 
 // One row of the problem, least significant bit first. "add": the sum of two `width`-bit numbers, as `width + 1`
 // bits; "mul": their product, as `2 * width` bits; "sort": four `width`-bit numbers, the first in the lowest bits, and
-// the same four sorted, smallest first, as `4 * width` bits.
+// the same four sorted, smallest first, as `4 * width` bits; "mulrel": two `width`-bit numbers and a third of `2 *
+// width` bits (`make_third`), and one bit, whether the first two multiply to the third.
 sample make_row(uint64_t number, size_t width, const std::string& problem) {
+    const uint64_t mask = (uint64_t{1} << width) - 1;
+    if (problem == "mulrel") {
+        const uint64_t left = number & mask;
+        const uint64_t right = (number >> width) & mask;
+        const uint64_t third = make_third(left, right, width);
+        std::vector<bool> inputs;
+        for (size_t index = 0; index < 2 * width; ++index)
+            inputs.push_back(((number >> index) & 1) == 1);
+        for (size_t index = 0; index < 2 * width; ++index)
+            inputs.push_back(((third >> index) & 1) == 1);
+        return sample{.inputs = std::move(inputs), .outputs = {left * right == third}};
+    }
     std::vector<bool> inputs;
     for (size_t index = 0; index < count_inputs(problem, width); ++index)
         inputs.push_back(((number >> index) & 1) == 1);
-    const uint64_t mask = (uint64_t{1} << width) - 1;
     std::vector<uint64_t> results;
     size_t result_width = width;
     if (problem == "sort") {
@@ -141,13 +181,13 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
     std::fflush(stdout);
 }
 
-// One search of the problem MANR_PROBLEM names ("add", the default, "mul" or "sort"), MANR_WIDTH bits a number, by the
-// solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and MANR_HELD held-out rows (2,000 unless set),
-// drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time under MANR_BUDGET steps a row. A
-// snapshot is printed (and the models saved) at the start and after every minute of search, the time it takes left
-// out. Last comes one line: the solver,
-// rows, seed, iterations, seconds, peak memory in KiB, start and final size, held-out bit and row accuracy, and a
-// string with one character per held-out row, 1 where the whole row is right, for a paired test.
+// One search of the problem MANR_PROBLEM names ("add", the default, "mul", "sort" or "mulrel"), MANR_WIDTH bits a
+// number, by the solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and MANR_HELD held-out rows (2,000
+// unless set), drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time under MANR_BUDGET steps a
+// row. A snapshot is printed (and the models saved) at the start and after every minute of search, the time it takes
+// left out. Last comes one line: the solver, rows, seed, iterations, seconds, peak memory in KiB, start and final size,
+// held-out bit and row accuracy, and a string with one character per held-out row, 1 where the whole row is right, for
+// a paired test.
 template<typename IRuntime>
 void run(IRuntime& runtime, const std::vector<sample>& held, const char* solver,
          size_t rows, size_t seed, double seconds) {
@@ -188,7 +228,7 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     const double seconds = read_setting("MANR_SECONDS", 60);
     const size_t held_count = static_cast<size_t>(read_setting("MANR_HELD", 2000));
     std::vector<uint64_t> numbers;
-    const uint64_t row_count = uint64_t{1} << count_inputs(problem, width);
+    const uint64_t row_count = uint64_t{1} << count_drawn_bits(problem, width);
     for (uint64_t number = 0; number < row_count; ++number) numbers.push_back(number);
     std::mt19937_64 shuffle(seed);
     std::shuffle(numbers.begin(), numbers.end(), shuffle);
@@ -227,6 +267,34 @@ TEST_F(RichterDagComparison, ASortingRowIsTheFourNumbersSmallestFirst) {
     EXPECT_EQ(sorted.inputs.size(), 12u);
     EXPECT_EQ(sorted.outputs, (std::vector<bool>{true, false, false, true, false, false,
                                                  true, false, true, true, true, true}));
+}
+
+TEST_F(RichterDagComparison, AMultiplyingRelationRowIsTheTwoNumbersTheThirdAndWhetherTheyMultiplyToIt) {
+    // 3 and 5 on three bits; the third number is six bits.
+    const sample asked = make_row(3 + 5 * 8, 3, "mulrel");
+    ASSERT_EQ(asked.inputs.size(), 12u);
+    EXPECT_EQ(std::vector<bool>(asked.inputs.begin(), asked.inputs.begin() + 6),
+              (std::vector<bool>{true, true, false, true, false, true}));
+    uint64_t third = 0;
+    for (size_t index = 0; index < 6; ++index)
+        third |= uint64_t{asked.inputs[6 + index]} << index;
+    EXPECT_EQ(third, make_third(3, 5, 3));
+    EXPECT_EQ(asked.outputs, (std::vector<bool>{third == 15}));
+}
+
+TEST_F(RichterDagComparison, HalfTheMultiplyingRelationRowsHoldAndAQuarterAreOneBitOff) {
+    size_t holding = 0;
+    size_t one_bit_off = 0;
+    for (uint64_t left = 0; left < 64; ++left)
+        for (uint64_t right = 0; right < 64; ++right) {
+            const uint64_t third = make_third(left, right, 6);
+            EXPECT_LT(third, uint64_t{1} << 12);
+            const uint64_t differing = third ^ (left * right);
+            holding += differing == 0 ? 1 : 0;
+            one_bit_off += differing != 0 && (differing & (differing - 1)) == 0 ? 1 : 0;
+        }
+    EXPECT_NEAR(static_cast<double>(holding) / 4096, 0.5, 0.03);
+    EXPECT_NEAR(static_cast<double>(one_bit_off) / 4096, 0.25, 0.03);
 }
 
 TEST_F(RichterDagComparison, RowsAreCountedByTheirWrongBitsAndMarkedWhereWhollyRight) {
