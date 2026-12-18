@@ -503,3 +503,42 @@ TEST_F(DagPartnerFinderTest, AKeptCutSharingOnlyACallWithNoChildrenWithTheFirstM
         .WillByDefault(Return(cut_region{.interior = {10, 3}, .edges = {12}, .reads_arguments = true}));
     EXPECT_EQ(sut.find_partner(traced), std::optional<wired_cut>(in_order(near)));
 }
+
+TEST_F(DagPartnerFinderTest, ACopyIsTriedOnTheFirstSampleRowsOfARowBeforeTheWholeRow) {
+    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    kept = {in_order(near)};
+    traced.rows = {make_row(first_seen, {false, true})};
+    const columns first_sample{.row_count = 1, .bits = {{false}, {false}}};
+    InSequence order;
+    EXPECT_CALL(call_copy, call_copy(10, first_sample)).WillOnce(Return(bits_t{false}));
+    EXPECT_CALL(call_copy, call_copy(10, first_seen)).WillOnce(Return(bits_t{false, true}));
+    EXPECT_EQ(sampling.find_partner(traced), std::optional<wired_cut>(in_order(near)));
+}
+
+TEST_F(DagPartnerFinderTest, ACopyWrongOnTheSampleRowsIsNeverCalledOnTheWholeRow) {
+    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    kept = {in_order(near)};
+    traced.rows = {make_row(first_seen, {false, true})};
+    const columns first_sample{.row_count = 1, .bits = {{false}, {false}}};
+    EXPECT_CALL(call_copy, call_copy(10, first_sample)).WillOnce(Return(bits_t{true}));
+    EXPECT_CALL(call_copy, call_copy(10, first_seen)).Times(0);
+    EXPECT_EQ(sampling.find_partner(traced), std::nullopt);
+}
+
+TEST_F(DagPartnerFinderTest, ACopyRightOnTheSampleRowsButWrongOnTheWholeRowIsNotFound) {
+    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 1};
+    kept = {in_order(near)};
+    traced.rows = {make_row(first_seen, {false, true})};
+    const columns first_sample{.row_count = 1, .bits = {{false}, {false}}};
+    EXPECT_CALL(call_copy, call_copy(10, first_sample)).WillOnce(Return(bits_t{false}));
+    EXPECT_CALL(call_copy, call_copy(10, first_seen)).WillOnce(Return(bits_t{false, false}));
+    EXPECT_EQ(sampling.find_partner(traced), std::nullopt);
+}
+
+TEST_F(DagPartnerFinderTest, ARowNoLongerThanTheSampleIsTriedWholeOnce) {
+    finder_t sampling{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature, copy_cut, make_name, 2};
+    kept = {in_order(near)};
+    traced.rows = {make_row(first_seen, {false, true})};
+    EXPECT_CALL(call_copy, call_copy(10, first_seen)).WillOnce(Return(bits_t{false, true}));
+    EXPECT_EQ(sampling.find_partner(traced), std::optional<wired_cut>(in_order(near)));
+}
