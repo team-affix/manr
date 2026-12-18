@@ -6,6 +6,7 @@
 #include <numeric>
 #include <fstream>
 #include <algorithm>
+#include <array>
 #include <random>
 #include <string>
 #include <vector>
@@ -43,36 +44,38 @@ uint64_t scramble(uint64_t number) {
     return mixed ^ (mixed >> 31);
 }
 
-// The third number of a "mulrel" row of `left` and `right`, `2 * width` bits: their product on half the rows; on a
-// quarter, the product with one bit flipped; on the last quarter, any other number. Which, and the flipped bit or the
-// other number, follow from the scramble of the two numbers.
-uint64_t make_third(uint64_t left, uint64_t right, size_t width) {
-    const uint64_t product = left * right;
+// The three numbers of a "mulrel" row drawn as `left` and `right`: on half the rows, the two and their product; on the
+// rest, the two and their product with one of the three, each as likely, replaced by any other number as wide (`width`
+// bits for the first two, `2 * width` for the product). Which, and the other number, follow from the scramble of the
+// two drawn numbers.
+std::array<uint64_t, 3> make_triple(uint64_t left, uint64_t right, size_t width) {
+    std::array<uint64_t, 3> numbers{left, right, left * right};
     const uint64_t scrambled = scramble(left | (right << width));
-    const uint64_t mask = (uint64_t{1} << (2 * width)) - 1;
-    const uint64_t kind = scrambled & 3;
-    if (kind < 2) return product;
-    if (kind == 2) return product ^ (uint64_t{1} << ((scrambled >> 2) % (2 * width)));
-    const uint64_t other = (scrambled >> 8) & mask;
-    return other == product ? product ^ 1 : other;
+    const bool holding = (scrambled & 1) == 0;
+    if (holding) return numbers;
+    const size_t replaced = static_cast<size_t>((scrambled >> 1) % 3);
+    const size_t replaced_width = replaced == 2 ? 2 * width : width;
+    const uint64_t other = (scrambled >> 8) & ((uint64_t{1} << replaced_width) - 1);
+    numbers[replaced] = other == numbers[replaced] ? other ^ 1 : other;
+    return numbers;
 }
 
 // One row of the problem, least significant bit first. "add": the sum of two `width`-bit numbers, as `width + 1`
 // bits; "mul": their product, as `2 * width` bits; "sort": four `width`-bit numbers, the first in the lowest bits, and
 // the same four sorted, smallest first, as `4 * width` bits; "mulrel": two `width`-bit numbers and a third of `2 *
-// width` bits (`make_third`), and one bit, whether the first two multiply to the third.
+// width` bits (`make_triple`), and one bit, whether the first two multiply to the third.
 sample make_row(uint64_t number, size_t width, const std::string& problem) {
     const uint64_t mask = (uint64_t{1} << width) - 1;
     if (problem == "mulrel") {
-        const uint64_t left = number & mask;
-        const uint64_t right = (number >> width) & mask;
-        const uint64_t third = make_third(left, right, width);
+        const std::array<uint64_t, 3> numbers = make_triple(number & mask, (number >> width) & mask, width);
         std::vector<bool> inputs;
+        for (size_t index = 0; index < width; ++index)
+            inputs.push_back(((numbers[0] >> index) & 1) == 1);
+        for (size_t index = 0; index < width; ++index)
+            inputs.push_back(((numbers[1] >> index) & 1) == 1);
         for (size_t index = 0; index < 2 * width; ++index)
-            inputs.push_back(((number >> index) & 1) == 1);
-        for (size_t index = 0; index < 2 * width; ++index)
-            inputs.push_back(((third >> index) & 1) == 1);
-        return sample{.inputs = std::move(inputs), .outputs = {left * right == third}};
+            inputs.push_back(((numbers[2] >> index) & 1) == 1);
+        return sample{.inputs = std::move(inputs), .outputs = {numbers[0] * numbers[1] == numbers[2]}};
     }
     std::vector<bool> inputs;
     for (size_t index = 0; index < count_inputs(problem, width); ++index)
@@ -269,32 +272,45 @@ TEST_F(RichterDagComparison, ASortingRowIsTheFourNumbersSmallestFirst) {
                                                  true, false, true, true, true, true}));
 }
 
-TEST_F(RichterDagComparison, AMultiplyingRelationRowIsTheTwoNumbersTheThirdAndWhetherTheyMultiplyToIt) {
-    // 3 and 5 on three bits; the third number is six bits.
+TEST_F(RichterDagComparison, AMultiplyingRelationRowIsItsThreeNumbersAndWhetherTheFirstTwoMultiplyToTheThird) {
+    // 3 and 5 drawn on three bits: the first two numbers are three bits each, the third six.
     const sample asked = make_row(3 + 5 * 8, 3, "mulrel");
+    const std::array<uint64_t, 3> numbers = make_triple(3, 5, 3);
     ASSERT_EQ(asked.inputs.size(), 12u);
-    EXPECT_EQ(std::vector<bool>(asked.inputs.begin(), asked.inputs.begin() + 6),
-              (std::vector<bool>{true, true, false, true, false, true}));
-    uint64_t third = 0;
-    for (size_t index = 0; index < 6; ++index)
-        third |= uint64_t{asked.inputs[6 + index]} << index;
-    EXPECT_EQ(third, make_third(3, 5, 3));
-    EXPECT_EQ(asked.outputs, (std::vector<bool>{third == 15}));
+    std::array<uint64_t, 3> read{0, 0, 0};
+    for (size_t index = 0; index < 12; ++index) {
+        const size_t place = index < 3 ? 0 : index < 6 ? 1 : 2;
+        const size_t offset = place == 0 ? 0 : place == 1 ? 3 : 6;
+        read[place] |= uint64_t{asked.inputs[index]} << (index - offset);
+    }
+    EXPECT_EQ(read, numbers);
+    EXPECT_EQ(asked.outputs, (std::vector<bool>{numbers[0] * numbers[1] == numbers[2]}));
 }
 
-TEST_F(RichterDagComparison, HalfTheMultiplyingRelationRowsHoldAndAQuarterAreOneBitOff) {
+TEST_F(RichterDagComparison, HalfTheMultiplyingRelationRowsHoldAndTheRestHaveOneNumberReplacedEachAsLikely) {
+    // Over every pair of 6-bit numbers: each changed row differs from the drawn pair and its product in one number,
+    // which fits its width.
+    std::array<size_t, 3> replaced{0, 0, 0};
     size_t holding = 0;
-    size_t one_bit_off = 0;
     for (uint64_t left = 0; left < 64; ++left)
         for (uint64_t right = 0; right < 64; ++right) {
-            const uint64_t third = make_third(left, right, 6);
-            EXPECT_LT(third, uint64_t{1} << 12);
-            const uint64_t differing = third ^ (left * right);
+            const std::array<uint64_t, 3> numbers = make_triple(left, right, 6);
+            const std::array<uint64_t, 3> drawn{left, right, left * right};
+            size_t differing = 0;
+            for (size_t place = 0; place < 3; ++place) {
+                if (numbers[place] == drawn[place]) continue;
+                ++differing;
+                ++replaced[place];
+            }
+            EXPECT_LE(differing, 1u);
+            EXPECT_LT(numbers[0], 64u);
+            EXPECT_LT(numbers[1], 64u);
+            EXPECT_LT(numbers[2], uint64_t{1} << 12);
             holding += differing == 0 ? 1 : 0;
-            one_bit_off += differing != 0 && (differing & (differing - 1)) == 0 ? 1 : 0;
         }
     EXPECT_NEAR(static_cast<double>(holding) / 4096, 0.5, 0.03);
-    EXPECT_NEAR(static_cast<double>(one_bit_off) / 4096, 0.25, 0.03);
+    for (const size_t count : replaced)
+        EXPECT_NEAR(static_cast<double>(count) / 4096, 1.0 / 6, 0.03);
 }
 
 TEST_F(RichterDagComparison, RowsAreCountedByTheirWrongBitsAndMarkedWhereWhollyRight) {
