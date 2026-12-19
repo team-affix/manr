@@ -741,8 +741,9 @@ TEST_F(BooleanTabledHelperSynthesizerTest, SkipsAWiringOnWhichTheHelperFails) {
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, SkipsOnlyTheWiringOnWhichTheHelperFails) {
-    // x0 and x1 on three rows, which (1, 0), (0, 1) and (1, 1) fit; the helper is abandoned when it is given false and
-    // then true, which (1, 0) gives it on the second row and no other wiring gives it. (0, 0) gets the second row wrong.
+    // x0 and x1 on three rows, which (1, 0), (0, 1) and (1, 1) fit; the helper is abandoned when it is given false
+    // and then true, which (1, 0) gives it on the second row and no other wiring gives it. (0, 0) gets the second row
+    // wrong.
     const definition_t picky_and = make_recorded(
         "f_picky_and", 2,
         [](record& owner, size_t& remaining_steps, const columns& arguments) -> std::vector<bool> {
