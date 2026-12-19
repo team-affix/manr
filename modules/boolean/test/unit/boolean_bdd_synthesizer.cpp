@@ -1,9 +1,11 @@
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <random>
 #include <string>
 #include <variant>
-#include <algorithm>
-#include <cstdint>
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
@@ -181,6 +183,146 @@ struct BooleanBddSynthesizerTest : public ::testing::Test {
         return smallest;
     }
 
+    // Whether two trees are the same: the same params and the same definitions, called on the same children.
+    static bool same_tree(const term& left, const term& right) {
+        const term::param* left_param = std::get_if<term::param>(&left.content);
+        const term::param* right_param = std::get_if<term::param>(&right.content);
+        if (left_param != nullptr || right_param != nullptr)
+            return left_param != nullptr && right_param != nullptr && left_param->index == right_param->index;
+        const term::call& left_call = std::get<term::call>(left.content);
+        const term::call& right_call = std::get<term::call>(right.content);
+        if (left_call.definition != right_call.definition) return false;
+        if (left_call.children.size() != right_call.children.size()) return false;
+        for (size_t child = 0; child < left_call.children.size(); ++child)
+            if (!same_tree(left_call.children[child], right_call.children[child])) return false;
+        return true;
+    }
+
+    // The synthesizer as it was before its rows were packed, reading each row's bits one at a time: the reference the
+    // packed one must agree with, tree for tree.
+    std::vector<term> synthesize_by_reference(size_t input_count, const std::vector<example>& rows) const {
+        std::vector<const example*> pointed;
+        for (const example& row : rows)
+            pointed.push_back(&row);
+        std::vector<term> trees;
+        for (size_t input = 0; input < input_count; ++input) {
+            bool high_seen = false;
+            bool low_seen = false;
+            bool true_seen = false;
+            bool false_seen = false;
+            for (const example* const row : pointed) {
+                (row->inputs[input] ? high_seen : low_seen) = true;
+                (row->output ? true_seen : false_seen) = true;
+            }
+            if (!(high_seen && low_seen && true_seen && false_seen)) continue;
+            trees.push_back(split_by_reference(pointed, input, input_count));
+        }
+        if (trees.empty()) trees.push_back(build_by_reference(pointed, 0));
+        return trees;
+    }
+
+    term split_by_reference(const std::vector<const example*>& rows, size_t input, size_t input_count) const {
+        std::vector<const example*> high;
+        std::vector<const example*> low;
+        for (const example* const row : rows)
+            (row->inputs[input] ? high : low).push_back(row);
+        return join_by_reference(input, build_by_reference(high, input_count), build_by_reference(low, input_count));
+    }
+
+    term build_by_reference(const std::vector<const example*>& rows, size_t input_count) const {
+        size_t ones = 0;
+        for (const example* const row : rows)
+            ones += row->output ? 1 : 0;
+        const bool agree = ones == 0 || ones == rows.size();
+        if (agree || input_count == 0) {
+            const bool value = ones * 2 > rows.size();
+            return term{.content = term::call{.definition = value ? true_definition : false_definition,
+                                              .children = {}}};
+        }
+        size_t best_input = input_count;
+        double best_entropy = 0.0;
+        for (size_t input = 0; input < input_count; ++input) {
+            size_t counts[2][2] = {{0, 0}, {0, 0}};
+            for (const example* const row : rows) {
+                ++counts[row->inputs[input]][0];
+                counts[row->inputs[input]][1] += row->output ? 1 : 0;
+            }
+            if (counts[0][0] == 0 || counts[1][0] == 0) continue;
+            double entropy = 0.0;
+            for (const auto& side : counts) {
+                const double share_one = static_cast<double>(side[1]) / static_cast<double>(side[0]);
+                for (const double share : {share_one, 1.0 - share_one})
+                    if (share > 0.0) entropy -= static_cast<double>(side[0]) * share * std::log2(share);
+            }
+            if (best_input != input_count && !(entropy < best_entropy)) continue;
+            best_input = input;
+            best_entropy = entropy;
+        }
+        if (best_input == input_count) return build_by_reference(rows, 0);
+        return split_by_reference(rows, best_input, input_count);
+    }
+
+    term join_by_reference(size_t input, term high, term low) const {
+        const term tested{.content = term::param{.index = input}};
+        const term negated{.content = term::call{.definition = not_definition, .children = {tested}}};
+        const auto constant = [this](const term& built, bool value) {
+            const term::call* call = std::get_if<term::call>(&built.content);
+            return call != nullptr && call->definition == (value ? true_definition : false_definition);
+        };
+        const bool high_true = constant(high, true);
+        const bool high_false = constant(high, false);
+        const bool low_true = constant(low, true);
+        const bool low_false = constant(low, false);
+        if (high_true && low_false) return tested;
+        if (high_false && low_true) return negated;
+        if (high_true) return term{.content = term::call{.definition = or_definition, .children = {tested, low}}};
+        if (high_false) return term{.content = term::call{.definition = and_definition, .children = {negated, low}}};
+        if (low_true) return term{.content = term::call{.definition = or_definition, .children = {negated, high}}};
+        if (low_false) return term{.content = term::call{.definition = and_definition, .children = {tested, high}}};
+        term high_branch{.content = term::call{.definition = and_definition, .children = {tested, std::move(high)}}};
+        term low_branch{.content = term::call{.definition = and_definition, .children = {negated, std::move(low)}}};
+        return term{.content = term::call{.definition = or_definition,
+                                          .children = {std::move(high_branch), std::move(low_branch)}}};
+    }
+
+    // Random rows over `input_count` inputs: some inputs held constant, some rows repeated (with their output, or
+    // with it flipped), and outputs either random or a random input's value with some noise.
+    static std::vector<example> make_random_rows(std::mt19937_64& random, size_t input_count, size_t row_count) {
+        std::vector<int> fixed(input_count, -1);
+        for (size_t input = 0; input < input_count; ++input)
+            if (random() % 5 == 0) fixed[input] = static_cast<int>(random() % 2);
+        const bool copying = input_count > 0 && random() % 2 == 0;
+        const size_t copied = input_count == 0 ? 0 : random() % input_count;
+        std::vector<example> rows;
+        for (size_t row = 0; row < row_count; ++row) {
+            const bool repeating = !rows.empty() && random() % 6 == 0;
+            if (repeating) {
+                example repeated = rows[random() % rows.size()];
+                if (random() % 3 == 0) repeated.output = !repeated.output;
+                rows.push_back(repeated);
+                continue;
+            }
+            std::vector<bool> inputs(input_count);
+            for (size_t input = 0; input < input_count; ++input)
+                inputs[input] = fixed[input] >= 0 ? fixed[input] == 1 : random() % 2 == 0;
+            const bool noisy = random() % 8 == 0;
+            const bool output = copying && !noisy ? static_cast<bool>(inputs[copied]) : random() % 2 == 0;
+            rows.push_back(example{.inputs = inputs, .output = output});
+        }
+        return rows;
+    }
+
+    // Synthesizes the rows and expects the very trees the reference makes, in its order.
+    void expect_reference_trees(size_t input_count, const std::vector<example>& rows) {
+        written.clear();
+        sut.synthesize(function_signature{.parameter_count = input_count}, rows);
+        const std::vector<term> expected = synthesize_by_reference(input_count, rows);
+        ASSERT_EQ(written.size(), expected.size()) << input_count << " inputs, " << rows.size() << " rows";
+        for (size_t tree = 0; tree < expected.size(); ++tree)
+            EXPECT_TRUE(same_tree(written[tree], expected[tree]))
+                << "tree " << tree << " of " << input_count << " inputs, " << rows.size() << " rows";
+    }
+
     // Whether a tree's first test is the input: `x`, `not x`, or either as the first child, down the first children.
     static bool tests_at_top(const term& tree, size_t input) {
         if (is_param(tree, input)) return true;
@@ -331,4 +473,52 @@ TEST_F(BooleanBddSynthesizerTest, FitsAPartialTable) {
                                     example{.inputs = {true, true, true, true}, .output = true}};
     sut.synthesize(function_signature{.parameter_count = 4}, rows);
     expect_fits(rows);
+}
+
+TEST_F(BooleanBddSynthesizerTest, MakesTheReferencesTreesOnManyRandomRowSets) {
+    std::mt19937_64 random(20261218);
+    const std::vector<size_t> input_counts{0, 1, 2, 3, 5, 8, 13, 31, 40, 63, 64, 65, 70, 128, 130};
+    for (size_t trial = 0; trial < 600; ++trial) {
+        const size_t input_count = input_counts[trial % input_counts.size()];
+        const size_t row_count = random() % 160;
+        expect_reference_trees(input_count, make_random_rows(random, input_count, row_count));
+        if (HasFailure()) return;
+    }
+}
+
+TEST_F(BooleanBddSynthesizerTest, MakesTheReferencesTreesOnLargeRowSetsWhoseCountsNeedManyPlanes) {
+    std::mt19937_64 random(7);
+    for (const size_t input_count : {40, 70}) {
+        expect_reference_trees(input_count, make_random_rows(random, input_count, 5000));
+        if (HasFailure()) return;
+    }
+}
+
+TEST_F(BooleanBddSynthesizerTest, SplitsOnAnInputPastTheFirstWordOfSixtyFour) {
+    // Only input 100 tells the outputs apart; every other input is false.
+    std::vector<example> rows;
+    for (size_t row = 0; row < 6; ++row) {
+        std::vector<bool> inputs(130, false);
+        inputs[100] = row % 2 == 1;
+        rows.push_back(example{.inputs = inputs, .output = row % 2 == 1});
+    }
+    sut.synthesize(function_signature{.parameter_count = 130}, rows);
+    ASSERT_EQ(written.size(), 1u);
+    EXPECT_TRUE(is_param(written[0], 100));
+}
+
+TEST_F(BooleanBddSynthesizerTest, SplitsOnTheLastInputOfAFullWord) {
+    // Input 63, the top bit of the first word, alone tells the outputs apart.
+    std::vector<example> rows;
+    for (size_t row = 0; row < 4; ++row) {
+        std::vector<bool> inputs(64, true);
+        inputs[63] = row < 2;
+        rows.push_back(example{.inputs = inputs, .output = row >= 2});
+    }
+    sut.synthesize(function_signature{.parameter_count = 64}, rows);
+    ASSERT_EQ(written.size(), 1u);
+    const term::call* call = as_call(written[0]);
+    ASSERT_NE(call, nullptr);
+    EXPECT_EQ(call->definition, not_definition);
+    EXPECT_TRUE(is_param(call->children[0], 63));
 }
