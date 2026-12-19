@@ -13,6 +13,7 @@
 #include <sys/resource.h>
 #include <gtest/gtest.h>
 #include "runtime/richter_dag_runtime.hpp"
+#include "runtime/richter_decomposing_runtime.hpp"
 #include "runtime/richter_runtime.hpp"
 #include "value_objects/richter_dag_settings.hpp"
 #include "value_objects/richter_settings.hpp"
@@ -247,14 +248,15 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
     std::fflush(stdout);
 }
 
-// One search of the problem MANR_PROBLEM names ("add", the default, "mul", "sort", "mulrel" or "mulflip"), MANR_WIDTH
-// bits a number, by the solver MANR_SOLVER names ("tree" or "dag"): MANR_ROWS training rows and MANR_HELD held-out rows
-// (2,000 unless set), drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time under MANR_BUDGET
-// steps a row. A snapshot is printed (and the models saved) at the start and after every minute of search, the time it
-// takes left out. Last comes one line: the solver, rows, seed, iterations, seconds, peak memory in KiB, start and final
-// size, held-out bit and row accuracy, and a string with one character per held-out row, 1 where the whole row is
-// right, for a paired test. When MANR_ITERATIONS is set (and not 0), the search instead stops after that many
-// iterations, however long they take, and a line SIZES lists the model's size after each one: two builds that must
+// One search of the problem MANR_PROBLEM names ("add", the default, "mul", "sort", "mulrel", "mulflip" or "mulmany"),
+// MANR_WIDTH bits a number, by the solver MANR_SOLVER names ("tree", "dag", or "decomp": shared syntax that also
+// decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep): MANR_ROWS training rows and MANR_HELD
+// held-out rows (2,000 unless set), drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time under
+// MANR_BUDGET steps a row. A snapshot is printed (and the models saved) at the start and after every minute of search,
+// the time it takes left out. Last comes one line: the solver, rows, seed, iterations, seconds, peak memory in KiB,
+// start and final size, held-out bit and row accuracy, and a string with one character per held-out row, 1 where the
+// whole row is right, for a paired test. When MANR_ITERATIONS is set (and not 0), the search instead stops after that
+// many iterations, however long they take, and a line SIZES lists the model's size after each one: two builds that must
 // make the same moves are compared by it, and by the models saved.
 template<typename IRuntime>
 void run(IRuntime& runtime, const std::vector<sample>& held, const char* solver,
@@ -323,6 +325,16 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     const richter_dag_settings dag_settings{.richter = dag_richter,
                                             .merge_permille = static_cast<size_t>(
                                                 read_setting("MANR_MERGE_PERMILLE", k_core_default_merge_permille))};
+    if (solver == "decomp") {
+        const richter_decomposing_settings decomposing_settings{
+            .dag = dag_settings,
+            .max_splits = static_cast<size_t>(read_setting("MANR_MAX_SPLITS", k_boolean_default_max_splits)),
+            .max_decompositions = static_cast<size_t>(
+                read_setting("MANR_MAX_DECOMPOSITIONS", k_boolean_default_max_decompositions))};
+        richter_decomposing_runtime runtime(shown, decomposing_settings);
+        run(runtime, held, "decomp", rows, seed, seconds);
+        return;
+    }
     richter_dag_runtime runtime(shown, dag_settings);
     run(runtime, held, "dag", rows, seed, seconds);
 }
