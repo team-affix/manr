@@ -9,6 +9,7 @@
 #include <array>
 #include <random>
 #include <string>
+#include <unordered_set>
 #include <vector>
 #include <sys/resource.h>
 #include <gtest/gtest.h>
@@ -305,11 +306,21 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     const size_t seed = static_cast<size_t>(read_setting("MANR_SEED", 1));
     const double seconds = read_setting("MANR_SECONDS", 60);
     const size_t held_count = static_cast<size_t>(read_setting("MANR_HELD", 2000));
+    // Every input, shuffled, when there are few enough to list (so a run is the same as before); otherwise distinct
+    // inputs drawn at random, as many as are needed.
     std::vector<uint64_t> numbers;
-    const uint64_t row_count = uint64_t{1} << count_drawn_bits(problem, width);
-    for (uint64_t number = 0; number < row_count; ++number) numbers.push_back(number);
+    const size_t drawn_bits = count_drawn_bits(problem, width);
+    ASSERT_LT(drawn_bits, 64u);
+    const uint64_t row_count = uint64_t{1} << drawn_bits;
     std::mt19937_64 shuffle(seed);
-    std::shuffle(numbers.begin(), numbers.end(), shuffle);
+    const bool listed = drawn_bits <= 24;
+    for (uint64_t number = 0; listed && number < row_count; ++number) numbers.push_back(number);
+    if (listed) std::shuffle(numbers.begin(), numbers.end(), shuffle);
+    std::unordered_set<uint64_t> taken;
+    while (!listed && numbers.size() < rows + held_count) {
+        const uint64_t drawn = shuffle() & (row_count - 1);
+        if (taken.insert(drawn).second) numbers.push_back(drawn);
+    }
     ASSERT_GE(numbers.size(), rows + held_count);
     std::vector<sample> held;
     for (size_t index = 0; index < held_count; ++index) held.push_back(make_row(numbers[index], width, problem));
