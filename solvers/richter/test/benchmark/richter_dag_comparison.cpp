@@ -33,7 +33,7 @@ size_t count_drawn_bits(const std::string& problem, size_t width) {
 // How many input bits a row of the problem has: for "mulrel", two numbers and a third twice as wide, else the drawn
 // bits.
 size_t count_inputs(const std::string& problem, size_t width) {
-    const bool relating = problem == "mulrel" || problem == "mulflip";
+    const bool relating = problem == "mulrel" || problem == "mulflip" || problem == "mulmany";
     return relating ? 4 * width : count_drawn_bits(problem, width);
 }
 
@@ -85,18 +85,52 @@ std::array<uint64_t, 3> make_flipped_triple(uint64_t left, uint64_t right, size_
     return numbers;
 }
 
+// The most bits a "mulmany" row flips.
+constexpr size_t k_most_flipped_bits = 12;
+
+// The three numbers of a "mulmany" row drawn as `left` and `right`, started from the two and their product: on half
+// the rows, kept as they are; on the other half, between 1 and `k_most_flipped_bits` distinct bits of the `4 * width`
+// bits of all three flipped, each count as likely and each bit as likely. A flip that leaves the first two still
+// multiplying to the third is drawn again, so such a row never holds. All of it follows from the scramble of the two
+// drawn numbers.
+std::array<uint64_t, 3> make_perturbed_triple(uint64_t left, uint64_t right, size_t width) {
+    const std::array<uint64_t, 3> kept{left, right, left * right};
+    uint64_t scrambled = scramble(left | (right << width));
+    const bool holding = (scrambled & 1) == 0;
+    if (holding) return kept;
+    const size_t bit_count = 4 * width;
+    const size_t drawn_count = 1 + static_cast<size_t>((scrambled >> 1) % k_most_flipped_bits);
+    const size_t flip_count = std::min(drawn_count, bit_count);
+    while (true) {
+        std::array<uint64_t, 3> numbers = kept;
+        std::vector<bool> flipped(bit_count, false);
+        for (size_t done = 0; done < flip_count;) {
+            scrambled = scramble(scrambled);
+            const size_t bit = static_cast<size_t>(scrambled % bit_count);
+            if (flipped[bit]) continue;
+            flipped[bit] = true;
+            ++done;
+            const size_t place = bit < width ? 0 : bit < 2 * width ? 1 : 2;
+            const size_t offset = place == 0 ? 0 : place == 1 ? width : 2 * width;
+            numbers[place] ^= uint64_t{1} << (bit - offset);
+        }
+        if (numbers[0] * numbers[1] != numbers[2]) return numbers;
+    }
+}
+
 // One row of the problem, least significant bit first. "add": the sum of two `width`-bit numbers, as `width + 1`
 // bits; "mul": their product, as `2 * width` bits; "sort": four `width`-bit numbers, the first in the lowest bits, and
 // the same four sorted, smallest first, as `4 * width` bits; "mulrel": two `width`-bit numbers and a third of `2 *
 // width` bits (`make_triple`), and one bit, whether the first two multiply to the third; "mulflip": the same, with
-// the three numbers from `make_flipped_triple`.
+// the three numbers from `make_flipped_triple`; "mulmany": the same, from `make_perturbed_triple`.
 sample make_row(uint64_t number, size_t width, const std::string& problem) {
     const uint64_t mask = (uint64_t{1} << width) - 1;
-    if (problem == "mulrel" || problem == "mulflip") {
+    if (problem == "mulrel" || problem == "mulflip" || problem == "mulmany") {
         const uint64_t left = number & mask;
         const uint64_t right = (number >> width) & mask;
-        const std::array<uint64_t, 3> numbers =
-            problem == "mulrel" ? make_triple(left, right, width) : make_flipped_triple(left, right, width);
+        const std::array<uint64_t, 3> numbers = problem == "mulrel"    ? make_triple(left, right, width)
+                                                : problem == "mulflip" ? make_flipped_triple(left, right, width)
+                                                                       : make_perturbed_triple(left, right, width);
         std::vector<bool> inputs;
         for (size_t index = 0; index < width; ++index)
             inputs.push_back(((numbers[0] >> index) & 1) == 1);
@@ -443,4 +477,51 @@ TEST_F(RichterDagComparison, ASnapshotsCountsAgreeWithEvaluatingEachHeldOutRowAl
         EXPECT_EQ(std::accumulate(counts.begin(), counts.end(), size_t{0}), held.size());
         EXPECT_DOUBLE_EQ(measured[solver].rows, static_cast<double>(counts.front()) / held.size());
     }
+}
+
+TEST_F(RichterDagComparison, HalfTheManyBitRelationRowsHoldAndTheRestFlipOneToTwelveBitsAndNeverHold) {
+    // Over every pair of 6-bit numbers: a changed row differs from the drawn pair and its product in 1 to 12 bits,
+    // every count turns up, and its first two numbers never multiply to its third.
+    std::array<size_t, k_most_flipped_bits + 1> by_count{};
+    size_t holding = 0;
+    for (uint64_t left = 0; left < 64; ++left)
+        for (uint64_t right = 0; right < 64; ++right) {
+            const std::array<uint64_t, 3> numbers = make_perturbed_triple(left, right, 6);
+            const std::array<uint64_t, 3> drawn{left, right, left * right};
+            EXPECT_LT(numbers[0], 64u);
+            EXPECT_LT(numbers[1], 64u);
+            EXPECT_LT(numbers[2], 4096u);
+            size_t differing_bits = 0;
+            for (size_t place = 0; place < 3; ++place)
+                differing_bits += static_cast<size_t>(__builtin_popcountll(numbers[place] ^ drawn[place]));
+            if (differing_bits == 0) {
+                ++holding;
+                continue;
+            }
+            ASSERT_LE(differing_bits, k_most_flipped_bits);
+            ++by_count[differing_bits];
+            EXPECT_NE(numbers[0] * numbers[1], numbers[2]) << left << " " << right;
+            const sample asked = make_row(left | (right << 6), 6, "mulmany");
+            EXPECT_EQ(asked.outputs, (std::vector<bool>{false}));
+        }
+    EXPECT_GT(holding, 4096u * 45 / 100);
+    EXPECT_LT(holding, 4096u * 55 / 100);
+    for (size_t count = 1; count <= k_most_flipped_bits; ++count) EXPECT_GT(by_count[count], 100u) << count;
+}
+
+TEST_F(RichterDagComparison, AManyBitRelationRowThatHoldsSaysSo) {
+    size_t checked = 0;
+    for (uint64_t number = 0; number < 4096; ++number) {
+        const sample asked = make_row(number, 6, "mulmany");
+        uint64_t left = 0;
+        uint64_t right = 0;
+        uint64_t product = 0;
+        for (size_t index = 0; index < 6; ++index) left |= uint64_t{asked.inputs[index]} << index;
+        for (size_t index = 0; index < 6; ++index) right |= uint64_t{asked.inputs[6 + index]} << index;
+        for (size_t index = 0; index < 12; ++index) product |= uint64_t{asked.inputs[12 + index]} << index;
+        ASSERT_EQ(asked.inputs.size(), 24u);
+        EXPECT_EQ(asked.outputs, (std::vector<bool>{left * right == product})) << number;
+        checked += asked.outputs.front() ? 1 : 0;
+    }
+    EXPECT_GT(checked, 0u);
 }
