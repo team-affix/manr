@@ -11,6 +11,7 @@
 #include "infrastructure/example_transposer.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/name_maker.hpp"
+#include "infrastructure/plain_evaluator.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/random_source.hpp"
 #include "infrastructure/term_writer.hpp"
@@ -30,8 +31,8 @@ using wiring_drawer_t = wiring_drawer<random_source>;
 using helper_synthesizer_t = boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
                                                         definition_maker_t, name_maker, wiring_drawer_t>;
 using tabled_helper_synthesizer_t =
-    boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t,
-                                      name_maker, wiring_drawer_t>;
+    boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t, name_maker,
+                                      wiring_drawer_t>;
 
 // A proposal as compared: its name, the helper it calls and the input wired to each of its params.
 struct call_t {
@@ -41,9 +42,10 @@ struct call_t {
     auto operator<=>(const call_t&) const = default;
 };
 
-// The tabled helper synthesizer against the one that calls each helper on the rows for every wiring, with real
-// helpers (random trees of `and`, `or` and `not`, evaluated by the tracing evaluator) on random rows: both must
-// propose the same calls in the same order, whichever way the tabled one fits each helper.
+// The tabled helper synthesizer against the one that calls each helper on all the rows at once for every wiring, with
+// real helpers (random trees of `and`, `or` and `not`, evaluated by the tracing evaluator) on random rows: both must
+// propose the same calls in the same order, whichever way the tabled one fits each helper, by its table or evaluating
+// it plainly one row at a time.
 struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
     id_maker ids;
     tracing_evaluator evaluator;
@@ -51,6 +53,7 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
     term_writer_t writer{ids};
     primitive_maker primitives;
     example_transposer transposer;
+    plain_evaluator row_evaluator;
     vocabulary_store vocabulary;
     name_maker plain_names;
     name_maker tabled_names;
@@ -148,8 +151,8 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
         wiring_drawer_t plain_drawer(plain_source);
         wiring_drawer_t tabled_drawer(tabled_source);
         helper_synthesizer_t plain{transposer, vocabulary, writer, definitions, plain_names, plain_drawer, max_wirings};
-        tabled_helper_synthesizer_t tabled{transposer,    vocabulary,    writer, definitions, tabled_names,
-                                           tabled_drawer, max_wirings, max_tabled_params};
+        tabled_helper_synthesizer_t tabled{vocabulary,    writer,      row_evaluator,    definitions,
+                                           tabled_names,  tabled_drawer, max_wirings, max_tabled_params};
         const std::vector<call_t> plain_calls = read_calls(plain.synthesize(signature, rows));
         const std::vector<call_t> tabled_calls = read_calls(tabled.synthesize(signature, rows));
         EXPECT_EQ(plain_calls, tabled_calls);

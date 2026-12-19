@@ -1,4 +1,6 @@
 #include <cstddef>
+#include <limits>
+#include <stdexcept>
 #include <memory>
 #include <string>
 #include <variant>
@@ -12,15 +14,17 @@
 namespace {
 
 using ::testing::_;
+using ::testing::InSequence;
 using ::testing::NiceMock;
+using ::testing::Ref;
 using ::testing::Return;
 using ::testing::ReturnRef;
 
 using definition_t = std::shared_ptr<const function_definition>;
 using wirings_t = std::vector<std::vector<size_t>>;
 
-struct MockTransposeExamples {
-    MOCK_METHOD(example_columns, transpose_examples, (const std::vector<example>&), (const));
+struct MockEvaluatePlainly {
+    MOCK_METHOD(std::vector<bool>, evaluate, (const expression&, const std::vector<bool>&), (const));
 };
 
 struct MockGetDefinitions {
@@ -44,9 +48,9 @@ struct MockDrawWirings {
 };
 
 using test_tabled_helper_synthesizer_t =
-    boolean_tabled_helper_synthesizer<NiceMock<MockTransposeExamples>, NiceMock<MockGetDefinitions>,
-                                      NiceMock<MockWriteTerms>, NiceMock<MockMakeDefinition>, NiceMock<MockMakeName>,
-                                      NiceMock<MockDrawWirings>>;
+    boolean_tabled_helper_synthesizer<NiceMock<MockGetDefinitions>, NiceMock<MockWriteTerms>,
+                                      NiceMock<MockEvaluatePlainly>, NiceMock<MockMakeDefinition>,
+                                      NiceMock<MockMakeName>, NiceMock<MockDrawWirings>>;
 
 // One call a helper was given: its name and the columns it was called on.
 struct helper_call {
@@ -62,12 +66,13 @@ struct proposed_call {
 };
 
 // Helpers have an expression; primitives do not. Every helper records each call it is given in `calls`, and every
-// term written is appended to `written`, in order. The transposer is a mock: a test that goes the per-wiring way
-// prepares the columns it gives with `transposed`; one that does not expects it never to be called.
+// term written is appended to `written`, in order. The plain evaluator is a mock that, by default, calls the helper of
+// the vocabulary whose expression it is given on the one row of its arguments, so each row it evaluates is recorded as
+// a call of one row.
 struct BooleanTabledHelperSynthesizerTest : public ::testing::Test {
-    NiceMock<MockTransposeExamples> transpose_examples;
     NiceMock<MockGetDefinitions> get_definitions;
     NiceMock<MockWriteTerms> write_terms;
+    NiceMock<MockEvaluatePlainly> evaluate_plainly;
     NiceMock<MockMakeDefinition> make_definition;
     NiceMock<MockMakeName> make_name;
     NiceMock<MockDrawWirings> draw_wirings;
@@ -116,6 +121,15 @@ struct BooleanTabledHelperSynthesizerTest : public ::testing::Test {
                 return expression_written;
             });
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(made));
+        ON_CALL(evaluate_plainly, evaluate(_, _))
+            .WillByDefault([this](const expression& e, const std::vector<bool>& arguments) {
+                columns row{.row_count = 1, .bits = {}};
+                for (const bool argument : arguments)
+                    row.bits.push_back(std::vector<bool>{argument});
+                record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
+                size_t remaining_steps = std::numeric_limits<size_t>::max();
+                return find_helper(e).callable(scratch, remaining_steps, row);
+            });
         // By default every wiring in counting order, the first param fastest, as many as the most asks for.
         ON_CALL(draw_wirings, draw_wirings(_, _, _))
             .WillByDefault([](size_t param_count, size_t input_count, size_t max_wirings) {
@@ -133,30 +147,19 @@ struct BooleanTabledHelperSynthesizerTest : public ::testing::Test {
     }
 
     test_tabled_helper_synthesizer_t make_sut(size_t max_wirings, size_t max_tabled_params) {
-        return test_tabled_helper_synthesizer_t(transpose_examples, get_definitions, write_terms, make_definition,
+        return test_tabled_helper_synthesizer_t(get_definitions, write_terms, evaluate_plainly, make_definition,
                                                 make_name, draw_wirings, max_wirings, max_tabled_params);
     }
 
-    static example_columns make_columns(const std::vector<example>& rows) {
-        const size_t input_count = rows.empty() ? 0 : rows.front().inputs.size();
-        example_columns seen{
-            .inputs = columns{.row_count = rows.size(),
-                              .bits = std::vector<std::vector<bool>>(input_count, std::vector<bool>(rows.size()))},
-            .output = std::vector<bool>(rows.size())};
-        for (size_t row = 0; row < rows.size(); ++row) {
-            for (size_t input = 0; input < input_count; ++input)
-                seen.inputs.bits[input][row] = rows[row].inputs[input];
-            seen.output[row] = rows[row].output;
-        }
-        return seen;
-    }
+    // Expects the plain evaluator never to be called.
+    void not_evaluated_plainly() { EXPECT_CALL(evaluate_plainly, evaluate(_, _)).Times(0); }
 
-    // Makes the transposer give these rows by column, once.
-    void transposed(const std::vector<example>& rows) {
-        EXPECT_CALL(transpose_examples, transpose_examples(rows)).WillOnce(Return(make_columns(rows)));
+    // The helper of the vocabulary whose expression this is.
+    const function_definition& find_helper(const expression& e) const {
+        for (const definition_t& definition : vocabulary)
+            if (definition->expression.get() == &e) return *definition;
+        throw std::logic_error("no helper has this expression");
     }
-
-    void not_transposed() { EXPECT_CALL(transpose_examples, transpose_examples(_)).Times(0); }
 
     // Every setting of `input_count` inputs, input `i` being bit `i` of the row number, giving `output_of(row)`.
     static std::vector<example> make_all_rows(size_t input_count, const std::vector<bool>& outputs) {
@@ -270,7 +273,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ReturnsTheDefinitionMadeFromTheNewNam
     vocabulary = {identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
-    not_transposed();
+    not_evaluated_plainly();
     EXPECT_CALL(write_terms, write_terms(2u, _)).Times(1);
     EXPECT_CALL(make_definition, make_definition(std::string("f9"), expression_written)).WillOnce(Return(made));
     EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows),
@@ -283,7 +286,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, SkipsPrimitives) {
     vocabulary = {and_primitive};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
-    not_transposed();
+    not_evaluated_plainly();
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
     EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows).empty());
     EXPECT_TRUE(calls.empty());
@@ -292,7 +295,6 @@ TEST_F(BooleanTabledHelperSynthesizerTest, SkipsPrimitives) {
 TEST_F(BooleanTabledHelperSynthesizerTest, SkipsPrimitivesOnThePerWiringPath) {
     vocabulary = {and_primitive, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    transposed(second_input_rows);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     EXPECT_TRUE(find_row_counts("and").empty());
     ASSERT_EQ(written.size(), 1u);
@@ -399,41 +401,43 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ProposesNoHelperThatMissesOnlyTheLast
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
     std::vector<example> rows = xor_rows_of_two;
     rows[3].output = true;
-    transposed(rows);
     EXPECT_CALL(write_terms, write_terms(_, _)).Times(0);
     EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, rows).empty());
 }
 
-TEST_F(BooleanTabledHelperSynthesizerTest, TriesTheHelperOnTheRowsAsTransposedOnThePerWiringPath) {
-    // The transposer is the one source of the rows there: by its columns, x0 alone gives the outputs.
+TEST_F(BooleanTabledHelperSynthesizerTest, EvaluatesTheHelperPlainlyOnEachRowsWiredInputsOnThePerWiringPath) {
+    // x0 is false, false on the first two rows, where x0 alone gets the second wrong; x1 is false, true, false, true.
     vocabulary = {identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    const example_columns seen{
-        .inputs = columns{.row_count = 3, .bits = {{true, false, true}, {false, false, false}}},
-        .output = {true, false, true}};
-    EXPECT_CALL(transpose_examples, transpose_examples(second_input_rows)).WillOnce(Return(seen));
+    const expression& helper = *identity_helper->expression;
+    {
+        InSequence order;
+        EXPECT_CALL(evaluate_plainly, evaluate(Ref(helper), std::vector<bool>{false})).Times(3);
+        EXPECT_CALL(evaluate_plainly, evaluate(Ref(helper), std::vector<bool>{true}));
+        EXPECT_CALL(evaluate_plainly, evaluate(Ref(helper), std::vector<bool>{false}));
+        EXPECT_CALL(evaluate_plainly, evaluate(Ref(helper), std::vector<bool>{true}));
+    }
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
-    ASSERT_EQ(written.size(), 1u);
-    EXPECT_EQ(find_wiring(0, identity_helper), (std::vector<size_t>{0}));
+    EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{identity_helper, {1}}}));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, LooksTheRowsThemselvesUpOnTheTabledPath) {
-    // Without the transposer, the rows are read as given: x1 alone gives the outputs.
+    // The rows are read as given: x1 alone gives the outputs.
     vocabulary = {identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
-    not_transposed();
+    not_evaluated_plainly();
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     ASSERT_EQ(written.size(), 1u);
     EXPECT_EQ(find_wiring(0, identity_helper), (std::vector<size_t>{1}));
 }
 
-TEST_F(BooleanTabledHelperSynthesizerTest, CallsTheHelperOnEveryRowAtOnceOnThePerWiringPath) {
+TEST_F(BooleanTabledHelperSynthesizerTest, StopsEachWiringAtTheFirstRowItGetsWrongOnThePerWiringPath) {
+    // x0 alone gets the second row wrong; x1 alone gets every row right.
     vocabulary = {identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    transposed(second_input_rows);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
-    EXPECT_EQ(find_row_counts("f_id"), (std::vector<size_t>{4, 4}));
+    EXPECT_EQ(find_row_counts("f_id"), (std::vector<size_t>(6, 1)));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, ProposesNothingOnceItHasTriedAsManyWiringsAsItMay) {
@@ -465,11 +469,11 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ProposesOnlyTheFitsTriedWithinTheLimi
 TEST_F(BooleanTabledHelperSynthesizerTest, ProposesOnlyTheFitsTriedWithinTheLimitOnThePerWiringPath) {
     vocabulary = {xor_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(2, 0);
-    transposed(xor_rows_of_two);
     sut.synthesize(function_signature{.parameter_count = 2}, xor_rows_of_two);
     ASSERT_EQ(written.size(), 1u);
     EXPECT_EQ(find_wiring(0, xor_helper), (std::vector<size_t>{1, 0}));
-    EXPECT_EQ(find_row_counts("f_xor"), (std::vector<size_t>{4, 4}));
+    // (0, 0) gets the second row wrong; (1, 0) gets all four right.
+    EXPECT_EQ(find_row_counts("f_xor"), (std::vector<size_t>(6, 1)));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, EachHelperIsTriedOnTheWiringsDrawnForItAlone) {
@@ -485,10 +489,10 @@ TEST_F(BooleanTabledHelperSynthesizerTest, EachHelperIsTriedOnTheWiringsDrawnFor
 TEST_F(BooleanTabledHelperSynthesizerTest, EachHelperIsTriedOnTheWiringsDrawnForItAloneOnThePerWiringPath) {
     vocabulary = {and_helper, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(3, 0);
-    transposed(and_rows_of_two);
     sut.synthesize(function_signature{.parameter_count = 2}, and_rows_of_two);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{and_helper, {1, 0}}, {and_helper, {0, 1}}}));
-    EXPECT_EQ(find_row_counts("f_and"), (std::vector<size_t>{4, 4, 4}));
+    // (0, 0) gets the third row wrong; (1, 0) and (0, 1) get all four right.
+    EXPECT_EQ(find_row_counts("f_and"), (std::vector<size_t>(11, 1)));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, TriesExactlyTheWiringsDrawn) {
@@ -502,11 +506,11 @@ TEST_F(BooleanTabledHelperSynthesizerTest, TriesExactlyTheWiringsDrawn) {
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, AHelperWithNoWiringDrawnIsNeitherTabledNorCalled) {
-    // `f_and` is too large for a table, so it would be called on the transposed rows, but no wiring is drawn for it.
+    // `f_and` is too large for a table, so it would be evaluated on each row, but no wiring is drawn for it.
     vocabulary = {and_helper, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 1);
     ON_CALL(draw_wirings, draw_wirings(2u, _, _)).WillByDefault(Return(wirings_t{}));
-    not_transposed();
+    not_evaluated_plainly();
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     EXPECT_TRUE(find_row_counts("f_and").empty());
 }
@@ -514,7 +518,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, AHelperWithNoWiringDrawnIsNeitherTabl
 TEST_F(BooleanTabledHelperSynthesizerTest, CallsNoHelperWhenItMayTryNoWiring) {
     vocabulary = {identity_helper, and_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(0, 0);
-    not_transposed();
+    not_evaluated_plainly();
     EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows).empty());
     EXPECT_TRUE(calls.empty());
 }
@@ -524,7 +528,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ProposesNothingWithoutInputs) {
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
     const std::vector<example> rows{example{.inputs = {}, .output = true}};
-    not_transposed();
+    not_evaluated_plainly();
     EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 0}, rows).empty());
     EXPECT_TRUE(calls.empty());
 }
@@ -533,7 +537,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ProposesNothingWithoutInputsOnThePerW
     vocabulary = {identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
     const std::vector<example> rows{example{.inputs = {}, .output = true}};
-    not_transposed();
+    not_evaluated_plainly();
     EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 0}, rows).empty());
     EXPECT_TRUE(calls.empty());
 }
@@ -566,7 +570,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, CallsAHelperOfOneParamOnBothSettings)
 TEST_F(BooleanTabledHelperSynthesizerTest, MakesATableOfAsManyParamsAsItMay) {
     vocabulary = {choose_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 3);
-    not_transposed();
+    not_evaluated_plainly();
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     EXPECT_EQ(find_row_counts("f_choose"), (std::vector<size_t>{8}));
 }
@@ -576,7 +580,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, MakesOneTablePerHelperPerSynthesis) {
     vocabulary = {choose_helper, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
-    not_transposed();
+    not_evaluated_plainly();
     const std::vector<example> rows = make_all_rows(3, {0, 1, 0, 1, 0, 1, 0, 1});
     sut.synthesize(function_signature{.parameter_count = 3}, rows);
     EXPECT_EQ(find_row_counts("f_choose"), (std::vector<size_t>{8}));
@@ -586,11 +590,11 @@ TEST_F(BooleanTabledHelperSynthesizerTest, MakesOneTablePerHelperPerSynthesis) {
     EXPECT_EQ(find_row_counts("f_id"), (std::vector<size_t>{2, 2}));
 }
 
-TEST_F(BooleanTabledHelperSynthesizerTest, DoesNotTransposeWhenEveryHelperIsTabled) {
+TEST_F(BooleanTabledHelperSynthesizerTest, EvaluatesNothingPlainlyWhenEveryHelperIsTabled) {
     vocabulary = {and_helper, xor_helper, identity_helper, choose_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
-    not_transposed();
+    not_evaluated_plainly();
     sut.synthesize(function_signature{.parameter_count = 2}, xor_rows_of_two);
     EXPECT_EQ(calls.size(), 4u);
 }
@@ -608,7 +612,6 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ReadsTheWiredInputsInParamOrderOnTheP
     vocabulary = {and_not_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
     const std::vector<example> rows = make_all_rows(3, {0, 0, 0, 0, 1, 0, 1, 0});
-    transposed(rows);
     sut.synthesize(function_signature{.parameter_count = 3}, rows);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{and_not_helper, {2, 0}}}));
 }
@@ -626,7 +629,6 @@ TEST_F(BooleanTabledHelperSynthesizerTest, WiresEveryParamOfThreeToItsOwnInputOn
     vocabulary = {choose_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 2);
     const std::vector<example> rows = make_all_rows(3, {0, 0, 1, 1, 0, 1, 0, 1});
-    transposed(rows);
     sut.synthesize(function_signature{.parameter_count = 3}, rows);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{choose_helper, {2, 0, 1}}}));
 }
@@ -659,7 +661,6 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ProposesTheSameWiringsOnBothPaths) {
     const std::vector<proposed_call> tabled_proposed = find_proposed();
     written.clear();
     test_tabled_helper_synthesizer_t per_wiring = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    transposed(rows);
     per_wiring.synthesize(function_signature{.parameter_count = 3}, rows);
     EXPECT_EQ(find_proposed(), tabled_proposed);
     EXPECT_EQ(tabled_proposed,
@@ -670,38 +671,35 @@ TEST_F(BooleanTabledHelperSynthesizerTest, ProposesTheSameWiringsOnBothPaths) {
 // The per-wiring path.
 
 TEST_F(BooleanTabledHelperSynthesizerTest, FitsAHelperOfTooManyParamsPerWiring) {
-    // With a table of one param at most, `f_and` is called on the four rows for each of its four wirings.
+    // With a table of one param at most, `f_and` is evaluated on the rows of each of its four wirings: (0, 0), (1, 0)
+    // and (0, 1) get the second row wrong, and (1, 1) gets all four right.
     vocabulary = {and_helper, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 1);
-    transposed(second_input_rows);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     EXPECT_EQ(find_row_counts("f_id"), (std::vector<size_t>{2}));
-    EXPECT_EQ(find_row_counts("f_and"), (std::vector<size_t>{4, 4, 4, 4}));
+    EXPECT_EQ(find_row_counts("f_and"), (std::vector<size_t>(10, 1)));
     EXPECT_EQ(find_proposed(),
               (std::vector<proposed_call>{{identity_helper, {1}}, {and_helper, {1, 1}}}));
 }
 
-TEST_F(BooleanTabledHelperSynthesizerTest, TransposesOnceForEveryHelperOfTooManyParams) {
+TEST_F(BooleanTabledHelperSynthesizerTest, ProposesTheFittingWiringsOfEveryHelperOfTooManyParams) {
     vocabulary = {and_helper, xor_helper, identity_helper, other_identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    transposed(xor_rows_of_two);
     sut.synthesize(function_signature{.parameter_count = 2}, xor_rows_of_two);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{xor_helper, {1, 0}}, {xor_helper, {0, 1}}}));
 }
 
-TEST_F(BooleanTabledHelperSynthesizerTest, TransposesAgainOnEverySynthesis) {
+TEST_F(BooleanTabledHelperSynthesizerTest, FitsAgainOnEverySynthesisOnThePerWiringPath) {
     vocabulary = {and_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    EXPECT_CALL(transpose_examples, transpose_examples(second_input_rows))
-        .Times(2)
-        .WillRepeatedly(Return(make_columns(second_input_rows)));
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{and_helper, {1, 1}}, {and_helper, {1, 1}}}));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, FallsBackWhenTheTableCallFails) {
-    // The helper is abandoned on the four settings of its params but not on the three rows; it still fits per wiring.
+    // The helper is abandoned on the four settings of its params but not on one row; it still fits per wiring: (0, 0),
+    // (1, 0) and (0, 1) get all three rows right, and (1, 1) gets the second wrong.
     const definition_t untabled_and = make_recorded(
         "f_untabled_and", 2,
         [](record& owner, size_t& remaining_steps, const columns& arguments) -> std::vector<bool> {
@@ -716,19 +714,20 @@ TEST_F(BooleanTabledHelperSynthesizerTest, FallsBackWhenTheTableCallFails) {
     const std::vector<example> rows{example{.inputs = {false, false}, .output = false},
                                     example{.inputs = {false, true}, .output = false},
                                     example{.inputs = {true, true}, .output = true}};
-    transposed(rows);
     sut.synthesize(function_signature{.parameter_count = 2}, rows);
-    EXPECT_EQ(find_row_counts("f_untabled_and"), (std::vector<size_t>{4, 3, 3, 3, 3}));
+    std::vector<size_t> row_counts(12, 1);
+    row_counts.front() = 4;
+    EXPECT_EQ(find_row_counts("f_untabled_and"), row_counts);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{
                                    {untabled_and, {0, 0}}, {untabled_and, {1, 0}}, {untabled_and, {0, 1}}}));
 }
 
-TEST_F(BooleanTabledHelperSynthesizerTest, TransposesOnceForSeveralHelpersWhoseTableCallFails) {
+TEST_F(BooleanTabledHelperSynthesizerTest, FitsSeveralHelpersWhoseTableCallFailsPerWiring) {
+    // `f_fail` fails on its table and then on the first row of each of its two wirings.
     vocabulary = {failing_helper, identity_helper, xor_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 1);
-    transposed(second_input_rows);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
-    EXPECT_EQ(find_row_counts("f_fail"), (std::vector<size_t>{2, 4, 4}));
+    EXPECT_EQ(find_row_counts("f_fail"), (std::vector<size_t>{2, 1, 1}));
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{identity_helper, {1}}}));
 }
 
@@ -736,29 +735,30 @@ TEST_F(BooleanTabledHelperSynthesizerTest, SkipsAWiringOnWhichTheHelperFails) {
     vocabulary = {failing_helper, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
-    transposed(second_input_rows);
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     ASSERT_EQ(written.size(), 1u);
     EXPECT_EQ(find_wiring(0, identity_helper), (std::vector<size_t>{1}));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, SkipsOnlyTheWiringOnWhichTheHelperFails) {
-    // x0 and x1: the helper fits (1, 0) and (0, 1) but is abandoned when its first param is given x1.
-    const std::vector<bool> second_column = make_columns(and_rows_of_two).inputs.bits[1];
+    // x0 and x1 on three rows, which (1, 0), (0, 1) and (1, 1) fit; the helper is abandoned when it is given false and
+    // then true, which (1, 0) gives it on the second row and no other wiring gives it. (0, 0) gets the second row wrong.
     const definition_t picky_and = make_recorded(
         "f_picky_and", 2,
-        [second_column](record& owner, size_t& remaining_steps, const columns& arguments) -> std::vector<bool> {
-            if (arguments.bits[0] == second_column)
+        [](record& owner, size_t& remaining_steps, const columns& arguments) -> std::vector<bool> {
+            if (!arguments.bits[0][0] && arguments.bits[1][0])
                 throw evaluation_failure{.reason = evaluation_failure::reason_t::size_limit_exceeded};
             return and_rows(owner, remaining_steps, arguments);
         },
         true);
     vocabulary = {picky_and};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    transposed(and_rows_of_two);
-    sut.synthesize(function_signature{.parameter_count = 2}, and_rows_of_two);
-    EXPECT_EQ(find_row_counts("f_picky_and"), (std::vector<size_t>{4, 4, 4, 4}));
-    EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{picky_and, {0, 1}}}));
+    const std::vector<example> rows{example{.inputs = {false, false}, .output = false},
+                                    example{.inputs = {true, false}, .output = false},
+                                    example{.inputs = {true, true}, .output = true}};
+    sut.synthesize(function_signature{.parameter_count = 2}, rows);
+    EXPECT_EQ(find_row_counts("f_picky_and"), (std::vector<size_t>(10, 1)));
+    EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{picky_and, {0, 1}}, {picky_and, {1, 1}}}));
 }
 
 // No rows.
@@ -767,7 +767,6 @@ TEST_F(BooleanTabledHelperSynthesizerTest, NoRowsAreNeverTabledSinceATableWouldC
     vocabulary = {and_helper, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings,
                                                     k_boolean_default_max_tabled_params);
-    transposed({});
     EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, {}).size(), 6u);
     EXPECT_EQ(find_proposed(),
               (std::vector<proposed_call>{{identity_helper, {0}}, {identity_helper, {1}}, {and_helper, {0, 0}},
@@ -775,10 +774,9 @@ TEST_F(BooleanTabledHelperSynthesizerTest, NoRowsAreNeverTabledSinceATableWouldC
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, ProposesEveryWiringOfNoRowsOnThePerWiringPath) {
-    // The transposer cannot tell how many inputs no rows have, so it gives no column.
+    // No rows leave nothing for a wiring to get wrong.
     vocabulary = {and_helper, identity_helper};
     test_tabled_helper_synthesizer_t sut = make_sut(k_boolean_default_max_tabled_wirings, 0);
-    transposed({});
     EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, {}).size(), 6u);
     EXPECT_EQ(find_proposed(),
               (std::vector<proposed_call>{{identity_helper, {0}}, {identity_helper, {1}}, {and_helper, {0, 0}},
@@ -795,7 +793,6 @@ TEST_F(BooleanTabledHelperSynthesizerTest, AHelperIsNotTabledWhenItsTableHasMore
     const std::vector<example> rows{example{.inputs = {true}, .output = true},
                                     example{.inputs = {false}, .output = false},
                                     example{.inputs = {true}, .output = true}};
-    transposed(rows);
     EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 1}, rows).size(), 1u);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{and_helper, {0, 0}}}));
 }
@@ -809,7 +806,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, AHelperIsTabledWhenItsTableHasNoMoreS
                                     example{.inputs = {false}, .output = false},
                                     example{.inputs = {true}, .output = true},
                                     example{.inputs = {false}, .output = false}};
-    not_transposed();
+    not_evaluated_plainly();
     EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 1}, rows).size(), 1u);
     EXPECT_EQ(find_proposed(), (std::vector<proposed_call>{{and_helper, {0, 0}}}));
 }
@@ -821,6 +818,5 @@ TEST_F(BooleanTabledHelperSynthesizerTest, TheWiringsLeftUnderTheCapCountTowards
     const std::vector<example> rows{example{.inputs = {true, false}, .output = true},
                                     example{.inputs = {false, false}, .output = false},
                                     example{.inputs = {true, true}, .output = true}};
-    transposed(rows);
     EXPECT_EQ(sut.synthesize(function_signature{.parameter_count = 2}, rows).size(), 1u);
 }

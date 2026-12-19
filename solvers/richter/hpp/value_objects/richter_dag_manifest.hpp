@@ -248,16 +248,15 @@ struct richter_dag_manifest {
         using wiring_drawer<random_source>::wiring_drawer;
     };
     struct helper_synthesizer_t
-        : boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t, definition_maker_t,
+        : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t,
                                             name_maker, wiring_drawer_t> {
-        using boolean_tabled_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
-                                                definition_maker_t, name_maker,
-                                                wiring_drawer_t>::boolean_tabled_helper_synthesizer;
+        using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t,
+                                                name_maker, wiring_drawer_t>::boolean_tabled_helper_synthesizer;
     };
     struct random_synthesizer_t
-        : boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
+        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
                                      name_maker> {
-        using boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
+        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
                                          name_maker>::boolean_random_synthesizer;
     };
     struct candidate_collector_t : candidate_collector<synthesizer_registry> {
@@ -426,6 +425,7 @@ struct richter_dag_manifest {
     expression_finder expression_finder_;
     size_counter_t size_counter_;
     term_writer_t term_writer_;
+    plain_evaluator plain_evaluator_;
     subtree_reader subtree_reader_;
     term_reader_t term_reader_;
     vocabulary_store vocabulary_store_;
@@ -454,7 +454,6 @@ struct richter_dag_manifest {
     cut_extractor_t cut_extractor_;
     cut_index cut_index_;
     cut_indexer_t cut_indexer_;
-    plain_evaluator plain_evaluator_;
     partner_finder_t partner_finder_;
     wired_call_maker_t wired_call_maker_;
     helper_creator_t helper_creator_;

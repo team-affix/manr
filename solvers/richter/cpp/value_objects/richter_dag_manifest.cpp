@@ -61,6 +61,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , expression_finder_()
     , size_counter_(expression_finder_)
     , term_writer_(id_maker_)
+    , plain_evaluator_()
     , subtree_reader_()
     , term_reader_(subtree_reader_)
     , vocabulary_store_()
@@ -71,9 +72,9 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                                settings.richter.max_enumerated, settings.richter.max_enumerated_size,
                                settings.richter.max_fits)
     , wiring_drawer_(random_source_)
-    , helper_synthesizer_(example_transposer_, vocabulary_store_, term_writer_, definition_maker_, name_maker_,
+    , helper_synthesizer_(vocabulary_store_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
                           wiring_drawer_, settings.richter.max_wirings)
-    , random_synthesizer_(example_transposer_, random_term_maker_, term_writer_, definition_maker_, name_maker_,
+    , random_synthesizer_(random_term_maker_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
                           settings.richter.random_terms)
     , bdd_eraser_()
     , enumerating_eraser_()
@@ -107,7 +108,6 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                      column_unindexer_, trace_, trace_, column_indexer_)
     , cut_index_()
     , cut_indexer_(cut_index_, cut_index_, random_source_)
-    , plain_evaluator_()
     , partner_finder_(cut_index_, cut_index_, syntax_store_, node_walker_, region_finder_, signature_finder_,
                       cut_copier_, name_maker_, plain_evaluator_)
     , wired_call_maker_(term_writer_, definition_maker_, name_maker_)

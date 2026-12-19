@@ -53,6 +53,7 @@
 #include "infrastructure/node_replacer.hpp"
 #include "infrastructure/node_unindexer.hpp"
 #include "infrastructure/partner_finder.hpp"
+#include "infrastructure/plain_evaluator.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/random_cut_maker.hpp"
 #include "infrastructure/random_source.hpp"
@@ -184,9 +185,9 @@ struct richter_manifest {
                                          name_maker, wiring_drawer_t>::boolean_helper_synthesizer;
     };
     struct random_synthesizer_t
-        : boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
+        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
                                      name_maker> {
-        using boolean_random_synthesizer<example_transposer, random_term_maker_t, term_writer_t, definition_maker_t,
+        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
                                          name_maker>::boolean_random_synthesizer;
     };
     struct candidate_collector_t : candidate_collector<synthesizer_registry> {
@@ -332,6 +333,7 @@ struct richter_manifest {
     expression_finder expression_finder_;
     size_counter_t size_counter_;
     term_writer_t term_writer_;
+    plain_evaluator plain_evaluator_;
     subtree_reader subtree_reader_;
     term_reader_t term_reader_;
     vocabulary_store vocabulary_store_;

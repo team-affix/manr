@@ -48,6 +48,7 @@ richter_tabled_manifest::richter_tabled_manifest(const richter_settings& setting
     , expression_finder_()
     , size_counter_(expression_finder_)
     , term_writer_(id_maker_)
+    , plain_evaluator_()
     , subtree_reader_()
     , term_reader_(subtree_reader_)
     , vocabulary_store_()
@@ -57,9 +58,9 @@ richter_tabled_manifest::richter_tabled_manifest(const richter_settings& setting
     , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_,
                                settings.max_enumerated, settings.max_enumerated_size, settings.max_fits)
     , wiring_drawer_(random_source_)
-    , helper_synthesizer_(example_transposer_, vocabulary_store_, term_writer_, definition_maker_, name_maker_,
+    , helper_synthesizer_(vocabulary_store_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
                           wiring_drawer_, settings.max_wirings)
-    , random_synthesizer_(example_transposer_, random_term_maker_, term_writer_, definition_maker_, name_maker_,
+    , random_synthesizer_(random_term_maker_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
                           settings.random_terms)
     , bdd_eraser_()
     , enumerating_eraser_()

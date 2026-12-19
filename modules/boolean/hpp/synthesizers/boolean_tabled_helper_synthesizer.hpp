@@ -11,7 +11,7 @@
 #include "value_objects/evaluation.hpp"
 #include "value_objects/evaluation_failure.hpp"
 #include "value_objects/example.hpp"
-#include "value_objects/example_columns.hpp"
+#include "value_objects/expression.hpp"
 #include "value_objects/function_definition.hpp"
 #include "value_objects/function_signature.hpp"
 #include "value_objects/term.hpp"
@@ -27,15 +27,16 @@ inline constexpr size_t k_boolean_default_max_tabled_params = 12;
 // params first in vocabulary order, on the ways of wiring the inputs to its params that the wiring drawer lists, an
 // input used for several params allowed: every one of them if there are few enough, else as many as it may try, drawn
 // at random, none twice. This is how a helper found in one place is reused in another, however large it is. A helper
-// of few enough params, whose table is smaller than the rows it would otherwise be called on, is called once, on every setting of them, into a truth table, and each wiring is then
-// fitted by looking up each row's wired inputs there, stopping at the first row it gets wrong; any other helper, or one
-// whose table cannot be made, is called on all the rows at once for each wiring instead. Either way the same wirings
-// fit, since a helper gives each row what that row's arguments make it give, whatever the other rows.
-template<typename ITransposeExamples, typename IGetDefinitions, typename IWriteTerms, typename IMakeDefinition,
+// of few enough params, whose table is smaller than the rows it would otherwise be called on, is called once, on every
+// setting of them, into a truth table, and each wiring is then fitted by looking up each row's wired inputs there; any
+// other helper, or one whose table cannot be made, is evaluated plainly for each wiring, keeping no record, one row at
+// a time. Either way the first row a wiring gets wrong ends its fitting, and the same wirings fit, since a helper gives
+// each row what that row's arguments make it give, whatever the other rows.
+template<typename IGetDefinitions, typename IWriteTerms, typename IEvaluatePlainly, typename IMakeDefinition,
          typename IMakeName, typename IDrawWirings>
 struct boolean_tabled_helper_synthesizer {
-    boolean_tabled_helper_synthesizer(ITransposeExamples& transpose_examples, IGetDefinitions& get_definitions,
-                                      IWriteTerms& write_terms, IMakeDefinition& make_definition,
+    boolean_tabled_helper_synthesizer(IGetDefinitions& get_definitions, IWriteTerms& write_terms,
+                                      IEvaluatePlainly& evaluate_plainly, IMakeDefinition& make_definition,
                                       IMakeName& make_name, IDrawWirings& draw_wirings,
                                       size_t max_tabled_wirings = k_boolean_default_max_tabled_wirings,
                                       size_t max_tabled_params = k_boolean_default_max_tabled_params);
@@ -45,11 +46,11 @@ private:
     std::optional<std::vector<bool>> make_table(const function_definition& helper, size_t called_rows) const;
     static bool fit_table(const std::vector<bool>& table, const std::vector<size_t>& wiring,
                           const std::vector<example>& rows);
-    static bool fit_calls(const function_definition& helper, const std::vector<size_t>& wiring,
-                          const example_columns& seen);
-    ITransposeExamples& transpose_examples_;
+    bool fit_calls(const function_definition& helper, const std::vector<size_t>& wiring,
+                   const std::vector<example>& rows) const;
     IGetDefinitions& get_definitions_;
     IWriteTerms& write_terms_;
+    IEvaluatePlainly& evaluate_plainly_;
     IMakeDefinition& make_definition_;
     IMakeName& make_name_;
     IDrawWirings& draw_wirings_;
@@ -58,23 +59,23 @@ private:
 };
 
 #define BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE                                                                   \
-    template<typename ITransposeExamples, typename IGetDefinitions, typename IWriteTerms, typename IMakeDefinition,  \
+    template<typename IGetDefinitions, typename IWriteTerms, typename IEvaluatePlainly, typename IMakeDefinition,    \
              typename IMakeName, typename IDrawWirings>
 #define BOOLEAN_TABLED_HELPER_SYNTHESIZER                                                                            \
-    boolean_tabled_helper_synthesizer<ITransposeExamples, IGetDefinitions, IWriteTerms, IMakeDefinition, IMakeName,  \
+    boolean_tabled_helper_synthesizer<IGetDefinitions, IWriteTerms, IEvaluatePlainly, IMakeDefinition, IMakeName,    \
                                       IDrawWirings>
 
 BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE
-BOOLEAN_TABLED_HELPER_SYNTHESIZER::boolean_tabled_helper_synthesizer(ITransposeExamples& transpose_examples,
-                                                                     IGetDefinitions& get_definitions,
+BOOLEAN_TABLED_HELPER_SYNTHESIZER::boolean_tabled_helper_synthesizer(IGetDefinitions& get_definitions,
                                                                      IWriteTerms& write_terms,
+                                                                     IEvaluatePlainly& evaluate_plainly,
                                                                      IMakeDefinition& make_definition,
                                                                      IMakeName& make_name, IDrawWirings& draw_wirings,
                                                                      size_t max_tabled_wirings,
                                                                      size_t max_tabled_params)
-    : transpose_examples_(transpose_examples)
-    , get_definitions_(get_definitions)
+    : get_definitions_(get_definitions)
     , write_terms_(write_terms)
+    , evaluate_plainly_(evaluate_plainly)
     , make_definition_(make_definition)
     , make_name_(make_name)
     , draw_wirings_(draw_wirings)
@@ -94,7 +95,6 @@ std::vector<std::shared_ptr<const function_definition>> BOOLEAN_TABLED_HELPER_SY
             if (definition->expression != nullptr && definition->parameter_count == params)
                 helpers.push_back(&definition);
     std::vector<std::shared_ptr<const function_definition>> proposed;
-    std::optional<example_columns> seen;
     const size_t input_count = signature.parameter_count;
     for (const std::shared_ptr<const function_definition>* const helper : helpers) {
         if (input_count == 0) break;
@@ -103,11 +103,9 @@ std::vector<std::shared_ptr<const function_definition>> BOOLEAN_TABLED_HELPER_SY
         if (wirings.empty()) continue;
         // The rows it would be called on otherwise: every row, for each wiring it tries.
         const std::optional<std::vector<bool>> table = make_table(**helper, rows.size() * wirings.size());
-        const bool transposing = !table.has_value() && !seen.has_value();
-        if (transposing) seen = transpose_examples_.transpose_examples(rows);
         for (const std::vector<size_t>& wiring : wirings) {
             const bool fits =
-                table.has_value() ? fit_table(table.value(), wiring, rows) : fit_calls(**helper, wiring, seen.value());
+                table.has_value() ? fit_table(table.value(), wiring, rows) : fit_calls(**helper, wiring, rows);
             if (!fits) continue;
             std::vector<term> children;
             for (const size_t input : wiring)
@@ -164,22 +162,24 @@ bool BOOLEAN_TABLED_HELPER_SYNTHESIZER::fit_table(const std::vector<bool>& table
     return true;
 }
 
-// Whether the helper, its params wired to these inputs, gives every row's output, called on all the rows at once.
+// Whether the helper, its params wired to these inputs, gives every row's output, evaluated plainly one row at a time,
+// stopping at the first it gets wrong or fails to evaluate on.
 BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE
 bool BOOLEAN_TABLED_HELPER_SYNTHESIZER::fit_calls(const function_definition& helper, const std::vector<size_t>& wiring,
-                                                  const example_columns& seen) {
-    // With no rows there may be no input columns either: each param then gets an empty one.
-    const bool empty = seen.inputs.row_count == 0;
-    columns arguments{.row_count = seen.inputs.row_count, .bits = {}};
-    for (const size_t input : wiring)
-        arguments.bits.push_back(empty ? std::vector<bool>{} : seen.inputs.bits[input]);
-    record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
-    size_t remaining_steps = std::numeric_limits<size_t>::max();
+                                                  const std::vector<example>& rows) const {
     try {
-        return helper.callable(scratch, remaining_steps, arguments) == seen.output;
+        for (const example& row : rows) {
+            std::vector<bool> arguments;
+            for (const size_t input : wiring)
+                arguments.push_back(row.inputs[input]);
+            const std::vector<bool> given = evaluate_plainly_.evaluate(*helper.expression, arguments);
+            const bool right = given.size() == 1 && given.front() == row.output;
+            if (!right) return false;
+        }
     } catch (const evaluation_failure&) {
         return false;
     }
+    return true;
 }
 
 #undef BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE
