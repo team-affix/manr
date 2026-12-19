@@ -3,7 +3,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "runtime/richter_dag_runtime.hpp"
-#include "runtime/richter_wired_runtime.hpp"
+#include "runtime/richter_gutenberg_runtime.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
 
 namespace {
@@ -11,7 +11,7 @@ namespace {
 // Truth tables over a few input bits: the runtime whose cuts may be rewired fits them before and after searching and
 // never grows its best; with only the keeping proposer it searches exactly as the runtime on shared syntax does, move
 // for move, since keeping a cut's own wires draws nothing.
-struct RichterWiredRuntimeIntegrationTest : public ::testing::Test {
+struct RichterGutenbergRuntimeIntegrationTest : public ::testing::Test {
     const richter_dag_settings dag_settings{.richter = {.seed = 7,
                                                         .law_permille = 100,
                                                         .growing_law_permille = 200,
@@ -30,11 +30,11 @@ struct RichterWiredRuntimeIntegrationTest : public ::testing::Test {
                                                         .cut_max_depth = 6,
                                                         .budget = k_core_default_budget},
                                             .merge_permille = 50};
-    const richter_wired_settings settings{.dag = dag_settings,
+    const richter_gutenberg_settings settings{.dag = dag_settings,
                                           .wire_temperature = 2.0,
                                           .max_drawn_wires = k_core_default_max_drawn_wires,
                                           .added_wires = k_core_default_added_wires};
-    const richter_wired_settings keeping_settings{.dag = dag_settings,
+    const richter_gutenberg_settings keeping_settings{.dag = dag_settings,
                                                   .wire_temperature = 2.0,
                                                   .max_drawn_wires = 0,
                                                   .added_wires = 0};
@@ -61,9 +61,9 @@ struct RichterWiredRuntimeIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(RichterWiredRuntimeIntegrationTest, FitsAThreeBitAdderWhileItShrinksAndRewiresSomeCuts) {
+TEST_F(RichterGutenbergRuntimeIntegrationTest, FitsAThreeBitAdderWhileItShrinksAndRewiresSomeCuts) {
     const std::vector<sample> samples = make_adder(3);
-    richter_wired_runtime runtime(samples, settings);
+    richter_gutenberg_runtime runtime(samples, settings);
     ASSERT_TRUE(runtime.start());
     const size_t start_size = runtime.size();
     for (size_t chunk = 0; chunk < 10; ++chunk) {
@@ -75,9 +75,9 @@ TEST_F(RichterWiredRuntimeIntegrationTest, FitsAThreeBitAdderWhileItShrinksAndRe
     EXPECT_LE(runtime.rewired_written(), runtime.rewired());
 }
 
-TEST_F(RichterWiredRuntimeIntegrationTest, WithOnlyTheKeepingProposerSearchesAsTheRuntimeOnSharedSyntaxDoes) {
+TEST_F(RichterGutenbergRuntimeIntegrationTest, WithOnlyTheKeepingProposerSearchesAsTheRuntimeOnSharedSyntaxDoes) {
     const std::vector<sample> samples = make_adder(3);
-    richter_wired_runtime wired(samples, keeping_settings);
+    richter_gutenberg_runtime wired(samples, keeping_settings);
     richter_dag_runtime plain(samples, dag_settings);
     ASSERT_TRUE(wired.start());
     ASSERT_TRUE(plain.start());
@@ -92,9 +92,9 @@ TEST_F(RichterWiredRuntimeIntegrationTest, WithOnlyTheKeepingProposerSearchesAsT
     EXPECT_EQ(wired.rewired(), 0u);
 }
 
-TEST_F(RichterWiredRuntimeIntegrationTest, DoesNotStartWhenTheStartModelSpendsMoreStepsThanTheBudget) {
-    richter_wired_settings tight = settings;
+TEST_F(RichterGutenbergRuntimeIntegrationTest, DoesNotStartWhenTheStartModelSpendsMoreStepsThanTheBudget) {
+    richter_gutenberg_settings tight = settings;
     tight.dag.richter.budget = 1;
-    richter_wired_runtime runtime(make_adder(2), tight);
+    richter_gutenberg_runtime runtime(make_adder(2), tight);
     EXPECT_FALSE(runtime.start());
 }

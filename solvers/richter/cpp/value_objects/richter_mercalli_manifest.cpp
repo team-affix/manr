@@ -1,6 +1,6 @@
-#include "value_objects/richter_decomposing_manifest.hpp"
+#include "value_objects/richter_mercalli_manifest.hpp"
 
-richter_decomposing_manifest::richter_decomposing_manifest(const richter_decomposing_settings& settings)
+richter_mercalli_manifest::richter_mercalli_manifest(const richter_mercalli_settings& settings)
     : dag_(settings.dag)
     , gate_store_()
     , decomposing_synthesizer_(dag_.bdd_synthesizer_, dag_.term_reader_, dag_.term_writer_, dag_.definition_maker_,

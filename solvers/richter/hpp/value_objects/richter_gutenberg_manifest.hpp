@@ -1,5 +1,5 @@
-#ifndef RICHTER_WIRED_MANIFEST_HPP
-#define RICHTER_WIRED_MANIFEST_HPP
+#ifndef RICHTER_GUTENBERG_MANIFEST_HPP
+#define RICHTER_GUTENBERG_MANIFEST_HPP
 
 #include "infrastructure/bit_reader.hpp"
 #include "infrastructure/cut_rewirer.hpp"
@@ -21,14 +21,14 @@
 #include "proposers/keeping_wire_proposer.hpp"
 #include "proposers/random_wire_proposer.hpp"
 #include "value_objects/richter_dag_manifest.hpp"
-#include "value_objects/richter_wired_settings.hpp"
+#include "value_objects/richter_gutenberg_settings.hpp"
 
-// The Richter solver over shared syntax, unchanged, beside a search whose synthesis move rewires its cuts: the wire
-// candidates of a cut are found, the registered proposers propose sets of them, one is chosen by how few wires it has,
-// and the cut is synthesized from the chosen wires. The keeping proposer is registered here; the random and extending
-// ones are made here and registered by whoever drives the search. Every other move is the solver's own. Constituents
-// are declared in dependency order.
-struct richter_wired_manifest {
+// Gutenberg: the Richter solver over shared syntax, unchanged, beside a search whose synthesis move rewires its cuts:
+// the wire candidates of a cut are found, the registered proposers propose sets of them, one is chosen by how few wires
+// it has, and the cut is synthesized from the chosen wires. The keeping proposer is registered here; the random and
+// extending ones are made here and registered by whoever drives the search. Every other move is the solver's own.
+// Constituents are declared in dependency order.
+struct richter_gutenberg_manifest {
     struct wire_candidate_finder_t : dag_wire_candidate_finder<dag_syntax_store> {
         using dag_wire_candidate_finder<dag_syntax_store>::dag_wire_candidate_finder;
     };
@@ -77,7 +77,7 @@ struct richter_wired_manifest {
                                  random_source>::dag_model_searcher;
     };
 
-    richter_wired_manifest(const richter_wired_settings& settings);
+    richter_gutenberg_manifest(const richter_gutenberg_settings& settings);
 
     richter_dag_manifest dag_;
     wire_candidate_finder_t wire_candidate_finder_;

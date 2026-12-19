@@ -13,7 +13,7 @@
 #include <gtest/gtest.h>
 #include "synthesizers/boolean_helper_synthesizer.hpp"
 #include "value_objects/bit_column.hpp"
-#include "value_objects/richter_wired_manifest.hpp"
+#include "value_objects/richter_gutenberg_manifest.hpp"
 
 namespace {
 
@@ -21,9 +21,9 @@ namespace {
 // registered, and after every move everything the writes keep is rebuilt from scratch and compared, as for the
 // shared-syntax manifest: the lists of nodes and usages, the model's having no cycle, and the trace. A hand-built
 // model checks one rewired write exactly: a cut replaced by a wire to an equal node beside it.
-struct RichterWiredManifestIntegrationTest : public ::testing::Test {
-    static richter_wired_settings make_settings(uint64_t seed) {
-        return richter_wired_settings{.dag = {.richter = {.seed = seed,
+struct RichterGutenbergManifestIntegrationTest : public ::testing::Test {
+    static richter_gutenberg_settings make_settings(uint64_t seed) {
+        return richter_gutenberg_settings{.dag = {.richter = {.seed = seed,
                                                           .law_permille = 0,
                                                           .growing_law_permille = 200,
                                                           .helper_permille = 0,
@@ -47,9 +47,9 @@ struct RichterWiredManifestIntegrationTest : public ::testing::Test {
     }
 
     // Settings drawing a law, a helper move and a merge as often as given, in thousandths of the iterations.
-    static richter_wired_settings make_mixed_settings(uint64_t seed, size_t law_permille, size_t helper_permille,
+    static richter_gutenberg_settings make_mixed_settings(uint64_t seed, size_t law_permille, size_t helper_permille,
                                                       size_t merge_permille) {
-        richter_wired_settings settings = make_settings(seed);
+        richter_gutenberg_settings settings = make_settings(seed);
         settings.dag.richter.law_permille = law_permille;
         settings.dag.richter.helper_permille = helper_permille;
         settings.dag.merge_permille = merge_permille;
@@ -57,7 +57,7 @@ struct RichterWiredManifestIntegrationTest : public ::testing::Test {
     }
 
     // Registers the random and extending proposers, as the runtime does.
-    static void register_proposers(richter_wired_manifest& manifest) {
+    static void register_proposers(richter_gutenberg_manifest& manifest) {
         manifest.wire_proposer_registry_.add_proposer(
             manifest.random_eraser_.erase_proposer(manifest.random_wire_proposer_));
         manifest.wire_proposer_registry_.add_proposer(
@@ -238,9 +238,9 @@ struct RichterWiredManifestIntegrationTest : public ::testing::Test {
     };
 
     // Starts a model and makes `moves` rewiring synthesis moves, checking everything after each.
-    static moves_record check_moves(const std::vector<sample>& samples, const richter_wired_settings& settings,
+    static moves_record check_moves(const std::vector<sample>& samples, const richter_gutenberg_settings& settings,
                                     size_t moves) {
-        richter_wired_manifest manifest(settings);
+        richter_gutenberg_manifest manifest(settings);
         register_proposers(manifest);
         richter_dag_manifest& dag = manifest.dag_;
         moves_record record{.changes = 0, .rewired_written = 0};
@@ -270,9 +270,9 @@ struct RichterWiredManifestIntegrationTest : public ::testing::Test {
 
     // Starts a model and runs the rewiring search's own iterations, every kind of move as the settings draw them,
     // checking everything after each. Returns how many cuts were rewired and written.
-    static size_t check_search(const std::vector<sample>& samples, const richter_wired_settings& settings,
+    static size_t check_search(const std::vector<sample>& samples, const richter_gutenberg_settings& settings,
                                size_t iterations) {
-        richter_wired_manifest manifest(settings);
+        richter_gutenberg_manifest manifest(settings);
         register_proposers(manifest);
         richter_dag_manifest& dag = manifest.dag_;
         const std::shared_ptr<const function_definition> model =
@@ -300,35 +300,35 @@ struct RichterWiredManifestIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(RichterWiredManifestIntegrationTest, KeepsEveryListAndTheTraceFreshAndWritesRewiredCutsOnAThreeBitAdder) {
+TEST_F(RichterGutenbergManifestIntegrationTest, KeepsEveryListAndTheTraceFreshAndWritesRewiredCutsOnAThreeBitAdder) {
     const moves_record record = check_moves(make_arithmetic(3, 64, false), make_settings(3), 400);
     EXPECT_GT(record.changes, 0u);
     EXPECT_GT(record.rewired_written, 0u);
 }
 
-TEST_F(RichterWiredManifestIntegrationTest, KeepsEveryListAndTheTraceFreshOnAThreeBitAdderWithAnotherSeed) {
+TEST_F(RichterGutenbergManifestIntegrationTest, KeepsEveryListAndTheTraceFreshOnAThreeBitAdderWithAnotherSeed) {
     EXPECT_GT(check_moves(make_arithmetic(3, 64, false), make_settings(5), 400).changes, 0u);
 }
 
-TEST_F(RichterWiredManifestIntegrationTest, KeepsEveryListAndTheTraceFreshAndWritesRewiredCutsOnAFourBitMultiplier) {
+TEST_F(RichterGutenbergManifestIntegrationTest, KeepsEveryListAndTheTraceFreshAndRewiresOnAFourBitMultiplier) {
     const moves_record record = check_moves(make_arithmetic(4, 120, true), make_settings(11), 400);
     EXPECT_GT(record.changes, 0u);
     EXPECT_GT(record.rewired_written, 0u);
 }
 
-TEST_F(RichterWiredManifestIntegrationTest, KeepsEverythingFreshThroughEveryKindOfMoveOnAThreeBitAdder) {
+TEST_F(RichterGutenbergManifestIntegrationTest, KeepsEverythingFreshThroughEveryKindOfMoveOnAThreeBitAdder) {
     EXPECT_GT(check_search(make_arithmetic(3, 64, false), make_mixed_settings(7, 150, 100, 100), 400), 0u);
 }
 
-TEST_F(RichterWiredManifestIntegrationTest, KeepsEverythingFreshThroughEveryKindOfMoveOnAFourBitMultiplier) {
+TEST_F(RichterGutenbergManifestIntegrationTest, KeepsEverythingFreshThroughEveryKindOfMoveOnAFourBitMultiplier) {
     check_search(make_arithmetic(4, 120, true), make_mixed_settings(13, 150, 100, 100), 300);
 }
 
 // y0 = or(and(x0, not(x1)), and(not(x0), x1)), the xor of the inputs, and y1 = not(the same xor built again). The cut
 // of y1's xor (its `or`, both `and`s and both `not`s, down to the params) is rewired to read y0's `or` alone, a
 // node beside it, and replaced by its param: all five nodes of the cut are freed and nothing is added.
-TEST_F(RichterWiredManifestIntegrationTest, RewiresACutToAnEqualNodeBesideItAndFreesTheWholeCut) {
-    richter_wired_manifest manifest(make_settings(1));
+TEST_F(RichterGutenbergManifestIntegrationTest, RewiresACutToAnEqualNodeBesideItAndFreesTheWholeCut) {
+    richter_gutenberg_manifest manifest(make_settings(1));
     richter_dag_manifest& dag = manifest.dag_;
     const std::shared_ptr<expression> e =
         std::make_shared<expression>(expression{.parameter_count = 2, .roots = {}, .nodes = {}});

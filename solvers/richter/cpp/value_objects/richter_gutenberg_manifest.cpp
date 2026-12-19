@@ -1,6 +1,6 @@
-#include "value_objects/richter_wired_manifest.hpp"
+#include "value_objects/richter_gutenberg_manifest.hpp"
 
-richter_wired_manifest::richter_wired_manifest(const richter_wired_settings& settings)
+richter_gutenberg_manifest::richter_gutenberg_manifest(const richter_gutenberg_settings& settings)
     : dag_(settings.dag)
     , wire_candidate_finder_(dag_.syntax_store_)
     , sufficiency_tester_(dag_.bit_reader_)

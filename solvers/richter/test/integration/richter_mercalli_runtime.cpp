@@ -4,15 +4,15 @@
 #include <string>
 #include <vector>
 #include <gtest/gtest.h>
-#include "runtime/richter_decomposing_runtime.hpp"
+#include "runtime/richter_mercalli_runtime.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
 
 namespace {
 
-// Truth tables over a few input bits, and checks that the runtime on shared syntax that also decomposes fits them before and after
-// searching, never grows its best, and prints every model in text that grows with its nodes.
-struct RichterDecomposingRuntimeIntegrationTest : public ::testing::Test {
-    const richter_decomposing_settings settings{.dag = {.richter = {.seed = 7,
+// Truth tables over a few input bits, and checks that the runtime on shared syntax that also decomposes fits them
+// before and after searching, never grows its best, and prints every model in text that grows with its nodes.
+struct RichterMercalliRuntimeIntegrationTest : public ::testing::Test {
+    const richter_mercalli_settings settings{.dag = {.richter = {.seed = 7,
                                                     .law_permille = 100,
                                                     .growing_law_permille = 200,
                                                     .helper_permille = 50,
@@ -64,9 +64,9 @@ struct RichterDecomposingRuntimeIntegrationTest : public ::testing::Test {
 
 }
 
-TEST_F(RichterDecomposingRuntimeIntegrationTest, FitsATwoBitAdderBeforeAndAfterSearching) {
+TEST_F(RichterMercalliRuntimeIntegrationTest, FitsATwoBitAdderBeforeAndAfterSearching) {
     const std::vector<sample> samples = make_adder(2);
-    richter_decomposing_runtime runtime(samples, settings);
+    richter_mercalli_runtime runtime(samples, settings);
     ASSERT_TRUE(runtime.start());
     EXPECT_DOUBLE_EQ(runtime.measure_accuracy(samples).bits, 1.0);
     const size_t start_size = runtime.size();
@@ -77,9 +77,9 @@ TEST_F(RichterDecomposingRuntimeIntegrationTest, FitsATwoBitAdderBeforeAndAfterS
     EXPECT_EQ(count_output_lines(runtime.best_printed()), 3u);
 }
 
-TEST_F(RichterDecomposingRuntimeIntegrationTest, FitsAThreeBitAdderWhileItShrinks) {
+TEST_F(RichterMercalliRuntimeIntegrationTest, FitsAThreeBitAdderWhileItShrinks) {
     const std::vector<sample> samples = make_adder(3);
-    richter_decomposing_runtime runtime(samples, settings);
+    richter_mercalli_runtime runtime(samples, settings);
     ASSERT_TRUE(runtime.start());
     const size_t start_size = runtime.size();
     for (size_t chunk = 0; chunk < 10; ++chunk) {
@@ -89,19 +89,19 @@ TEST_F(RichterDecomposingRuntimeIntegrationTest, FitsAThreeBitAdderWhileItShrink
     EXPECT_LT(runtime.best_size(), start_size);
 }
 
-TEST_F(RichterDecomposingRuntimeIntegrationTest, DoesNotStartWhenTheStartModelSpendsMoreStepsThanTheBudget) {
+TEST_F(RichterMercalliRuntimeIntegrationTest, DoesNotStartWhenTheStartModelSpendsMoreStepsThanTheBudget) {
     const std::vector<sample> samples = make_adder(2);
-    richter_decomposing_settings tight = settings;
+    richter_mercalli_settings tight = settings;
     tight.dag.richter.budget = 1;
-    richter_decomposing_runtime runtime(samples, tight);
+    richter_mercalli_runtime runtime(samples, tight);
     EXPECT_FALSE(runtime.start());
 }
 
-TEST_F(RichterDecomposingRuntimeIntegrationTest, FitsAFiveBitParityWhileItShrinks) {
+TEST_F(RichterMercalliRuntimeIntegrationTest, FitsAFiveBitParityWhileItShrinks) {
     std::vector<sample> samples;
     for (size_t bits = 0; bits < 32; ++bits)
         samples.push_back(sample{.inputs = make_inputs(bits, 5), .outputs = {__builtin_popcountll(bits) % 2 == 1}});
-    richter_decomposing_runtime runtime(samples, settings);
+    richter_mercalli_runtime runtime(samples, settings);
     ASSERT_TRUE(runtime.start());
     const size_t start_size = runtime.size();
     for (size_t chunk = 0; chunk < 10; ++chunk) {
