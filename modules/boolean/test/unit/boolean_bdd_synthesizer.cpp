@@ -522,3 +522,15 @@ TEST_F(BooleanBddSynthesizerTest, SplitsOnTheLastInputOfAFullWord) {
     EXPECT_EQ(call->definition, not_definition);
     EXPECT_TRUE(is_param(call->children[0], 63));
 }
+
+TEST_F(BooleanBddSynthesizerTest, MakesTheReferencesTreesAroundTheRowsItsCountersHoldBeforeTheyAreEmptied) {
+    // The counters hold 255 rows; every row sets input 0, so its count passes each boundary.
+    std::mt19937_64 random(11);
+    for (const size_t row_count : {254, 255, 256, 257, 510, 511, 765, 766}) {
+        std::vector<example> rows = make_random_rows(random, 12, row_count);
+        for (example& row : rows)
+            row.inputs[0] = true;
+        expect_reference_trees(12, rows);
+        if (HasFailure()) return;
+    }
+}
