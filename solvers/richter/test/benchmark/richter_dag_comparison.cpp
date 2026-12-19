@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 #include "runtime/richter_dag_runtime.hpp"
 #include "runtime/richter_decomposing_runtime.hpp"
+#include "runtime/richter_wired_runtime.hpp"
 #include "runtime/richter_runtime.hpp"
 #include "value_objects/richter_dag_settings.hpp"
 #include "value_objects/richter_settings.hpp"
@@ -249,7 +250,8 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
 }
 
 // One search of the problem MANR_PROBLEM names ("add", the default, "mul", "sort", "mulrel", "mulflip" or "mulmany"),
-// MANR_WIDTH bits a number, by the solver MANR_SOLVER names ("tree", "dag", or "decomp": shared syntax that also
+// MANR_WIDTH bits a number, by the solver MANR_SOLVER names ("tree", "dag", "wired": shared syntax whose cuts may be
+// rewired, MANR_WIRE_TEMPERATURE, MANR_MAX_DRAWN_WIRES and MANR_ADDED_WIRES, or "decomp": shared syntax that also
 // decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep): MANR_ROWS training rows and MANR_HELD
 // held-out rows (2,000 unless set), drawn apart from them by MANR_SEED, searched for MANR_SECONDS of search time under
 // MANR_BUDGET steps a row. A snapshot is printed (and the models saved) at the start and after every minute of search,
@@ -325,6 +327,18 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     const richter_dag_settings dag_settings{.richter = dag_richter,
                                             .merge_permille = static_cast<size_t>(
                                                 read_setting("MANR_MERGE_PERMILLE", k_core_default_merge_permille))};
+    if (solver == "wired") {
+        const richter_wired_settings wired_settings{
+            .dag = dag_settings,
+            .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
+            .max_drawn_wires =
+                static_cast<size_t>(read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
+            .added_wires = static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))};
+        richter_wired_runtime runtime(shown, wired_settings);
+        run(runtime, held, "wired", rows, seed, seconds);
+        std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
+        return;
+    }
     if (solver == "decomp") {
         const richter_decomposing_settings decomposing_settings{
             .dag = dag_settings,
