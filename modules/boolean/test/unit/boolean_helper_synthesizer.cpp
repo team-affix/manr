@@ -5,7 +5,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 
@@ -113,34 +115,41 @@ struct BooleanHelperSynthesizerTest : public ::testing::Test {
     // Makes the transposer give these rows by column, once.
     void transposed(const std::vector<example>& rows) {
         const size_t input_count = rows.empty() ? 0 : rows.front().inputs.size();
-        example_columns seen{
-            .inputs = columns{.row_count = rows.size(),
-                              .bits = std::vector<std::vector<bool>>(input_count, std::vector<bool>(rows.size()))},
-            .output = std::vector<bool>(rows.size())};
+        std::vector<std::vector<bool>> bits(input_count, std::vector<bool>(rows.size()));
+        std::vector<bool> output(rows.size());
         for (size_t row = 0; row < rows.size(); ++row) {
             for (size_t input = 0; input < input_count; ++input)
-                seen.inputs.bits[input][row] = rows[row].inputs[input];
-            seen.output[row] = rows[row].output;
+                bits[input][row] = rows[row].inputs[input];
+            output[row] = rows[row].output;
         }
+        example_columns seen{.inputs = columns{.row_count = rows.size(), .bits = {}},
+                             .output = bit_column::pack(output)};
+        for (const std::vector<bool>& column : bits)
+            seen.inputs.bits.push_back(bit_column::pack(column));
         EXPECT_CALL(transpose_examples, transpose_examples(rows)).WillOnce(Return(seen));
     }
 
-    static std::vector<bool> and_rows(record&, size_t&, const columns& arguments) {
-        std::vector<bool> given(arguments.row_count);
-        for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-        return given;
+    // The bit one row of a column holds.
+    static bool bit_at(const bit_column& column, size_t row) {
+        return bit_reader{}.read_bit(column, row);
     }
 
-    static std::vector<bool> xor_rows(record&, size_t&, const columns& arguments) {
+    static bit_column and_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] != arguments.bits[1][row];
-        return given;
+            given[row] = bit_at(arguments.bits[0], row) && bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> identity_rows(record&, size_t&, const columns& arguments) {
-        return arguments.bits.empty() ? std::vector<bool>(arguments.row_count, false) : arguments.bits[0];
+    static bit_column xor_rows(record&, size_t&, const columns& arguments) {
+        std::vector<bool> given(arguments.row_count);
+        for (size_t row = 0; row < arguments.row_count; ++row)
+            given[row] = bit_at(arguments.bits[0], row) != bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
+    }
+
+    static bit_column identity_rows(record&, size_t&, const columns& arguments) {
+        return arguments.bits.empty() ? bit_column::fill(arguments.row_count, false) : arguments.bits[0];
     }
 
     static definition_t make_definition_of(const char* name, size_t parameter_count,
@@ -266,8 +275,9 @@ TEST_F(BooleanHelperSynthesizerTest, TriesTheHelperOnTheRowsAsTransposed) {
     vocabulary = {identity_helper};
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
     const example_columns seen{
-        .inputs = columns{.row_count = 3, .bits = {{true, false, true}, {false, false, false}}},
-        .output = {true, false, true}};
+        .inputs = columns{.row_count = 3,
+                          .bits = {bit_column::pack({true, false, true}), bit_column::pack({false, false, false})}},
+        .output = bit_column::pack({true, false, true})};
     EXPECT_CALL(transpose_examples, transpose_examples(second_input_rows)).WillOnce(Return(seen));
     sut.synthesize(function_signature{.parameter_count = 2}, second_input_rows);
     ASSERT_EQ(written.size(), 1u);
@@ -356,14 +366,15 @@ TEST_F(BooleanHelperSynthesizerTest, ProposesNothingWithoutInputs) {
     test_helper_synthesizer_t sut = make_sut(k_boolean_default_max_wirings);
     const std::vector<example> rows{example{.inputs = {}, .output = true}};
     ON_CALL(transpose_examples, transpose_examples(_))
-        .WillByDefault(Return(example_columns{.inputs = columns{.row_count = 1, .bits = {}}, .output = {true}}));
+        .WillByDefault(Return(
+            example_columns{.inputs = columns{.row_count = 1, .bits = {}}, .output = bit_column::pack({true})}));
     EXPECT_TRUE(sut.synthesize(function_signature{.parameter_count = 0}, rows).empty());
 }
 
 TEST_F(BooleanHelperSynthesizerTest, SkipsAWiringOnWhichTheHelperFails) {
     const definition_t failing = make_definition_of(
         "f_fail", 1,
-        [](record&, size_t&, const columns&) -> std::vector<bool> {
+        [](record&, size_t&, const columns&) -> bit_column {
             throw evaluation_failure{.reason = evaluation_failure::reason_t::step_budget_exhausted};
         },
         true);

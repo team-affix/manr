@@ -27,30 +27,37 @@ TEST_F(SampleTransposerTest, NoSamplesGiveNoRowsAndNoColumns) {
 TEST_F(SampleTransposerTest, OneSampleGivesAColumnOfOneBitPerInputAndPerOutput) {
     const std::vector<sample> one{sample{.inputs = {true, false}, .outputs = {false, true, true}}};
     EXPECT_EQ(sut.transpose_samples(one),
-              (sample_columns{.inputs = columns{.row_count = 1, .bits = {{true}, {false}}},
-                              .outputs = columns{.row_count = 1, .bits = {{false}, {true}, {true}}}}));
+              (sample_columns{.inputs = columns{.row_count = 1, .bits = {bit_column::pack({true}),
+                                                                         bit_column::pack({false})}},
+                              .outputs = columns{.row_count = 1, .bits = {bit_column::pack({false}),
+                                                                          bit_column::pack({true}),
+                                                                          bit_column::pack({true})}}}));
 }
 
 TEST_F(SampleTransposerTest, EachInputsColumnHoldsThatInputOfEverySampleInOrder) {
     EXPECT_EQ(sut.transpose_samples(samples).inputs,
               (columns{.row_count = 4,
-                       .bits = {{true, false, true, false}, {false, true, true, false}, {false, false, true, true}}}));
+                       .bits = {bit_column::pack({true, false, true, false}),
+                                bit_column::pack({false, true, true, false}),
+                                bit_column::pack({false, false, true, true})}}));
 }
 
 TEST_F(SampleTransposerTest, EachOutputsColumnHoldsThatOutputOfEverySampleInOrder) {
     EXPECT_EQ(sut.transpose_samples(samples).outputs,
-              (columns{.row_count = 4, .bits = {{false, true, false, true}, {true, true, false, false}}}));
+              (columns{.row_count = 4, .bits = {bit_column::pack({false, true, false, true}),
+                                                bit_column::pack({true, true, false, false})}}));
 }
 
 TEST_F(SampleTransposerTest, ReorderingTheSamplesReordersEveryColumnAlike) {
     const std::vector<sample> reversed{samples[3], samples[2], samples[1], samples[0]};
     EXPECT_EQ(sut.transpose_samples(reversed),
               (sample_columns{.inputs = columns{.row_count = 4,
-                                                .bits = {{false, true, false, true},
-                                                         {false, true, true, false},
-                                                         {true, true, false, false}}},
+                                                .bits = {bit_column::pack({false, true, false, true}),
+                                                         bit_column::pack({false, true, true, false}),
+                                                         bit_column::pack({true, true, false, false})}},
                               .outputs = columns{.row_count = 4,
-                                                 .bits = {{true, false, true, false}, {false, false, true, true}}}}));
+                                                 .bits = {bit_column::pack({true, false, true, false}),
+                                                          bit_column::pack({false, false, true, true})}}}));
 }
 
 TEST_F(SampleTransposerTest, SamplesWithNoInputsStillCountTheirRows) {
@@ -59,14 +66,14 @@ TEST_F(SampleTransposerTest, SamplesWithNoInputsStillCountTheirRows) {
                                        sample{.inputs = {}, .outputs = {true}}};
     EXPECT_EQ(sut.transpose_samples(constant),
               (sample_columns{.inputs = columns{.row_count = 3, .bits = {}},
-                              .outputs = columns{.row_count = 3, .bits = {{true, false, true}}}}));
+                              .outputs = columns{.row_count = 3, .bits = {bit_column::pack({true, false, true})}}}));
 }
 
 TEST_F(SampleTransposerTest, SamplesWithNoOutputsStillCountTheirRows) {
     const std::vector<sample> unlabelled{sample{.inputs = {true}, .outputs = {}},
                                          sample{.inputs = {false}, .outputs = {}}};
     EXPECT_EQ(sut.transpose_samples(unlabelled),
-              (sample_columns{.inputs = columns{.row_count = 2, .bits = {{true, false}}},
+              (sample_columns{.inputs = columns{.row_count = 2, .bits = {bit_column::pack({true, false})}},
                               .outputs = columns{.row_count = 2, .bits = {}}}));
 }
 
@@ -78,7 +85,7 @@ TEST_F(SampleTransposerTest, ManyInputsEachGetTheirOwnColumn) {
     ASSERT_EQ(made.inputs.bits.size(), 8u);
     EXPECT_EQ(made.inputs.row_count, 2u);
     for (size_t input = 0; input < 8; ++input)
-        EXPECT_EQ(made.inputs.bits[input], (std::vector<bool>{wide[0].inputs[input], wide[1].inputs[input]}))
+        EXPECT_EQ(made.inputs.bits[input], bit_column::pack({wide[0].inputs[input], wide[1].inputs[input]}))
             << "input " << input;
 }
 

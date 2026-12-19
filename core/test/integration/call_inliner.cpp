@@ -6,6 +6,7 @@
 #include <variant>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/column_fitter.hpp"
@@ -76,6 +77,7 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
+    bit_reader bit_reading;
     sample_transposer transposer;
     sample_fitter sample_fitting;
     column_fitter column_fitting;
@@ -98,14 +100,18 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
     call_inliner_t sut{syntax_inlining, kept, evaluations, record_inlining, steps, kept, kept};
 
     definition_t one = primitives.make_primitive(
-        "one", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, true); });
+        "one", 0, [](record&, size_t&, const columns& arguments) {
+            return bit_column::fill(arguments.row_count, true);
+        });
     definition_t zero = primitives.make_primitive(
-        "zero", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, false); });
-    definition_t exclusive_or = primitives.make_primitive("xor", 2, [](record&, size_t&, const columns& arguments) {
+        "zero", 0, [](record&, size_t&, const columns& arguments) {
+            return bit_column::fill(arguments.row_count, false);
+        });
+    definition_t exclusive_or = primitives.make_primitive("xor", 2, [this](record&, size_t&, const columns& arguments) {
         bits_t outputs(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = arguments.bits[0][row] != arguments.bits[1][row];
-        return outputs;
+            outputs[row] = bit_reading.read_bit(arguments.bits[0], row) != bit_reading.read_bit(arguments.bits[1], row);
+        return bit_column::pack(outputs);
     });
     definition_t first = primitives.make_primitive(
         "first", 2, [](record&, size_t&, const columns& arguments) { return arguments.bits[0]; });
@@ -119,7 +125,7 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
         });
     definition_t apply_twice = primitives.make_primitive(
         "apply_twice", 2, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
-            const bits_t once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
+            const bit_column once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
             return apply_function(arguments.bits[0], owner, remaining_steps, once);
         });
 
@@ -131,24 +137,25 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
     // Splits the rows by their selector: `on_true` is called on the values of the rows where it holds, then
     // `on_false` on the others, each on its own rows alone and not at all if it has none (so its evaluation has fewer
     // rows than the caller's), and each row's bit goes back to its place. Both calls spend from the one counter.
-    bits_t apply_function(const bits_t& selectors, record& owner, size_t& remaining_steps, const bits_t& values) {
-        bits_t outputs(values.size());
+    bit_column apply_function(const bit_column& selectors, record& owner, size_t& remaining_steps,
+                              const bit_column& values) {
+        bits_t outputs(values.row_count);
         for (const bool selected : {true, false}) {
             std::vector<size_t> places;
-            columns chosen{.row_count = 0, .bits = {bits_t{}}};
-            for (size_t row = 0; row < values.size(); ++row) {
-                if (selectors[row] != selected) continue;
+            bits_t chosen_values;
+            for (size_t row = 0; row < values.row_count; ++row) {
+                if (bit_reading.read_bit(selectors, row) != selected) continue;
                 places.push_back(row);
-                chosen.bits.front().push_back(values[row]);
+                chosen_values.push_back(bit_reading.read_bit(values, row));
             }
             if (places.empty()) continue;
-            chosen.row_count = places.size();
+            const columns chosen{.row_count = places.size(), .bits = {bit_column::pack(chosen_values)}};
             const definition_t& applied = selected ? on_true : on_false;
-            const bits_t applied_outputs = applied->callable(owner, remaining_steps, chosen);
+            const bit_column applied_outputs = applied->callable(owner, remaining_steps, chosen);
             for (size_t index = 0; index < places.size(); ++index)
-                outputs[places[index]] = applied_outputs[index];
+                outputs[places[index]] = bit_reading.read_bit(applied_outputs, index);
         }
-        return outputs;
+        return bit_column::pack(outputs);
     }
     expression_t make_expression(size_t parameter_count) {
         return std::make_shared<expression>(
@@ -245,7 +252,7 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
-            EXPECT_EQ(kept_root.outputs.size(), samples.size());
+            EXPECT_EQ(kept_root.outputs.row_count, samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -268,7 +275,7 @@ struct CallInlinerIntegrationTest : public ::testing::Test {
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_node->first, id);
-                    EXPECT_EQ(kept_node->second.outputs.size(), kept_evaluation.arguments.row_count);
+                    EXPECT_EQ(kept_node->second.outputs.row_count, kept_evaluation.arguments.row_count);
                     pending.emplace_back(&kept_node->second, &fresh_node);
                     ++kept_node;
                 }

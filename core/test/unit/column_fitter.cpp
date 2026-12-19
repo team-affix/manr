@@ -4,6 +4,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/column_fitter.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation_failure.hpp"
 
 namespace {
@@ -27,16 +28,16 @@ struct ColumnFitterTest : public ::testing::Test {
             [this](record& owner, size_t& remaining_steps, const columns& arguments) {
                 charge(owner, remaining_steps);
                 handed_arguments.push_back(arguments);
-                std::vector<bool> given(arguments.row_count);
-                for (size_t row = 0; row < arguments.row_count; ++row)
-                    given[row] = arguments.bits[0][row] && arguments.bits[1][row];
+                bit_column given = arguments.bits[0];
+                for (size_t word = 0; word < given.words.size(); ++word)
+                    given.words[word] &= arguments.bits[1].words[word];
                 return given;
             },
         .expression = nullptr};
     function_definition abandoned{
         .name = "abandoned",
         .parameter_count = 2,
-        .callable = [](record& owner, size_t& remaining_steps, const columns&) -> std::vector<bool> {
+        .callable = [](record& owner, size_t& remaining_steps, const columns&) -> bit_column {
             charge(owner, remaining_steps);
             throw evaluation_failure{.reason = evaluation_failure::reason_t::step_budget_exhausted};
         },
@@ -44,11 +45,13 @@ struct ColumnFitterTest : public ::testing::Test {
     function_definition broken{
         .name = "broken",
         .parameter_count = 2,
-        .callable = [](record&, size_t&, const columns&) -> std::vector<bool> { throw std::logic_error("broken"); },
+        .callable = [](record&, size_t&, const columns&) -> bit_column { throw std::logic_error("broken"); },
         .expression = nullptr};
     example_columns seen{
-        .inputs = columns{.row_count = 4, .bits = {{false, false, true, true}, {false, true, false, true}}},
-        .output = {false, false, false, true}};
+        .inputs = columns{.row_count = 4,
+                          .bits = {bit_column::pack({false, false, true, true}),
+                                   bit_column::pack({false, true, false, true})}},
+        .output = bit_column::pack({false, false, false, true})};
     size_t remaining_steps = 20;
 };
 
@@ -57,7 +60,7 @@ struct ColumnFitterTest : public ::testing::Test {
 TEST_F(ColumnFitterTest, ItReturnsTheRecordOfTheCallWhenTheOutputAgreesOnEveryRow) {
     const std::optional<record> fitted = sut.fit_columns(conjunction, seen, remaining_steps);
     ASSERT_TRUE(fitted.has_value());
-    EXPECT_EQ(fitted.value().outputs, (std::vector<bool>{false, false, false, true}));
+    EXPECT_EQ(fitted.value().outputs, bit_column::pack({false, false, false, true}));
     EXPECT_EQ(fitted.value().steps, 4u);
     EXPECT_EQ(fitted.value().evaluations.size(), 1u);
 }
@@ -68,17 +71,21 @@ TEST_F(ColumnFitterTest, TheDefinitionIsCalledOnceOnTheInputColumns) {
 }
 
 TEST_F(ColumnFitterTest, OneTrueRowAgreesWithATrueOutput) {
-    const example_columns one{.inputs = columns{.row_count = 1, .bits = {{true}, {true}}}, .output = {true}};
+    const example_columns one{
+        .inputs = columns{.row_count = 1, .bits = {bit_column::pack({true}), bit_column::pack({true})}},
+        .output = bit_column::pack({true})};
     const std::optional<record> fitted = sut.fit_columns(conjunction, one, remaining_steps);
     ASSERT_TRUE(fitted.has_value());
-    EXPECT_EQ(fitted.value().outputs, (std::vector<bool>{true}));
+    EXPECT_EQ(fitted.value().outputs, bit_column::pack({true}));
 }
 
 TEST_F(ColumnFitterTest, OneFalseRowAgreesWithAFalseOutput) {
-    const example_columns one{.inputs = columns{.row_count = 1, .bits = {{true}, {false}}}, .output = {false}};
+    const example_columns one{
+        .inputs = columns{.row_count = 1, .bits = {bit_column::pack({true}), bit_column::pack({false})}},
+        .output = bit_column::pack({false})};
     const std::optional<record> fitted = sut.fit_columns(conjunction, one, remaining_steps);
     ASSERT_TRUE(fitted.has_value());
-    EXPECT_EQ(fitted.value().outputs, (std::vector<bool>{false}));
+    EXPECT_EQ(fitted.value().outputs, bit_column::pack({false}));
 }
 
 TEST_F(ColumnFitterTest, TheCounterKeepsWhatTheCallSpent) {
@@ -87,26 +94,27 @@ TEST_F(ColumnFitterTest, TheCounterKeepsWhatTheCallSpent) {
 }
 
 TEST_F(ColumnFitterTest, ADifferentOutputOnOneRowGivesNothingButTheCounterKeepsWhatWasSpent) {
-    seen.output[2] = true;
+    seen.output = bit_column::pack({false, false, true, true});
     EXPECT_FALSE(sut.fit_columns(conjunction, seen, remaining_steps).has_value());
     EXPECT_EQ(remaining_steps, 16u);
 }
 
 TEST_F(ColumnFitterTest, ADifferentOutputOnTheLastRowAloneGivesNothing) {
-    seen.output[3] = false;
+    seen.output = bit_column::pack({false, false, false, false});
     EXPECT_FALSE(sut.fit_columns(conjunction, seen, remaining_steps).has_value());
 }
 
 TEST_F(ColumnFitterTest, EachRowIsComparedWithItsOwnOutput) {
-    seen.output = {true, false, false, false};
+    seen.output = bit_column::pack({true, false, false, false});
     EXPECT_FALSE(sut.fit_columns(conjunction, seen, remaining_steps).has_value());
 }
 
 TEST_F(ColumnFitterTest, NoRowsAgreeWithNoOutputs) {
-    const example_columns none{.inputs = columns{.row_count = 0, .bits = {{}, {}}}, .output = {}};
+    const example_columns none{.inputs = columns{.row_count = 0, .bits = {bit_column::pack({}), bit_column::pack({})}},
+                               .output = bit_column::pack({})};
     const std::optional<record> fitted = sut.fit_columns(conjunction, none, remaining_steps);
     ASSERT_TRUE(fitted.has_value());
-    EXPECT_TRUE(fitted.value().outputs.empty());
+    EXPECT_EQ(fitted.value().outputs.row_count, 0u);
 }
 
 TEST_F(ColumnFitterTest, AnAbandonedCallGivesNothing) {

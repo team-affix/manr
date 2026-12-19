@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 #include "value_objects/accuracy.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 #include "value_objects/function_definition.hpp"
@@ -15,20 +16,22 @@
 // Measures how general a model is on samples, which may be samples it never saw: the share of output bits it gives
 // right, the share of samples it gives wholly right, and where it is wrong, by sample and by output bit. Runs the
 // model on every sample at once, with no step budget, and keeps nothing. No samples count as all right.
-template<typename ITransposeSamples>
+template<typename ITransposeSamples, typename IReadBit>
 struct accuracy_measurer {
-    accuracy_measurer(ITransposeSamples& transpose_samples);
+    accuracy_measurer(ITransposeSamples& transpose_samples, IReadBit& read_bit);
     accuracy measure_accuracy(const function_definition& model, const std::vector<sample>& samples) const;
 private:
     ITransposeSamples& transpose_samples_;
+    IReadBit& read_bit_;
 };
 
-#define ACCURACY_MEASURER_TEMPLATE template<typename ITransposeSamples>
-#define ACCURACY_MEASURER accuracy_measurer<ITransposeSamples>
+#define ACCURACY_MEASURER_TEMPLATE template<typename ITransposeSamples, typename IReadBit>
+#define ACCURACY_MEASURER accuracy_measurer<ITransposeSamples, IReadBit>
 
 ACCURACY_MEASURER_TEMPLATE
-ACCURACY_MEASURER::accuracy_measurer(ITransposeSamples& transpose_samples)
-    : transpose_samples_(transpose_samples) {}
+ACCURACY_MEASURER::accuracy_measurer(ITransposeSamples& transpose_samples, IReadBit& read_bit)
+    : transpose_samples_(transpose_samples)
+    , read_bit_(read_bit) {}
 
 ACCURACY_MEASURER_TEMPLATE
 accuracy ACCURACY_MEASURER::measure_accuracy(const function_definition& model,
@@ -43,9 +46,10 @@ accuracy ACCURACY_MEASURER::measure_accuracy(const function_definition& model,
     std::vector<size_t> wrong_rows_by_bit(measured.outputs.bits.size(), 0);
     size_t wrong = 0;
     for (size_t output = 0; output < measured.outputs.bits.size(); ++output) {
-        const std::vector<bool>& given = made.records.at(model.expression->roots[output]).outputs;
+        const bit_column& given = made.records.at(model.expression->roots[output]).outputs;
         for (size_t row = 0; row < samples.size(); ++row) {
-            if (given[row] == measured.outputs.bits[output][row]) continue;
+            const bool right = read_bit_.read_bit(given, row) == read_bit_.read_bit(measured.outputs.bits[output], row);
+            if (right) continue;
             ++wrong;
             ++wrong_bits_by_row[row];
             ++wrong_rows_by_bit[output];

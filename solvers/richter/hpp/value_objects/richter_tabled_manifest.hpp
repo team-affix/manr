@@ -7,6 +7,7 @@
 #include "infrastructure/accuracy_measurer.hpp"
 #include "infrastructure/annealing_store.hpp"
 #include "infrastructure/best_model_store.hpp"
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/boolean_and_callable.hpp"
 #include "infrastructure/boolean_constant_callable.hpp"
 #include "infrastructure/boolean_not_callable.hpp"
@@ -104,6 +105,12 @@ struct richter_tabled_manifest {
     struct definition_maker_t : definition_maker<tracing_evaluator> {
         using definition_maker<tracing_evaluator>::definition_maker;
     };
+    struct plain_evaluator_t : plain_evaluator<bit_reader> {
+        using plain_evaluator<bit_reader>::plain_evaluator;
+    };
+    struct column_transposer_t : column_transposer<bit_reader> {
+        using column_transposer<bit_reader>::column_transposer;
+    };
     struct slack_finder_t : slack_finder<trace, trace, step_counter> {
         using slack_finder<trace, trace, step_counter>::slack_finder;
     };
@@ -181,15 +188,16 @@ struct richter_tabled_manifest {
         using wiring_drawer<random_source>::wiring_drawer;
     };
     struct helper_synthesizer_t
-        : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t,
-                                            name_maker, wiring_drawer_t> {
-        using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t,
-                                                name_maker, wiring_drawer_t>::boolean_tabled_helper_synthesizer;
+        : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
+                                            name_maker, wiring_drawer_t, bit_reader> {
+        using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
+                                                name_maker, wiring_drawer_t,
+                                                bit_reader>::boolean_tabled_helper_synthesizer;
     };
     struct random_synthesizer_t
-        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
+        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator_t, definition_maker_t,
                                      name_maker> {
-        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
+        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator_t, definition_maker_t,
                                          name_maker>::boolean_random_synthesizer;
     };
     struct candidate_collector_t : candidate_collector<synthesizer_registry> {
@@ -218,9 +226,9 @@ struct richter_tabled_manifest {
         using random_cut_maker<reach_store, reach_store, flat_heat_store, random_source>::random_cut_maker;
     };
     struct synthesis_perturber_t
-        : synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+        : synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer_t, example_deduplicator,
                               candidate_collector_t, candidate_chooser_t, candidate_writer_t, node_cooler_t> {
-        using synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+        using synthesis_perturber<random_cut_maker_t, cut_reader_t, column_transposer_t, example_deduplicator,
                                   candidate_collector_t, candidate_chooser_t, candidate_writer_t,
                                   node_cooler_t>::synthesis_perturber;
     };
@@ -256,9 +264,9 @@ struct richter_tabled_manifest {
                              wired_call_maker_t, candidate_writer_t, name_maker>::helper_creator;
     };
     struct helper_reuser_t
-        : helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+        : helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, column_transposer_t, example_deduplicator,
                         helper_synthesizer_t, gain_finder_t, candidate_writer_t> {
-        using helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, column_transposer, example_deduplicator,
+        using helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, column_transposer_t, example_deduplicator,
                             helper_synthesizer_t, gain_finder_t, candidate_writer_t>::helper_reuser;
     };
     struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, random_source> {
@@ -292,6 +300,7 @@ struct richter_tabled_manifest {
 
     id_maker id_maker_;
     name_maker name_maker_;
+    bit_reader bit_reader_;
     tracing_evaluator tracing_evaluator_;
     definition_maker_t definition_maker_;
     primitive_maker primitive_maker_;
@@ -308,7 +317,7 @@ struct richter_tabled_manifest {
     slack_finder_t slack_finder_;
     sample_transposer sample_transposer_;
     example_transposer example_transposer_;
-    column_transposer column_transposer_;
+    column_transposer_t column_transposer_;
     column_fitter column_fitter_;
     sample_fitter sample_fitter_;
     model_tracer_t model_tracer_;
@@ -335,7 +344,7 @@ struct richter_tabled_manifest {
     expression_finder expression_finder_;
     size_counter_t size_counter_;
     term_writer_t term_writer_;
-    plain_evaluator plain_evaluator_;
+    plain_evaluator_t plain_evaluator_;
     subtree_reader subtree_reader_;
     term_reader_t term_reader_;
     vocabulary_store vocabulary_store_;
@@ -380,7 +389,7 @@ struct richter_tabled_manifest {
     model_printer model_printer_;
     best_model_store best_model_store_;
     model_searcher_t model_searcher_;
-    accuracy_measurer<sample_transposer> accuracy_measurer_;
+    accuracy_measurer<sample_transposer, bit_reader> accuracy_measurer_;
 };
 
 #endif

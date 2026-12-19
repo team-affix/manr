@@ -2,7 +2,9 @@
 #include <string>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/dag_tracing_evaluator.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -29,20 +31,25 @@ struct DagTracingEvaluatorTest : public ::testing::Test {
     }
     std::shared_ptr<const function_definition> conjunction =
         make_definition("and", 2, [](record&, size_t&, const columns& arguments) {
+            const bit_reader reader;
             std::vector<bool> given(arguments.row_count);
             for (size_t row = 0; row < arguments.row_count; ++row)
-                given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-            return given;
+                given[row] = reader.read_bit(arguments.bits[0], row) && reader.read_bit(arguments.bits[1], row);
+            return bit_column::pack(given);
         });
     std::shared_ptr<const function_definition> negation =
         make_definition("not", 1, [](record&, size_t&, const columns& arguments) {
-            std::vector<bool> given = arguments.bits[0];
-            given.flip();
-            return given;
+            const bit_reader reader;
+            std::vector<bool> given(arguments.row_count);
+            for (size_t row = 0; row < arguments.row_count; ++row)
+                given[row] = !reader.read_bit(arguments.bits[0], row);
+            return bit_column::pack(given);
         });
     std::shared_ptr<expression> evaluated = std::make_shared<expression>(
         expression{.parameter_count = 2, .roots = {4, 5}, .nodes = {}});
-    columns arguments{.row_count = 4, .bits = {{false, true, false, true}, {false, false, true, true}}};
+    columns arguments{.row_count = 4,
+                      .bits = {bit_column::pack({false, true, false, true}),
+                               bit_column::pack({false, false, true, true})}};
 
     void SetUp() override {
         evaluated->nodes.emplace(1, node{.content = node::param{.index = 0}});
@@ -66,10 +73,10 @@ TEST_F(DagTracingEvaluatorTest, EveryNodeUnderEveryRootGetsItsBitsOnEveryRow) {
     size_t remaining_steps = 10;
     const std::unique_ptr<evaluation> made = sut.evaluate(evaluated, arguments, remaining_steps);
     EXPECT_EQ(made->records.size(), 4u);
-    EXPECT_EQ(made->records.at(1).outputs, (std::vector<bool>{false, true, false, true}));
-    EXPECT_EQ(made->records.at(3).outputs, (std::vector<bool>{true, false, true, false}));
-    EXPECT_EQ(made->records.at(4).outputs, (std::vector<bool>{true, false, true, false}));
-    EXPECT_EQ(made->records.at(5).outputs, (std::vector<bool>{false, true, false, true}));
+    EXPECT_EQ(made->records.at(1).outputs, bit_column::pack({false, true, false, true}));
+    EXPECT_EQ(made->records.at(3).outputs, bit_column::pack({true, false, true, false}));
+    EXPECT_EQ(made->records.at(4).outputs, bit_column::pack({true, false, true, false}));
+    EXPECT_EQ(made->records.at(5).outputs, bit_column::pack({false, true, false, true}));
     EXPECT_EQ(made->records.at(1).steps, 0u);
 }
 

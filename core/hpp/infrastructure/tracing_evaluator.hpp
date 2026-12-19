@@ -16,7 +16,7 @@ struct tracing_evaluator {
     std::unique_ptr<evaluation> evaluate(std::shared_ptr<const expression> e, columns arguments,
                                          size_t& remaining_steps) const;
 private:
-    const std::vector<bool>& evaluate_node(evaluation& made, node_id id, size_t& remaining_steps) const;
+    const bit_column& evaluate_node(evaluation& made, node_id id, size_t& remaining_steps) const;
 };
 
 #endif

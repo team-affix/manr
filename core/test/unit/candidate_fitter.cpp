@@ -4,7 +4,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/candidate_fitter.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -89,10 +91,13 @@ struct CandidateFitterTest : public ::testing::Test {
         return cut_row{.evaluation = seen_in,
                        .trace_record = root,
                        .seen = example_columns{.inputs = columns{.row_count = 2,
-                                                                 .bits = {{(name & 1) != 0, (name & 1) == 0},
-                                                                          {(name & 2) != 0, (name & 2) == 0},
-                                                                          {(name & 4) != 0, (name & 4) == 0}}},
-                                               .output = {name % 2 == 0, name % 2 == 1}},
+                                                                 .bits = {bit_column::pack({(name & 1) != 0,
+                                                                                            (name & 1) == 0}),
+                                                                          bit_column::pack({(name & 2) != 0,
+                                                                                            (name & 2) == 0}),
+                                                                          bit_column::pack({(name & 4) != 0,
+                                                                                            (name & 4) == 0})}},
+                                               .output = bit_column::pack({name % 2 == 0, name % 2 == 1})},
                        .interior_steps = interior_steps};
     }
     // The name of a row's first data row; the second must be its flip, or the row was not handed whole.
@@ -104,8 +109,10 @@ struct CandidateFitterTest : public ::testing::Test {
         return first;
     }
     static int read_data_row(const example_columns& seen, size_t row) {
-        return (seen.inputs.bits[0][row] ? 1 : 0) + (seen.inputs.bits[1][row] ? 2 : 0) +
-               (seen.inputs.bits[2][row] ? 4 : 0);
+        const bit_reader reader;
+        return (reader.read_bit(seen.inputs.bits[0], row) ? 1 : 0) +
+               (reader.read_bit(seen.inputs.bits[1], row) ? 2 : 0) +
+               (reader.read_bit(seen.inputs.bits[2], row) ? 4 : 0);
     }
     // The call fitted on the row named `name` evaluates the cut's expression once more, in `made`, and the row
     // reader reads one row off it per name in `nested_names`, each freeing `interior_steps`.
@@ -200,9 +207,9 @@ TEST_F(CandidateFitterTest, TheReplacementHoldsTheCutTheCandidateAndEachRowsCall
     EXPECT_EQ(fitted.value().rows[0].evaluation, &first_evaluation);
     EXPECT_EQ(fitted.value().rows[1].evaluation, &second_evaluation);
     EXPECT_EQ(fitted.value().rows[2].evaluation, &third_evaluation);
-    EXPECT_EQ(fitted.value().rows[0].call.outputs, (std::vector<bool>{false, true}));
-    EXPECT_EQ(fitted.value().rows[1].call.outputs, (std::vector<bool>{true, false}));
-    EXPECT_EQ(fitted.value().rows[2].call.outputs, (std::vector<bool>{false, true}));
+    EXPECT_EQ(fitted.value().rows[0].call.outputs, bit_column::pack({false, true}));
+    EXPECT_EQ(fitted.value().rows[1].call.outputs, bit_column::pack({true, false}));
+    EXPECT_EQ(fitted.value().rows[2].call.outputs, bit_column::pack({false, true}));
     EXPECT_EQ(fitted.value().rows[1].call.steps, 1u);
 }
 
@@ -267,8 +274,8 @@ TEST_F(CandidateFitterTest, NestedRowsComeOutAfterTheRowWhoseCallMadeThem) {
     EXPECT_EQ(fitted.value().rows[1].evaluation, nested_evaluation);
     EXPECT_EQ(fitted.value().rows[2].evaluation, &second_evaluation);
     EXPECT_EQ(fitted.value().rows[3].evaluation, &third_evaluation);
-    EXPECT_EQ(fitted.value().rows[0].call.outputs, (std::vector<bool>{false, true}));
-    EXPECT_EQ(fitted.value().rows[1].call.outputs, (std::vector<bool>{true, false}));
+    EXPECT_EQ(fitted.value().rows[0].call.outputs, bit_column::pack({false, true}));
+    EXPECT_EQ(fitted.value().rows[1].call.outputs, bit_column::pack({true, false}));
 }
 
 TEST_F(CandidateFitterTest, TheReplacementOwnsTheEvaluationsTheCandidatesCallsMade) {

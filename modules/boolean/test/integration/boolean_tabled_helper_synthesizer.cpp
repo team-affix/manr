@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/example_transposer.hpp"
 #include "infrastructure/id_maker.hpp"
@@ -20,6 +21,7 @@
 #include "infrastructure/wiring_drawer.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
 #include "synthesizers/boolean_tabled_helper_synthesizer.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation_failure.hpp"
 
 namespace {
@@ -28,11 +30,12 @@ using definition_t = std::shared_ptr<const function_definition>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
 using term_writer_t = term_writer<id_maker>;
 using wiring_drawer_t = wiring_drawer<random_source>;
+using plain_evaluator_t = plain_evaluator<bit_reader>;
 using helper_synthesizer_t = boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
                                                         definition_maker_t, name_maker, wiring_drawer_t>;
 using tabled_helper_synthesizer_t =
-    boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t, name_maker,
-                                      wiring_drawer_t>;
+    boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
+                                      name_maker, wiring_drawer_t, bit_reader>;
 
 // A proposal as compared: its name, the helper it calls and the input wired to each of its params.
 struct call_t {
@@ -53,29 +56,33 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
     term_writer_t writer{ids};
     primitive_maker primitives;
     example_transposer transposer;
-    plain_evaluator row_evaluator;
+    bit_reader reader;
+    plain_evaluator_t row_evaluator{reader};
     vocabulary_store vocabulary;
     name_maker plain_names;
     name_maker tabled_names;
     std::mt19937_64 random{20261216};
 
     definition_t conjunction = primitives.make_primitive("and", 2, [](record&, size_t&, const columns& arguments) {
+        const bit_reader reader;
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-        return given;
+            given[row] = reader.read_bit(arguments.bits[0], row) && reader.read_bit(arguments.bits[1], row);
+        return bit_column::pack(given);
     });
     definition_t disjunction = primitives.make_primitive("or", 2, [](record&, size_t&, const columns& arguments) {
+        const bit_reader reader;
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] || arguments.bits[1][row];
-        return given;
+            given[row] = reader.read_bit(arguments.bits[0], row) || reader.read_bit(arguments.bits[1], row);
+        return bit_column::pack(given);
     });
     definition_t negation = primitives.make_primitive("not", 1, [](record&, size_t&, const columns& arguments) {
+        const bit_reader reader;
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = !arguments.bits[0][row];
-        return given;
+            given[row] = !reader.read_bit(arguments.bits[0], row);
+        return bit_column::pack(given);
     });
     // Gives its argument, but refuses to run on more than four rows at once.
     definition_t picky = primitives.make_primitive("picky", 1, [](record&, size_t&, const columns& arguments) {
@@ -119,13 +126,13 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
             std::vector<bool> column;
             for (const example& row : rows)
                 column.push_back(row.inputs[input]);
-            arguments.bits.push_back(column);
+            arguments.bits.push_back(bit_column::pack(column));
         }
         record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
         size_t remaining_steps = 1000000;
-        const std::vector<bool> outputs = target->callable(scratch, remaining_steps, arguments);
+        const bit_column outputs = target->callable(scratch, remaining_steps, arguments);
         for (size_t row = 0; row < row_count; ++row)
-            rows[row].output = outputs[row];
+            rows[row].output = reader.read_bit(outputs, row);
         return rows;
     }
     static std::vector<call_t> read_calls(const std::vector<definition_t>& proposed) {
@@ -151,8 +158,8 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
         wiring_drawer_t plain_drawer(plain_source);
         wiring_drawer_t tabled_drawer(tabled_source);
         helper_synthesizer_t plain{transposer, vocabulary, writer, definitions, plain_names, plain_drawer, max_wirings};
-        tabled_helper_synthesizer_t tabled{vocabulary,    writer,      row_evaluator,    definitions,
-                                           tabled_names,  tabled_drawer, max_wirings, max_tabled_params};
+        tabled_helper_synthesizer_t tabled{vocabulary,    writer, row_evaluator, definitions,      tabled_names,
+                                           tabled_drawer, reader, max_wirings,   max_tabled_params};
         const std::vector<call_t> plain_calls = read_calls(plain.synthesize(signature, rows));
         const std::vector<call_t> tabled_calls = read_calls(tabled.synthesize(signature, rows));
         EXPECT_EQ(plain_calls, tabled_calls);

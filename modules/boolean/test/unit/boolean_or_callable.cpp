@@ -1,4 +1,5 @@
 #include <cstddef>
+#include <random>
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/boolean_or_callable.hpp"
@@ -10,9 +11,10 @@ struct BooleanOrCallableTest : public ::testing::Test {
     record owner{.outputs = {}, .steps = 0, .evaluations = {}};
     size_t remaining_steps = 10;
 
-    std::vector<bool> call(std::vector<bool> left, std::vector<bool> right) {
+    bit_column call(std::vector<bool> left, std::vector<bool> right) {
         const size_t row_count = left.size();
-        return sut(owner, remaining_steps, columns{.row_count = row_count, .bits = {left, right}});
+        const columns arguments{.row_count = row_count, .bits = {bit_column::pack(left), bit_column::pack(right)}};
+        return sut(owner, remaining_steps, arguments);
     }
 };
 
@@ -20,24 +22,24 @@ struct BooleanOrCallableTest : public ::testing::Test {
 
 
 TEST_F(BooleanOrCallableTest, IsFalseOnlyWhenBothArgumentsAreFalse) {
-    EXPECT_EQ(call({true}, {true}), (std::vector<bool>{true}));
-    EXPECT_EQ(call({true}, {false}), (std::vector<bool>{true}));
-    EXPECT_EQ(call({false}, {true}), (std::vector<bool>{true}));
-    EXPECT_EQ(call({false}, {false}), (std::vector<bool>{false}));
+    EXPECT_EQ(call({true}, {true}), bit_column::pack({true}));
+    EXPECT_EQ(call({true}, {false}), bit_column::pack({true}));
+    EXPECT_EQ(call({false}, {true}), bit_column::pack({true}));
+    EXPECT_EQ(call({false}, {false}), bit_column::pack({false}));
 }
 
 TEST_F(BooleanOrCallableTest, ComputesEveryRowFromThatRowsArgumentsAlone) {
-    const std::vector<bool> given = call({true, true, false, false}, {true, false, true, false});
-    const std::vector<bool> expected{true, true, true, false};
+    const bit_column given = call({true, true, false, false}, {true, false, true, false});
+    const bit_column expected = bit_column::pack({true, true, true, false});
     EXPECT_EQ(given, expected);
 }
 
 TEST_F(BooleanOrCallableTest, GivesOneBitPerRow) {
-    EXPECT_EQ(call({true, false, true, false, true}, {false, false, true, true, true}).size(), 5u);
+    EXPECT_EQ(call({true, false, true, false, true}, {false, false, true, true, true}).row_count, 5u);
 }
 
 TEST_F(BooleanOrCallableTest, GivesNoBitsOnNoRows) {
-    EXPECT_TRUE(call({}, {}).empty());
+    EXPECT_EQ(call({}, {}), bit_column::pack({}));
 }
 
 TEST_F(BooleanOrCallableTest, NeitherChargesStepsNorMakesEvaluations) {
@@ -45,4 +47,20 @@ TEST_F(BooleanOrCallableTest, NeitherChargesStepsNorMakesEvaluations) {
     EXPECT_EQ(remaining_steps, 10u);
     EXPECT_EQ(owner.steps, 0u);
     EXPECT_TRUE(owner.evaluations.empty());
+}
+
+// Equality with the packed row-by-row result also checks that no bit past the last row is set.
+TEST_F(BooleanOrCallableTest, GivesTheRowByRowResultOnRowCountsAroundEveryWordBoundary) {
+    std::mt19937_64 random(3);
+    for (const size_t row_count : {1, 2, 63, 64, 65, 127, 128, 129, 300}) {
+        std::vector<bool> left(row_count);
+        std::vector<bool> right(row_count);
+        std::vector<bool> expected(row_count);
+        for (size_t row = 0; row < row_count; ++row) {
+            left[row] = (random() & 1) == 1;
+            right[row] = (random() & 1) == 1;
+            expected[row] = left[row] || right[row];
+        }
+        EXPECT_EQ(call(left, right), bit_column::pack(expected)) << row_count;
+    }
 }

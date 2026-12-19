@@ -2,7 +2,7 @@
 #define STEP_CHARGER_HPP
 
 #include <cstddef>
-#include <vector>
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/function_definition.hpp"
 
@@ -16,7 +16,7 @@ inline constexpr size_t k_call_steps = 1;
 // only a law that puts a call in place with no evaluation (extracting a cut) writes its step itself.
 struct step_charger {
     step_charger(function_definition::callable_t wrapped);
-    std::vector<bool> operator()(record& owner, size_t& remaining_steps, const columns& arguments) const;
+    bit_column operator()(record& owner, size_t& remaining_steps, const columns& arguments) const;
 private:
     function_definition::callable_t wrapped_;
 };

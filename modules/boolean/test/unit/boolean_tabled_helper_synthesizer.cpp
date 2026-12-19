@@ -7,7 +7,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "synthesizers/boolean_tabled_helper_synthesizer.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 
@@ -47,10 +49,14 @@ struct MockDrawWirings {
     MOCK_METHOD(wirings_t, draw_wirings, (size_t, size_t, size_t), (const));
 };
 
+struct MockReadBit {
+    MOCK_METHOD(bool, read_bit, (const bit_column&, size_t), (const));
+};
+
 using test_tabled_helper_synthesizer_t =
     boolean_tabled_helper_synthesizer<NiceMock<MockGetDefinitions>, NiceMock<MockWriteTerms>,
                                       NiceMock<MockEvaluatePlainly>, NiceMock<MockMakeDefinition>,
-                                      NiceMock<MockMakeName>, NiceMock<MockDrawWirings>>;
+                                      NiceMock<MockMakeName>, NiceMock<MockDrawWirings>, NiceMock<MockReadBit>>;
 
 // One call a helper was given: its name and the columns it was called on.
 struct helper_call {
@@ -76,6 +82,7 @@ struct BooleanTabledHelperSynthesizerTest : public ::testing::Test {
     NiceMock<MockMakeDefinition> make_definition;
     NiceMock<MockMakeName> make_name;
     NiceMock<MockDrawWirings> draw_wirings;
+    NiceMock<MockReadBit> read_bit;
 
     std::vector<helper_call> calls;
 
@@ -125,11 +132,15 @@ struct BooleanTabledHelperSynthesizerTest : public ::testing::Test {
             .WillByDefault([this](const expression& e, const std::vector<bool>& arguments) {
                 columns row{.row_count = 1, .bits = {}};
                 for (const bool argument : arguments)
-                    row.bits.push_back(std::vector<bool>{argument});
+                    row.bits.push_back(bit_column::pack({argument}));
                 record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
                 size_t remaining_steps = std::numeric_limits<size_t>::max();
-                return find_helper(e).callable(scratch, remaining_steps, row);
+                return std::vector<bool>{bit_at(find_helper(e).callable(scratch, remaining_steps, row), 0)};
             });
+        // By default the bit is read for real.
+        ON_CALL(read_bit, read_bit(_, _)).WillByDefault([](const bit_column& column, size_t row) {
+            return ((column.words[row / 64] >> (row % 64)) & 1) == 1;
+        });
         // By default every wiring in counting order, the first param fastest, as many as the most asks for.
         ON_CALL(draw_wirings, draw_wirings(_, _, _))
             .WillByDefault([](size_t param_count, size_t input_count, size_t max_wirings) {
@@ -148,7 +159,7 @@ struct BooleanTabledHelperSynthesizerTest : public ::testing::Test {
 
     test_tabled_helper_synthesizer_t make_sut(size_t max_wirings, size_t max_tabled_params) {
         return test_tabled_helper_synthesizer_t(get_definitions, write_terms, evaluate_plainly, make_definition,
-                                                make_name, draw_wirings, max_wirings, max_tabled_params);
+                                                make_name, draw_wirings, read_bit, max_wirings, max_tabled_params);
     }
 
     // Expects the plain evaluator never to be called.
@@ -173,39 +184,45 @@ struct BooleanTabledHelperSynthesizerTest : public ::testing::Test {
         return rows;
     }
 
-    static std::vector<bool> and_rows(record&, size_t&, const columns& arguments) {
+    // The bit one row of a column holds.
+    static bool bit_at(const bit_column& column, size_t row) {
+        return bit_reader{}.read_bit(column, row);
+    }
+
+    static bit_column and_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-        return given;
+            given[row] = bit_at(arguments.bits[0], row) && bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> xor_rows(record&, size_t&, const columns& arguments) {
+    static bit_column xor_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] != arguments.bits[1][row];
-        return given;
+            given[row] = bit_at(arguments.bits[0], row) != bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> and_not_rows(record&, size_t&, const columns& arguments) {
+    static bit_column and_not_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] && !arguments.bits[1][row];
-        return given;
+            given[row] = bit_at(arguments.bits[0], row) && !bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> choose_rows(record&, size_t&, const columns& arguments) {
+    static bit_column choose_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] ? arguments.bits[1][row] : arguments.bits[2][row];
-        return given;
+            given[row] =
+                bit_at(arguments.bits[0], row) ? bit_at(arguments.bits[1], row) : bit_at(arguments.bits[2], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> identity_rows(record&, size_t&, const columns& arguments) {
-        return arguments.bits.empty() ? std::vector<bool>(arguments.row_count, false) : arguments.bits[0];
+    static bit_column identity_rows(record&, size_t&, const columns& arguments) {
+        return arguments.bits.empty() ? bit_column::fill(arguments.row_count, false) : arguments.bits[0];
     }
 
-    static std::vector<bool> failing_rows(record&, size_t&, const columns&) {
+    static bit_column failing_rows(record&, size_t&, const columns&) {
         throw evaluation_failure{.reason = evaluation_failure::reason_t::step_budget_exhausted};
     }
 
@@ -553,9 +570,9 @@ TEST_F(BooleanTabledHelperSynthesizerTest, CallsTheHelperOnceOnEverySettingOfIts
     ASSERT_EQ(calls.size(), 1u);
     EXPECT_EQ(calls[0].arguments,
               (columns{.row_count = 8,
-                       .bits = {{false, true, false, true, false, true, false, true},
-                                {false, false, true, true, false, false, true, true},
-                                {false, false, false, false, true, true, true, true}}}));
+                       .bits = {bit_column::pack({false, true, false, true, false, true, false, true}),
+                                bit_column::pack({false, false, true, true, false, false, true, true}),
+                                bit_column::pack({false, false, false, false, true, true, true, true})}}));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, CallsAHelperOfOneParamOnBothSettings) {
@@ -564,7 +581,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, CallsAHelperOfOneParamOnBothSettings)
                                                     k_boolean_default_max_tabled_params);
     sut.synthesize(function_signature{.parameter_count = 3}, make_all_rows(3, {0, 0, 1, 1, 0, 0, 1, 1}));
     ASSERT_EQ(calls.size(), 1u);
-    EXPECT_EQ(calls[0].arguments, (columns{.row_count = 2, .bits = {{false, true}}}));
+    EXPECT_EQ(calls[0].arguments, (columns{.row_count = 2, .bits = {bit_column::pack({false, true})}}));
 }
 
 TEST_F(BooleanTabledHelperSynthesizerTest, MakesATableOfAsManyParamsAsItMay) {
@@ -702,7 +719,7 @@ TEST_F(BooleanTabledHelperSynthesizerTest, FallsBackWhenTheTableCallFails) {
     // (1, 0) and (0, 1) get all three rows right, and (1, 1) gets the second wrong.
     const definition_t untabled_and = make_recorded(
         "f_untabled_and", 2,
-        [](record& owner, size_t& remaining_steps, const columns& arguments) -> std::vector<bool> {
+        [](record& owner, size_t& remaining_steps, const columns& arguments) -> bit_column {
             if (arguments.row_count == 4)
                 throw evaluation_failure{.reason = evaluation_failure::reason_t::step_budget_exhausted};
             return and_rows(owner, remaining_steps, arguments);
@@ -746,8 +763,8 @@ TEST_F(BooleanTabledHelperSynthesizerTest, SkipsOnlyTheWiringOnWhichTheHelperFai
     // wrong.
     const definition_t picky_and = make_recorded(
         "f_picky_and", 2,
-        [](record& owner, size_t& remaining_steps, const columns& arguments) -> std::vector<bool> {
-            if (!arguments.bits[0][0] && arguments.bits[1][0])
+        [](record& owner, size_t& remaining_steps, const columns& arguments) -> bit_column {
+            if (!bit_at(arguments.bits[0], 0) && bit_at(arguments.bits[1], 0))
                 throw evaluation_failure{.reason = evaluation_failure::reason_t::size_limit_exceeded};
             return and_rows(owner, remaining_steps, arguments);
         },

@@ -4,6 +4,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/dag_merge_partner_finder.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -42,8 +43,8 @@ struct DagMergePartnerFinderTest : public ::testing::Test {
     void add_node(node_id id, std::vector<bool> first_bits, std::vector<bool> second_bits) {
         model.nodes.emplace(id, node{.content = node::param{.index = id}});
         helper.nodes.emplace(id, node{.content = node::param{.index = id}});
-        first.records.emplace(id, record{.outputs = first_bits, .steps = 0, .evaluations = {}});
-        second.records.emplace(id, record{.outputs = second_bits, .steps = 0, .evaluations = {}});
+        first.records.emplace(id, record{.outputs = bit_column::pack(first_bits), .steps = 0, .evaluations = {}});
+        second.records.emplace(id, record{.outputs = bit_column::pack(second_bits), .steps = 0, .evaluations = {}});
     }
     void SetUp() override {
         add_node(1, {false, true}, {true});

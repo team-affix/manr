@@ -8,6 +8,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/model_synthesizer.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -98,10 +99,11 @@ struct ModelSynthesizerTest : public ::testing::Test {
             return collected;
         });
         ON_CALL(transpose_examples, transpose_examples(_)).WillByDefault([](const std::vector<example>& rows) {
-            example_columns seen{.inputs = columns{.row_count = rows.size(), .bits = {}}, .output = {}};
+            std::vector<bool> output;
             for (const example& row : rows)
-                seen.output.push_back(row.output);
-            return seen;
+                output.push_back(row.output);
+            return example_columns{.inputs = columns{.row_count = rows.size(), .bits = {}},
+                                   .output = bit_column::pack(output)};
         });
         ON_CALL(fit_columns, fit_columns(_, _, _))
             .WillByDefault([this](const function_definition& fitted, const example_columns& seen, size_t&) {
@@ -212,8 +214,9 @@ TEST_F(ModelSynthesizerTest, EachCandidateIsFittedOnceOnEveryRowAsTransposed) {
                                        sample{.inputs = {true, false}, .outputs = {true}},
                                        sample{.inputs = {false, false}, .outputs = {false}}};
     const example_columns transposed{
-        .inputs = columns{.row_count = 3, .bits = {{true, true, false}, {false, false, false}}},
-        .output = {true, true, false}};
+        .inputs = columns{.row_count = 3,
+                          .bits = {bit_column::pack({true, true, false}), bit_column::pack({false, false, false})}},
+        .output = bit_column::pack({true, true, false})};
     ON_CALL(deduplicate, deduplicate(_)).WillByDefault(Return(std::vector<example>{}));
     ON_CALL(transpose_examples, transpose_examples(_)).WillByDefault(Return(transposed));
     collected = {big, small};

@@ -104,7 +104,8 @@ struct DagCutExtractorTest : public ::testing::Test {
     cut extracted{.expression = &model, .root = 3, .frontier = {}};
     cut_region region{.interior = {3, 1, 2}, .edges = {}, .reads_arguments = true};
     evaluation evaluated{.expression = nullptr,
-                         .arguments = columns{.row_count = 1, .bits = {{false}, {true}}},
+                         .arguments = columns{.row_count = 1,
+                                              .bits = {bit_column::pack({false}), bit_column::pack({true})}},
                          .records = {},
                          .owners = {}};
     record root{.outputs = {}, .steps = 0, .evaluations = {}};
@@ -126,10 +127,10 @@ struct DagCutExtractorTest : public ::testing::Test {
         usages[2] = {dag_usage{.parent = 3, .slot = 1}};
         usages[3] = {dag_usage{.parent = 4, .slot = 0}};
         usages[4] = {dag_usage{.parent = std::nullopt, .slot = 0}};
-        evaluated.records.emplace(1, record{.outputs = {false}, .steps = 0, .evaluations = {}});
-        evaluated.records.emplace(2, record{.outputs = {true}, .steps = 0, .evaluations = {}});
-        evaluated.records.emplace(3, record{.outputs = {false}, .steps = 1, .evaluations = {}});
-        evaluated.records.emplace(4, record{.outputs = {false}, .steps = 1, .evaluations = {}});
+        evaluated.records.emplace(1, record{.outputs = bit_column::pack({false}), .steps = 0, .evaluations = {}});
+        evaluated.records.emplace(2, record{.outputs = bit_column::pack({true}), .steps = 0, .evaluations = {}});
+        evaluated.records.emplace(3, record{.outputs = bit_column::pack({false}), .steps = 1, .evaluations = {}});
+        evaluated.records.emplace(4, record{.outputs = bit_column::pack({false}), .steps = 1, .evaluations = {}});
         ON_CALL(find_region, find_region(_)).WillByDefault(Return(region));
         ON_CALL(find_signature, find_signature(_, _)).WillByDefault(Return(function_signature{.parameter_count = 2}));
         ON_CALL(get_usages, get_usages(_)).WillByDefault([this](node_id id) -> const std::set<dag_usage>& {
@@ -178,16 +179,16 @@ TEST_F(DagCutExtractorTest, TheCallsRecordOwnsTheHelpersEvaluationWithTheFreedRe
     EXPECT_TRUE(evaluated.records.contains(1));
     EXPECT_TRUE(evaluated.owners.contains(20));
     const record& call = evaluated.records.at(20);
-    EXPECT_EQ(call.outputs, (std::vector<bool>{false}));
+    EXPECT_EQ(call.outputs, bit_column::pack({false}));
     EXPECT_EQ(call.steps, k_call_steps);
     ASSERT_EQ(call.evaluations.size(), 1u);
     const evaluation& made = *call.evaluations.front();
     EXPECT_EQ(made.expression, body);
-    EXPECT_EQ(made.arguments, (columns{.row_count = 1, .bits = {{false}, {true}}}));
+    EXPECT_EQ(made.arguments, (columns{.row_count = 1, .bits = {bit_column::pack({false}), bit_column::pack({true})}}));
     EXPECT_EQ(made.records.size(), 3u);
     EXPECT_EQ(made.records.at(13).steps, 1u);
-    EXPECT_EQ(made.records.at(11).outputs, (std::vector<bool>{false}));
-    EXPECT_EQ(made.records.at(12).outputs, (std::vector<bool>{true}));
+    EXPECT_EQ(made.records.at(11).outputs, bit_column::pack({false}));
+    EXPECT_EQ(made.records.at(12).outputs, bit_column::pack({true}));
     EXPECT_TRUE(made.owners.empty());
 }
 
@@ -248,7 +249,9 @@ TEST_F(DagCutExtractorTest, AnEdgeParamTakesTheEdgesBitsAndAParamNodeMadeTakesIt
                 index_columns(Ref(model), std::vector<node_id>{21, 20}, std::vector<evaluation*>{&evaluated}));
     ASSERT_EQ(sut.try_extract_cut(cut{.expression = &model, .root = 4, .frontier = {3}}, "h"), helper);
     const evaluation& made = *evaluated.records.at(20).evaluations.front();
-    EXPECT_EQ(made.arguments, (columns{.row_count = 1, .bits = {{false}, {false}, {true}}}));
-    EXPECT_EQ(made.records.at(15).outputs, (std::vector<bool>{false}));
-    EXPECT_EQ(evaluated.records.at(21).outputs, (std::vector<bool>{true}));
+    EXPECT_EQ(made.arguments,
+              (columns{.row_count = 1,
+                       .bits = {bit_column::pack({false}), bit_column::pack({false}), bit_column::pack({true})}}));
+    EXPECT_EQ(made.records.at(15).outputs, bit_column::pack({false}));
+    EXPECT_EQ(evaluated.records.at(21).outputs, bit_column::pack({true}));
 }

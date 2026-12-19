@@ -3,6 +3,7 @@
 richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     : id_maker_()
     , name_maker_()
+    , bit_reader_()
     , tracing_evaluator_()
     , definition_maker_(tracing_evaluator_)
     , primitive_maker_()
@@ -61,7 +62,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , expression_finder_()
     , size_counter_(expression_finder_)
     , term_writer_(id_maker_)
-    , plain_evaluator_()
+    , plain_evaluator_(bit_reader_)
     , subtree_reader_()
     , term_reader_(subtree_reader_)
     , vocabulary_store_()
@@ -73,7 +74,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                                settings.richter.max_fits)
     , wiring_drawer_(random_source_)
     , helper_synthesizer_(vocabulary_store_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
-                          wiring_drawer_, settings.richter.max_wirings)
+                          wiring_drawer_, bit_reader_, settings.richter.max_wirings)
     , random_synthesizer_(random_term_maker_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
                           settings.richter.random_terms)
     , bdd_eraser_()
@@ -86,7 +87,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                              random_eraser_.erase_synthesizer(random_synthesizer_)})
     , candidate_collector_(synthesizer_registry_)
     , example_deduplicator_()
-    , cut_row_deduplicator_()
+    , cut_row_deduplicator_(bit_reader_)
     , model_synthesizer_(example_deduplicator_, candidate_collector_, example_transposer_, column_fitter_,
                          size_counter_, term_reader_, term_writer_, definition_maker_)
     , annealing_store_(settings.richter.temperature, settings.richter.growing_law_permille)
@@ -109,7 +110,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , cut_index_()
     , cut_indexer_(cut_index_, cut_index_, random_source_)
     , partner_finder_(cut_index_, cut_index_, syntax_store_, node_walker_, region_finder_, signature_finder_,
-                      cut_copier_, name_maker_, plain_evaluator_)
+                      cut_copier_, name_maker_, plain_evaluator_, bit_reader_)
     , wired_call_maker_(term_writer_, definition_maker_, name_maker_)
     , helper_creator_(uniform_cut_maker_, cut_reader_, partner_finder_, cut_indexer_, cut_extractor_,
                       wired_call_maker_, candidate_writer_, name_maker_)
@@ -136,4 +137,4 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                       helper_perturber_, merge_perturber_, syntax_store_, model_printer_, best_model_store_,
                       best_model_store_, random_source_, primitives_, settings.richter.law_permille,
                       settings.richter.helper_permille, settings.merge_permille)
-    , accuracy_measurer_(sample_transposer_) {}
+    , accuracy_measurer_(sample_transposer_, bit_reader_) {}

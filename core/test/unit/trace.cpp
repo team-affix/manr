@@ -1,3 +1,4 @@
+#include <cstdint>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -11,8 +12,8 @@ struct TraceTest : public ::testing::Test {
 
     std::vector<record> make_records() {
         std::vector<record> records;
-        records.push_back(record{.outputs = {true, false, true}, .steps = 3, .evaluations = {}});
-        records.push_back(record{.outputs = {false, false, true}, .steps = 5, .evaluations = {}});
+        records.push_back(record{.outputs = bit_column::pack({true, false, true}), .steps = 3, .evaluations = {}});
+        records.push_back(record{.outputs = bit_column::pack({false, false, true}), .steps = 5, .evaluations = {}});
         return records;
     }
 };
@@ -41,36 +42,36 @@ TEST_F(TraceTest, SettingTheBudgetAgainReplacesIt) {
 TEST_F(TraceTest, SetRecordsAreGotInOrder) {
     sut.set_records(make_records(), {4, 6});
     ASSERT_EQ(sut.get_records().size(), 2u);
-    EXPECT_EQ(sut.get_records()[0].outputs, (std::vector<bool>{true, false, true}));
+    EXPECT_EQ(sut.get_records()[0].outputs, bit_column::pack({true, false, true}));
     EXPECT_EQ(sut.get_records()[0].steps, 3u);
-    EXPECT_EQ(sut.get_records()[1].outputs, (std::vector<bool>{false, false, true}));
+    EXPECT_EQ(sut.get_records()[1].outputs, bit_column::pack({false, false, true}));
     EXPECT_EQ(sut.get_records()[1].steps, 5u);
 }
 
 TEST_F(TraceTest, SettingTheRecordsAgainReplacesThem) {
     sut.set_records(make_records(), {4, 6});
     std::vector<record> replacing;
-    replacing.push_back(record{.outputs = {false, true}, .steps = 1, .evaluations = {}});
+    replacing.push_back(record{.outputs = bit_column::pack({false, true}), .steps = 1, .evaluations = {}});
     sut.set_records(std::move(replacing), {2});
     ASSERT_EQ(sut.get_records().size(), 1u);
-    EXPECT_EQ(sut.get_records()[0].outputs, (std::vector<bool>{false, true}));
+    EXPECT_EQ(sut.get_records()[0].outputs, bit_column::pack({false, true}));
     EXPECT_EQ(sut.get_records()[0].steps, 1u);
 }
 
 TEST_F(TraceTest, TheRecordsGotAreTheStoredOnesAndCanBeChanged) {
     sut.set_records(make_records(), {4, 6});
     sut.get_records()[1].steps = 11;
-    sut.get_records()[1].outputs[1] = true;
+    sut.get_records()[1].outputs.words[0] |= uint64_t{1} << 1;
     EXPECT_EQ(sut.get_records()[1].steps, 11u);
-    EXPECT_EQ(sut.get_records()[1].outputs, (std::vector<bool>{false, true, true}));
+    EXPECT_EQ(sut.get_records()[1].outputs, bit_column::pack({false, true, true}));
 }
 
 TEST_F(TraceTest, ARecordOfManyRowsIsKeptWithOneStepTotalForThemAll) {
     std::vector<record> one;
-    one.push_back(record{.outputs = {true, false, false, true}, .steps = 2, .evaluations = {}});
+    one.push_back(record{.outputs = bit_column::pack({true, false, false, true}), .steps = 2, .evaluations = {}});
     sut.set_records(std::move(one), {8});
     ASSERT_EQ(sut.get_records().size(), 1u);
-    EXPECT_EQ(sut.get_records()[0].outputs, (std::vector<bool>{true, false, false, true}));
+    EXPECT_EQ(sut.get_records()[0].outputs, bit_column::pack({true, false, false, true}));
     EXPECT_EQ(sut.get_steps(sut.get_records()[0]), 8u);
 }
 
@@ -90,7 +91,7 @@ TEST_F(TraceTest, SetRecordsKeepEachRecordsSteps) {
 TEST_F(TraceTest, SettingTheRecordsAgainReplacesTheirSteps) {
     sut.set_records(make_records(), {4, 6});
     std::vector<record> replacing;
-    replacing.push_back(record{.outputs = {false, true}, .steps = 1, .evaluations = {}});
+    replacing.push_back(record{.outputs = bit_column::pack({false, true}), .steps = 1, .evaluations = {}});
     sut.set_records(std::move(replacing), {9});
     EXPECT_EQ(sut.get_steps(sut.get_records()[0]), 9u);
 }
@@ -108,6 +109,6 @@ TEST_F(TraceTest, SettingRecordsWithoutOneStepTotalEachThrowsInDebug) {
 
 TEST_F(TraceTest, TheStepsOfARecordNotInTheTraceThrowInDebug) {
     sut.set_records(make_records(), {4, 6});
-    const record outside{.outputs = {false}, .steps = 0, .evaluations = {}};
+    const record outside{.outputs = bit_column::pack({false}), .steps = 0, .evaluations = {}};
     EXPECT_THROW(sut.get_steps(outside), std::logic_error);
 }

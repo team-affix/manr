@@ -5,7 +5,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "synthesizers/boolean_dnf_synthesizer.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 
@@ -62,33 +64,38 @@ struct BooleanDnfSynthesizerTest : public ::testing::Test {
         ON_CALL(make_definition, make_definition(_, _)).WillByDefault(Return(made));
     }
 
-    static std::vector<bool> and_rows(record&, size_t&, const columns& arguments) {
+    // The bit one row of a column holds.
+    static bool bit_at(const bit_column& column, size_t row) {
+        return bit_reader{}.read_bit(column, row);
+    }
+
+    static bit_column and_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-        return given;
+            given[row] = bit_at(arguments.bits[0], row) && bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> or_rows(record&, size_t&, const columns& arguments) {
+    static bit_column or_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] || arguments.bits[1][row];
-        return given;
+            given[row] = bit_at(arguments.bits[0], row) || bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> not_rows(record&, size_t&, const columns& arguments) {
+    static bit_column not_rows(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = !arguments.bits[0][row];
-        return given;
+            given[row] = !bit_at(arguments.bits[0], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> true_rows(record&, size_t&, const columns& arguments) {
-        return std::vector<bool>(arguments.row_count, true);
+    static bit_column true_rows(record&, size_t&, const columns& arguments) {
+        return bit_column::fill(arguments.row_count, true);
     }
 
-    static std::vector<bool> false_rows(record&, size_t&, const columns& arguments) {
-        return std::vector<bool>(arguments.row_count, false);
+    static bit_column false_rows(record&, size_t&, const columns& arguments) {
+        return bit_column::fill(arguments.row_count, false);
     }
 
     static definition_t make_primitive(const char* name, size_t parameter_count) {
@@ -104,7 +111,7 @@ struct BooleanDnfSynthesizerTest : public ::testing::Test {
     }
 
     // The bits a tree gives on every row of some inputs, all the rows at once.
-    static std::vector<bool> evaluate(const term& evaluated, const columns& inputs) {
+    static bit_column evaluate(const term& evaluated, const columns& inputs) {
         if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return inputs.bits[param->index];
         const term::call& call = std::get<term::call>(evaluated.content);
         columns arguments{.row_count = inputs.row_count, .bits = {}};
@@ -118,20 +125,22 @@ struct BooleanDnfSynthesizerTest : public ::testing::Test {
     // The rows' inputs, by column.
     static columns inputs_of(const std::vector<example>& rows) {
         const size_t input_count = rows.empty() ? 0 : rows.front().inputs.size();
-        columns made{.row_count = rows.size(),
-                     .bits = std::vector<std::vector<bool>>(input_count, std::vector<bool>(rows.size()))};
+        std::vector<std::vector<bool>> bits(input_count, std::vector<bool>(rows.size()));
         for (size_t row = 0; row < rows.size(); ++row)
             for (size_t input = 0; input < input_count; ++input)
-                made.bits[input][row] = rows[row].inputs[input];
+                bits[input][row] = rows[row].inputs[input];
+        columns made{.row_count = rows.size(), .bits = {}};
+        for (const std::vector<bool>& column : bits)
+            made.bits.push_back(bit_column::pack(column));
         return made;
     }
 
     // The rows' outputs, one per row.
-    static std::vector<bool> outputs_of(const std::vector<example>& rows) {
+    static bit_column outputs_of(const std::vector<example>& rows) {
         std::vector<bool> outputs;
         for (const example& row : rows)
             outputs.push_back(row.output);
-        return outputs;
+        return bit_column::pack(outputs);
     }
 
     static bool is_param(const term& checked, size_t index) {
@@ -275,9 +284,9 @@ TEST_F(BooleanDnfSynthesizerTest, TheTwoCoversDifferOnAnUnseenInput) {
                                     example{.inputs = {false, true}, .output = false}};
     sut.synthesize(function_signature{.parameter_count = 2}, rows);
     expect_both_fit(rows);
-    const columns unseen{.row_count = 1, .bits = {{true}, {false}}};
-    EXPECT_EQ(evaluate(written[0], unseen), (std::vector<bool>{true}));
-    EXPECT_EQ(evaluate(written[1], unseen), (std::vector<bool>{false}));
+    const columns unseen{.row_count = 1, .bits = {bit_column::pack({true}), bit_column::pack({false})}};
+    EXPECT_EQ(evaluate(written[0], unseen), bit_column::pack({true}));
+    EXPECT_EQ(evaluate(written[1], unseen), bit_column::pack({false}));
 }
 
 TEST_F(BooleanDnfSynthesizerTest, NegatesALiteralThatMustBeFalse) {

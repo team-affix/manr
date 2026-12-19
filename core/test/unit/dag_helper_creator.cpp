@@ -6,6 +6,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/dag_helper_creator.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/expression.hpp"
 
 namespace {
@@ -74,8 +75,9 @@ struct DagHelperCreatorTest : public ::testing::Test {
     std::vector<dag_usage> usages{dag_usage{.parent = 7, .slot = 1}};
     dag_cut drawn_with_usages{.cut = drawn, .usages = usages};
     function_signature signature{.parameter_count = 2};
-    example_columns seen{.inputs = columns{.row_count = 2, .bits = {{true, false}, {false, true}}},
-                         .output = {true, false}};
+    example_columns seen{
+        .inputs = columns{.row_count = 2, .bits = {bit_column::pack({true, false}), bit_column::pack({false, true})}},
+        .output = bit_column::pack({true, false})};
     traced_cut traced{.cut = drawn,
                       .region = cut_region{.interior = {1, 2, 3}, .edges = {4}, .reads_arguments = true},
                       .signature = signature,

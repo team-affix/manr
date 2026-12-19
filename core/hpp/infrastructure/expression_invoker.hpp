@@ -14,7 +14,7 @@
 template<typename IEvaluate>
 struct expression_invoker {
     expression_invoker(IEvaluate& evaluate, std::shared_ptr<const expression> invoked);
-    std::vector<bool> operator()(record& owner, size_t& remaining_steps, const columns& arguments) const;
+    bit_column operator()(record& owner, size_t& remaining_steps, const columns& arguments) const;
 private:
     IEvaluate& evaluate_;
     std::shared_ptr<const expression> invoked_;
@@ -29,10 +29,10 @@ EXPRESSION_INVOKER::expression_invoker(IEvaluate& evaluate, std::shared_ptr<cons
     , invoked_(std::move(invoked)) {}
 
 EXPRESSION_INVOKER_TEMPLATE
-std::vector<bool> EXPRESSION_INVOKER::operator()(record& owner, size_t& remaining_steps,
+bit_column EXPRESSION_INVOKER::operator()(record& owner, size_t& remaining_steps,
                                                  const columns& arguments) const {
     std::unique_ptr<evaluation> made = evaluate_.evaluate(invoked_, arguments, remaining_steps);
-    std::vector<bool> output = made->records.at(invoked_->roots.front()).outputs;
+    bit_column output = made->records.at(invoked_->roots.front()).outputs;
     owner.evaluations.push_back(std::move(made));
     return output;
 }

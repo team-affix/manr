@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_tracer.hpp"
@@ -35,6 +36,7 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     tracing_evaluator sut;
     definition_maker_t definitions{sut};
     primitive_maker primitives;
+    bit_reader bit_reading;
     sample_transposer transposer;
     sample_fitter sample_fitting;
     trace kept;
@@ -43,24 +45,26 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     slack_finder_t slacks{kept, kept, steps};
 
     definition_t falsity = primitives.make_primitive(
-        "false", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, false); });
-    definition_t conjunction = primitives.make_primitive("and", 2, [](record&, size_t&, const columns& arguments) {
+        "false", 0, [](record&, size_t&, const columns& arguments) {
+            return bit_column::fill(arguments.row_count, false);
+        });
+    definition_t conjunction = primitives.make_primitive("and", 2, [this](record&, size_t&, const columns& arguments) {
         bits_t outputs(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = arguments.bits[0][row] && arguments.bits[1][row];
-        return outputs;
+            outputs[row] = bit_reading.read_bit(arguments.bits[0], row) && bit_reading.read_bit(arguments.bits[1], row);
+        return bit_column::pack(outputs);
     });
-    definition_t disjunction = primitives.make_primitive("or", 2, [](record&, size_t&, const columns& arguments) {
+    definition_t disjunction = primitives.make_primitive("or", 2, [this](record&, size_t&, const columns& arguments) {
         bits_t outputs(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = arguments.bits[0][row] || arguments.bits[1][row];
-        return outputs;
+            outputs[row] = bit_reading.read_bit(arguments.bits[0], row) || bit_reading.read_bit(arguments.bits[1], row);
+        return bit_column::pack(outputs);
     });
-    definition_t negation = primitives.make_primitive("not", 1, [](record&, size_t&, const columns& arguments) {
+    definition_t negation = primitives.make_primitive("not", 1, [this](record&, size_t&, const columns& arguments) {
         bits_t outputs(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = !arguments.bits[0][row];
-        return outputs;
+            outputs[row] = !bit_reading.read_bit(arguments.bits[0], row);
+        return bit_column::pack(outputs);
     });
 
     definition_t model;
@@ -71,7 +75,10 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     // The columns of `bits`, each as long as the first.
     static columns make_columns(std::vector<bits_t> bits) {
         const size_t row_count = bits.empty() ? 0 : bits.front().size();
-        return columns{.row_count = row_count, .bits = std::move(bits)};
+        columns made{.row_count = row_count, .bits = {}};
+        for (const bits_t& column : bits)
+            made.bits.push_back(bit_column::pack(column));
+        return made;
     }
     expression_t make_expression(size_t parameter_count) {
         return std::make_shared<expression>(expression{.parameter_count = parameter_count, .roots = {}, .nodes = {}});
@@ -119,7 +126,7 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
-            EXPECT_EQ(kept_root.outputs.size(), samples.size());
+            EXPECT_EQ(kept_root.outputs.row_count, samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -146,7 +153,7 @@ struct TracingEvaluatorIntegrationTest : public ::testing::Test {
                 auto kept_record = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_record] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_record->first, id);
-                    EXPECT_EQ(kept_record->second.outputs.size(), kept_evaluation.arguments.row_count);
+                    EXPECT_EQ(kept_record->second.outputs.row_count, kept_evaluation.arguments.row_count);
                     pending.push_back(compared_t{&kept_record->second, &fresh_record});
                     ++kept_record;
                 }
@@ -170,9 +177,9 @@ TEST_F(TracingEvaluatorIntegrationTest, LogicOverParamsAndCallsGivesARecordForEv
 
     EXPECT_EQ(made->expression, e);
     EXPECT_EQ(made->arguments, arguments);
-    EXPECT_EQ(made->records.at(x0).outputs, (bits_t{false, true, false, true}));
-    EXPECT_EQ(made->records.at(either).outputs, (bits_t{false, true, false, true}));
-    EXPECT_EQ(made->records.at(both).outputs, (bits_t{false, false, false, true}));
+    EXPECT_EQ(made->records.at(x0).outputs, bit_column::pack({false, true, false, true}));
+    EXPECT_EQ(made->records.at(either).outputs, bit_column::pack({false, true, false, true}));
+    EXPECT_EQ(made->records.at(both).outputs, bit_column::pack({false, false, false, true}));
     EXPECT_EQ(made->records.size(), e->nodes.size());
     // Steps are per row: the same three calls run on every row at once.
     EXPECT_EQ(made->records.at(both).steps, 1u);
@@ -187,8 +194,8 @@ TEST_F(TracingEvaluatorIntegrationTest, OneRowIsEvaluatedLikeMany) {
     size_t remaining_steps = 100;
     const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{true}, {false}}), remaining_steps);
 
-    EXPECT_EQ(made->records.at(either).outputs, (bits_t{true}));
-    EXPECT_EQ(made->records.at(both).outputs, (bits_t{false}));
+    EXPECT_EQ(made->records.at(either).outputs, bit_column::pack({true}));
+    EXPECT_EQ(made->records.at(both).outputs, bit_column::pack({false}));
     EXPECT_EQ(remaining_steps, 97u);
 }
 
@@ -202,8 +209,8 @@ TEST_F(TracingEvaluatorIntegrationTest, EveryRootOfAnExpressionIsEvaluated) {
     const std::unique_ptr<evaluation> made =
         sut.evaluate(e, make_columns({{false, true, true}, {true, false, true}}), remaining_steps);
 
-    EXPECT_EQ(made->records.at(both).outputs, (bits_t{false, false, true}));
-    EXPECT_EQ(made->records.at(negated).outputs, (bits_t{true, false, false}));
+    EXPECT_EQ(made->records.at(both).outputs, bit_column::pack({false, false, true}));
+    EXPECT_EQ(made->records.at(negated).outputs, bit_column::pack({true, false, false}));
     EXPECT_EQ(made->records.size(), e->nodes.size());
     EXPECT_EQ(remaining_steps, 98u);
 }
@@ -217,15 +224,15 @@ TEST_F(TracingEvaluatorIntegrationTest, ACallToAnExpressionMakesAnEvaluationOfEv
     size_t remaining_steps = 100;
     const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{false, true}}), remaining_steps);
 
-    EXPECT_EQ(made->records.at(e->roots.front()).outputs, (bits_t{true, true}));
+    EXPECT_EQ(made->records.at(e->roots.front()).outputs, bit_column::pack({true, true}));
     EXPECT_EQ(made->owners, (std::set<node_id>{flipped}));
     const record& call_record = made->records.at(flipped);
-    EXPECT_EQ(call_record.outputs, (bits_t{true, false}));
+    EXPECT_EQ(call_record.outputs, bit_column::pack({true, false}));
     ASSERT_EQ(call_record.evaluations.size(), 1u);
     const evaluation& inner = *call_record.evaluations.front();
     EXPECT_EQ(inner.expression, flip->expression);
     EXPECT_EQ(inner.arguments, make_columns({{false, true}}));
-    EXPECT_EQ(inner.records.at(flip->expression->roots.front()).outputs, (bits_t{true, false}));
+    EXPECT_EQ(inner.records.at(flip->expression->roots.front()).outputs, bit_column::pack({true, false}));
     EXPECT_EQ(inner.records.size(), flip->expression->nodes.size());
 }
 
@@ -255,7 +262,7 @@ TEST_F(TracingEvaluatorIntegrationTest, ACallInsideACalledExpressionOwnsItsEvalu
     const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{false, true}}), remaining_steps);
 
     const record& call_record = made->records.at(applied);
-    EXPECT_EQ(call_record.outputs, (bits_t{false, true}));
+    EXPECT_EQ(call_record.outputs, bit_column::pack({false, true}));
     ASSERT_EQ(call_record.evaluations.size(), 1u);
     const evaluation& twice_evaluation = *call_record.evaluations.front();
     const expression& twice_expression = *twice->expression;
@@ -282,7 +289,7 @@ TEST_F(TracingEvaluatorIntegrationTest, AnExpressionKeepsTheDefinitionsItCallsAl
     EXPECT_FALSE(watched.expired());
     size_t remaining_steps = 100;
     const std::unique_ptr<evaluation> made = sut.evaluate(e, make_columns({{true, false}}), remaining_steps);
-    EXPECT_EQ(made->records.at(e->roots.front()).outputs, (bits_t{false, true}));
+    EXPECT_EQ(made->records.at(e->roots.front()).outputs, bit_column::pack({false, true}));
     EXPECT_EQ(made->records.at(e->roots.front()).evaluations.size(), 1u);
 }
 
@@ -294,11 +301,12 @@ TEST_F(TracingEvaluatorIntegrationTest, AnEvaluationOutlivesTheDefinitionOfItsEx
         watched = flip->expression;
         size_t remaining_steps = 100;
         record owner{.outputs = {}, .steps = 0, .evaluations = {}};
-        EXPECT_EQ(flip->callable(owner, remaining_steps, make_columns({{false, true}})), (bits_t{true, false}));
+        EXPECT_EQ(flip->callable(owner, remaining_steps, make_columns({{false, true}})),
+                  bit_column::pack({true, false}));
         made = std::move(owner.evaluations.front());
     }
     EXPECT_FALSE(watched.expired());
-    EXPECT_EQ(made->records.at(made->expression->roots.front()).outputs, (bits_t{true, false}));
+    EXPECT_EQ(made->records.at(made->expression->roots.front()).outputs, bit_column::pack({true, false}));
     made.reset();
     EXPECT_TRUE(watched.expired());
 }
@@ -321,7 +329,7 @@ TEST_F(TracingEvaluatorIntegrationTest, RunningOutOfStepsAtAnyDepthThrowsAndSpen
     }
     size_t remaining_steps = 10;
     const std::unique_ptr<evaluation> made = sut.evaluate(e, arguments, remaining_steps);
-    EXPECT_EQ(made->records.at(e->roots.front()).outputs, (bits_t{true, false, true}));
+    EXPECT_EQ(made->records.at(e->roots.front()).outputs, bit_column::pack({true, false, true}));
     EXPECT_EQ(remaining_steps, 0u);
 }
 
@@ -343,7 +351,7 @@ TEST_F(TracingEvaluatorIntegrationTest, AnExpressionOfNoParamsGivesABitOnEveryRo
     size_t remaining_steps = 100;
     const std::unique_ptr<evaluation> made =
         sut.evaluate(constant, columns{.row_count = 3, .bits = {}}, remaining_steps);
-    EXPECT_EQ(made->records.at(constant->roots.front()).outputs, (bits_t{false, false, false}));
+    EXPECT_EQ(made->records.at(constant->roots.front()).outputs, bit_column::pack({false, false, false}));
     EXPECT_EQ(remaining_steps, 99u);
 }
 
@@ -357,7 +365,7 @@ TEST_F(TracingEvaluatorIntegrationTest, TracingAModelKeepsOneRecordOfItsCallOnAl
     EXPECT_EQ(kept.get_budget(), step_budget);
     ASSERT_EQ(kept.get_records().size(), 1u);
     const record& root = kept.get_records().front();
-    EXPECT_EQ(root.outputs, (bits_t{false, true, true}));
+    EXPECT_EQ(root.outputs, bit_column::pack({false, true, true}));
     EXPECT_EQ(root.steps, 1u);
     ASSERT_EQ(root.evaluations.size(), 1u);
     EXPECT_EQ(root.evaluations.front()->expression, e);
@@ -378,10 +386,10 @@ TEST_F(TracingEvaluatorIntegrationTest, TracingAModelOfSeveralOutputsKeepsEveryR
 
     ASSERT_EQ(kept.get_records().size(), 1u);
     const record& root = kept.get_records().front();
-    EXPECT_EQ(root.outputs, (bits_t{false, false, true}));
+    EXPECT_EQ(root.outputs, bit_column::pack({false, false, true}));
     ASSERT_EQ(root.evaluations.size(), 1u);
-    EXPECT_EQ(root.evaluations.front()->records.at(both).outputs, (bits_t{false, false, true}));
-    EXPECT_EQ(root.evaluations.front()->records.at(negated).outputs, (bits_t{true, false, false}));
+    EXPECT_EQ(root.evaluations.front()->records.at(both).outputs, bit_column::pack({false, false, true}));
+    EXPECT_EQ(root.evaluations.front()->records.at(negated).outputs, bit_column::pack({true, false, false}));
     EXPECT_EQ(steps.count_steps(root), 3u);
     expect_trace_is_fresh();
 }

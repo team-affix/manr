@@ -73,10 +73,11 @@ TEST_F(StepCounterTest, StepsAreCountedAllTheWayDown) {
 }
 
 TEST_F(StepCounterTest, StepsArePerRowSoManyRowsCountNoMoreThanOne) {
-    record counted{.outputs = {true, false, true, false}, .steps = 1, .evaluations = {}};
+    record counted{.outputs = bit_column::pack({true, false, true, false}), .steps = 1, .evaluations = {}};
     std::vector<record> inner;
-    inner.push_back(record{.outputs = {false, true, false, true}, .steps = 2, .evaluations = {}});
+    inner.push_back(record{.outputs = bit_column::pack({false, true, false, true}), .steps = 2, .evaluations = {}});
     counted.evaluations.push_back(make_evaluation(std::move(inner)));
-    counted.evaluations.back()->arguments = columns{.row_count = 4, .bits = {{true, true, false, false}}};
+    counted.evaluations.back()->arguments =
+        columns{.row_count = 4, .bits = {bit_column::pack({true, true, false, false})}};
     EXPECT_EQ(sut.count_steps(counted), 3u);
 }

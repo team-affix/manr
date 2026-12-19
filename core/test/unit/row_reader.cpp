@@ -43,12 +43,15 @@ struct RowReaderTest : public ::testing::Test {
     evaluation make_evaluation(std::vector<column_t> arguments, std::vector<column_t> outputs,
                                size_t step_scale) const {
         evaluation made{.expression = read_expression,
-                        .arguments = columns{.row_count = 3, .bits = std::move(arguments)},
+                        .arguments = columns{.row_count = 3, .bits = {}},
                         .records = {},
                         .owners = {}};
+        for (const column_t& argument : arguments)
+            made.arguments.bits.push_back(bit_column::pack(argument));
         for (const node_id id : {1, 2, 3, 4, 5}) {
             const column_t output = id <= 3 ? outputs[id - 1] : column_t{false, false, true};
-            made.records.emplace(id, record{.outputs = output, .steps = id * step_scale, .evaluations = {}});
+            made.records.emplace(id, record{.outputs = bit_column::pack(output), .steps = id * step_scale,
+                                            .evaluations = {}});
         }
         return made;
     }
@@ -77,18 +80,20 @@ TEST_F(RowReaderTest, ARowHoldsEveryRowOfItsEvaluation) {
     ASSERT_EQ(rows.size(), 2u);
     EXPECT_EQ(rows[0].seen.inputs.row_count, 3u);
     EXPECT_EQ(rows[1].seen.inputs.row_count, 3u);
-    EXPECT_EQ(rows[0].seen.output.size(), 3u);
-    EXPECT_EQ(rows[1].seen.output.size(), 3u);
+    EXPECT_EQ(rows[0].seen.output.row_count, 3u);
+    EXPECT_EQ(rows[1].seen.output.row_count, 3u);
 }
 
 TEST_F(RowReaderTest, ARowSawTheEdgesColumnsInTheEdgesOrderAndGaveTheRootsColumn) {
     const cut_region region{.interior = {3}, .edges = {2, 1}, .reads_arguments = false};
     const std::vector<cut_row> rows = sut.read_rows(read, region, root, {&first, &second});
     ASSERT_EQ(rows.size(), 2u);
-    EXPECT_EQ(rows[0].seen.inputs.bits, (std::vector<column_t>{{false, true, false}, {true, false, false}}));
-    EXPECT_EQ(rows[0].seen.output, (column_t{true, true, false}));
-    EXPECT_EQ(rows[1].seen.inputs.bits, (std::vector<column_t>{{true, true, false}, {false, true, true}}));
-    EXPECT_EQ(rows[1].seen.output, (column_t{false, false, true}));
+    EXPECT_EQ(rows[0].seen.inputs.bits, (std::vector<bit_column>{bit_column::pack({false, true, false}),
+                                                                 bit_column::pack({true, false, false})}));
+    EXPECT_EQ(rows[0].seen.output, bit_column::pack({true, true, false}));
+    EXPECT_EQ(rows[1].seen.inputs.bits, (std::vector<bit_column>{bit_column::pack({true, true, false}),
+                                                                 bit_column::pack({false, true, true})}));
+    EXPECT_EQ(rows[1].seen.output, bit_column::pack({false, false, true}));
 }
 
 TEST_F(RowReaderTest, ACutReadingTheArgumentsSeesTheEvaluationsArgumentColumnsInOrderAfterItsEdges) {
@@ -96,9 +101,11 @@ TEST_F(RowReaderTest, ACutReadingTheArgumentsSeesTheEvaluationsArgumentColumnsIn
     const std::vector<cut_row> rows = sut.read_rows(read, region, root, {&first, &second});
     ASSERT_EQ(rows.size(), 2u);
     EXPECT_EQ(rows[0].seen.inputs.bits,
-              (std::vector<column_t>{{true, false, false}, {true, false, true}, {false, false, true}}));
+              (std::vector<bit_column>{bit_column::pack({true, false, false}), bit_column::pack({true, false, true}),
+                                       bit_column::pack({false, false, true})}));
     EXPECT_EQ(rows[1].seen.inputs.bits,
-              (std::vector<column_t>{{false, true, true}, {false, true, false}, {true, true, false}}));
+              (std::vector<bit_column>{bit_column::pack({false, true, true}), bit_column::pack({false, true, false}),
+                                       bit_column::pack({true, true, false})}));
 }
 
 TEST_F(RowReaderTest, ACutReadingOnlyTheArgumentsSeesTheArgumentColumns) {
@@ -106,7 +113,7 @@ TEST_F(RowReaderTest, ACutReadingOnlyTheArgumentsSeesTheArgumentColumns) {
     const std::vector<cut_row> rows = sut.read_rows(read, region, root, {&second});
     ASSERT_EQ(rows.size(), 1u);
     EXPECT_EQ(rows[0].seen.inputs, second.arguments);
-    EXPECT_EQ(rows[0].seen.output, (column_t{false, false, true}));
+    EXPECT_EQ(rows[0].seen.output, bit_column::pack({false, false, true}));
 }
 
 TEST_F(RowReaderTest, ACutWithNoInputsSeesNoColumnButStillEveryRow) {
@@ -115,7 +122,7 @@ TEST_F(RowReaderTest, ACutWithNoInputsSeesNoColumnButStillEveryRow) {
     ASSERT_EQ(rows.size(), 1u);
     EXPECT_TRUE(rows[0].seen.inputs.bits.empty());
     EXPECT_EQ(rows[0].seen.inputs.row_count, 3u);
-    EXPECT_EQ(rows[0].seen.output, (column_t{true, true, false}));
+    EXPECT_EQ(rows[0].seen.output, bit_column::pack({true, true, false}));
 }
 
 TEST_F(RowReaderTest, TheFreedStepsAreTheStepsCountedAtEveryInteriorRecordOnEachRow) {

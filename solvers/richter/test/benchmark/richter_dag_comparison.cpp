@@ -219,27 +219,35 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
 // steps a row. A snapshot is printed (and the models saved) at the start and after every minute of search, the time it
 // takes left out. Last comes one line: the solver, rows, seed, iterations, seconds, peak memory in KiB, start and final
 // size, held-out bit and row accuracy, and a string with one character per held-out row, 1 where the whole row is
-// right, for a paired test.
+// right, for a paired test. When MANR_ITERATIONS is set (and not 0), the search instead stops after that many
+// iterations, however long they take, and a line SIZES lists the model's size after each one: two builds that must
+// make the same moves are compared by it, and by the models saved.
 template<typename IRuntime>
 void run(IRuntime& runtime, const std::vector<sample>& held, const char* solver,
          size_t rows, size_t seed, double seconds) {
     ASSERT_TRUE(runtime.start());
     const size_t start_size = runtime.size();
+    const size_t capped = static_cast<size_t>(read_setting("MANR_ITERATIONS", 0));
+    std::vector<size_t> sizes;
     size_t iterations = 0;
     double searched = 0;
     size_t minute = 0;
     print_snapshot(runtime, held, solver, seed, minute, searched, iterations);
-    while (searched < seconds) {
-        const double until = std::min(seconds, 60.0 * static_cast<double>(minute + 1));
+    while (capped == 0 ? searched < seconds : iterations < capped) {
+        const double until = capped == 0 ? std::min(seconds, 60.0 * static_cast<double>(minute + 1))
+                                         : 60.0 * static_cast<double>(minute + 1);
         const auto began = std::chrono::steady_clock::now();
         while (searched + std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() < until) {
+            if (capped != 0 && iterations == capped) break;
             runtime.search(1);
             ++iterations;
+            if (capped != 0) sizes.push_back(runtime.size());
         }
         searched += std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
         ++minute;
         print_snapshot(runtime, held, solver, seed, minute, searched, iterations);
     }
+    if (capped != 0) std::printf("SIZES %s\n", join(sizes).c_str());
     const accuracy unseen = runtime.measure_accuracy(held);
     std::printf("RESULT %s %zu %zu %zu %.3f %ld %zu %zu %.5f %.5f %s\n", solver, rows, seed, iterations, searched,
                 peak_memory(), start_size, runtime.size(), unseen.bits, unseen.rows, mark_right_rows(unseen).c_str());

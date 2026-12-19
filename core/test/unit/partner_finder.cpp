@@ -6,7 +6,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/partner_finder.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 
@@ -95,22 +97,26 @@ struct PartnerFinderTest : public ::testing::Test {
     function_signature signature{.parameter_count = 2};
 
     static columns make_columns(bits_t first_input, bits_t second_input) {
-        return columns{.row_count = 2, .bits = {std::move(first_input), std::move(second_input)}};
+        return columns{.row_count = 2, .bits = {bit_column::pack(first_input), bit_column::pack(second_input)}};
     }
     // The input columns of `seen` as the swapped wiring hands them.
-    static columns swap_columns(const columns& seen) { return make_columns(seen.bits[1], seen.bits[0]); }
+    static columns swap_columns(const columns& seen) {
+        return columns{.row_count = seen.row_count, .bits = {seen.bits[1], seen.bits[0]}};
+    }
     static cut_row make_row(columns inputs, bits_t output) {
         return cut_row{.evaluation = nullptr,
                        .trace_record = nullptr,
-                       .seen = example_columns{.inputs = std::move(inputs), .output = std::move(output)},
+                       .seen = example_columns{.inputs = std::move(inputs), .output = bit_column::pack(output)},
                        .interior_steps = 1};
     }
     // What a function of two inputs gives on every data row of `inputs`: the bit of `table` at a + 2b, so (0 0 1 0) is
     // !a && b.
     static bits_t apply_table(const columns& inputs, bits_t table) {
+        const bit_reader reader;
         bits_t outputs;
         for (size_t row = 0; row < inputs.row_count; ++row)
-            outputs.push_back(table[(inputs.bits[0][row] ? 1 : 0) + (inputs.bits[1][row] ? 2 : 0)]);
+            outputs.push_back(table[(reader.read_bit(inputs.bits[0], row) ? 1 : 0) +
+                                    (reader.read_bit(inputs.bits[1], row) ? 2 : 0)]);
         return outputs;
     }
     static cut_region region_of(const cut& indexed) {
@@ -129,7 +135,7 @@ struct PartnerFinderTest : public ::testing::Test {
             .name = "copy",
             .parameter_count = 2,
             .callable = [this, root](record&, size_t&, const columns& arguments) {
-                return call_copy.call_copy(root, arguments);
+                return bit_column::pack(call_copy.call_copy(root, arguments));
             },
             .expression = nullptr});
         return copied_cut{.helper = helper, .copied = {}, .edge_params = {}};
@@ -404,11 +410,11 @@ TEST_F(PartnerFinderTest, EachCopyIsCalledOnTheRowsInputColumnsAsItsWiringHandsT
 TEST_F(PartnerFinderTest, AWiringThatHandsOneInputTwiceGivesTheCopyThatColumnTwice) {
     kept = {wired_cut{.cut = near, .wiring = {1, 1}}};
     InSequence order;
-    EXPECT_CALL(call_copy, call_copy(10, make_columns(first_seen.bits[1], first_seen.bits[1])))
+    EXPECT_CALL(call_copy, call_copy(10, columns{.row_count = 2, .bits = {first_seen.bits[1], first_seen.bits[1]}}))
         .WillOnce(Return(bits_t{false, true}));
-    EXPECT_CALL(call_copy, call_copy(10, make_columns(second_seen.bits[1], second_seen.bits[1])))
+    EXPECT_CALL(call_copy, call_copy(10, columns{.row_count = 2, .bits = {second_seen.bits[1], second_seen.bits[1]}}))
         .WillOnce(Return(bits_t{true, false}));
-    EXPECT_CALL(call_copy, call_copy(10, make_columns(third_seen.bits[1], third_seen.bits[1])))
+    EXPECT_CALL(call_copy, call_copy(10, columns{.row_count = 2, .bits = {third_seen.bits[1], third_seen.bits[1]}}))
         .WillOnce(Return(bits_t{false, false}));
     EXPECT_EQ(sut.find_partner(traced), std::optional<wired_cut>(wired_cut{.cut = near, .wiring = {1, 1}}));
 }

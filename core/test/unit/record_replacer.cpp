@@ -8,21 +8,20 @@
 
 namespace {
 
-using column_t = std::vector<bool>;
-
 // An evaluation of three rows and two arguments, by column (0 1 1) and (1 0 1), with a record for nodes 1 to 5; node
 // N's column is listed in `node_columns` and it took N steps on each row. The call's record gives (0 1 0).
 // Node 3's record owns an evaluation, so 3 is the evaluation's one owner. The cut is 3 over 2 (interior 3, 1), its
 // syntax replaced by call node 100 and, when it reads them, param nodes 101 and 102.
 struct RecordReplacerTest : public ::testing::Test {
     record_replacer sut;
-    std::map<node_id, column_t> node_columns{{1, {true, false, false}},
-                                             {2, {false, true, true}},
-                                             {3, {true, true, false}},
-                                             {4, {false, false, true}},
-                                             {5, {true, false, true}}};
+    std::map<node_id, bit_column> node_columns{{1, bit_column::pack({true, false, false})},
+                                               {2, bit_column::pack({false, true, true})},
+                                               {3, bit_column::pack({true, true, false})},
+                                               {4, bit_column::pack({false, false, true})},
+                                               {5, bit_column::pack({true, false, true})}};
     evaluation replaced{.expression = nullptr,
-                        .arguments = columns{.row_count = 3, .bits = {{false, true, true}, {true, false, true}}},
+                        .arguments = columns{.row_count = 3, .bits = {bit_column::pack({false, true, true}),
+                                                                      bit_column::pack({true, false, true})}},
                         .records = {},
                         .owners = {}};
     cut_region region{.interior = {3, 1}, .edges = {2}, .reads_arguments = true};
@@ -39,7 +38,8 @@ struct RecordReplacerTest : public ::testing::Test {
         return std::make_unique<evaluation>(evaluation{
             .expression = nullptr, .arguments = columns{.row_count = 3, .bits = {}}, .records = {}, .owners = {}});
     }
-    static record make_call_record() { return record{.outputs = {false, true, false}, .steps = 1, .evaluations = {}}; }
+    static record make_call_record() { return record{.outputs = bit_column::pack({false, true, false}), .steps = 1,
+                                                     .evaluations = {}}; }
 };
 
 }
@@ -70,7 +70,7 @@ TEST_F(RecordReplacerTest, TheCallNodeGetsTheCallsRecordWithItsWholeColumn) {
     sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
                         std::move(call_record));
     const record& placed = replaced.records.at(100);
-    EXPECT_EQ(placed.outputs, (column_t{false, true, false}));
+    EXPECT_EQ(placed.outputs, bit_column::pack({false, true, false}));
     EXPECT_EQ(placed.steps, 1u);
     ASSERT_EQ(placed.evaluations.size(), 1u);
     EXPECT_EQ(placed.evaluations[0].get(), owned_by_call);
@@ -79,10 +79,10 @@ TEST_F(RecordReplacerTest, TheCallNodeGetsTheCallsRecordWithItsWholeColumn) {
 TEST_F(RecordReplacerTest, EachNewParamNodeGetsItsArgumentsWholeColumnAndNoSteps) {
     sut.replace_records(replaced, region, cut_call{.call_node = 100, .param_nodes = {101, 102}},
                         make_call_record());
-    EXPECT_EQ(replaced.records.at(101).outputs, (column_t{false, true, true}));
+    EXPECT_EQ(replaced.records.at(101).outputs, bit_column::pack({false, true, true}));
     EXPECT_EQ(replaced.records.at(101).steps, 0u);
     EXPECT_TRUE(replaced.records.at(101).evaluations.empty());
-    EXPECT_EQ(replaced.records.at(102).outputs, (column_t{true, false, true}));
+    EXPECT_EQ(replaced.records.at(102).outputs, bit_column::pack({true, false, true}));
     EXPECT_EQ(replaced.records.at(102).steps, 0u);
     EXPECT_TRUE(replaced.records.at(102).evaluations.empty());
 }

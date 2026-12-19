@@ -2,13 +2,13 @@
 #define BOOLEAN_AND_CALLABLE_HPP
 
 #include <cstddef>
-#include <vector>
+#include "value_objects/bit_column.hpp"
 #include "value_objects/columns.hpp"
 #include "value_objects/evaluation.hpp"
 
-// The callable of `and`, on every row at once.
+// The callable of `and`, on every row at once, a word of 64 rows at a time.
 struct boolean_and_callable {
-    std::vector<bool> operator()(record& owner, size_t& remaining_steps, const columns& arguments) const;
+    bit_column operator()(record& owner, size_t& remaining_steps, const columns& arguments) const;
 };
 
 #endif

@@ -12,6 +12,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "synthesizers/boolean_helper_synthesizer.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/richter_dag_manifest.hpp"
 
 namespace {
@@ -249,11 +250,13 @@ struct RichterDagManifestIntegrationTest : public ::testing::Test {
         for (uint64_t bits = 0; bits < 4; ++bits) {
             size_t remaining_steps = k_core_default_budget;
             const std::vector<bool> inputs = make_inputs(bits, 2);
-            const std::unique_ptr<evaluation> evaluated = manifest.tracing_evaluator_.evaluate(
-                built.e, columns{.row_count = 1, .bits = {{inputs[0]}, {inputs[1]}}}, remaining_steps);
+            const columns arguments{.row_count = 1,
+                                    .bits = {bit_column::pack({inputs[0]}), bit_column::pack({inputs[1]})}};
+            const std::unique_ptr<evaluation> evaluated =
+                manifest.tracing_evaluator_.evaluate(built.e, arguments, remaining_steps);
             std::vector<bool> outputs;
             for (const node_id root : built.e->roots)
-                outputs.push_back(evaluated->records.at(root).outputs.front());
+                outputs.push_back(manifest.bit_reader_.read_bit(evaluated->records.at(root).outputs, 0));
             built.samples.push_back(sample{.inputs = inputs, .outputs = outputs});
         }
         ASSERT_TRUE(manifest.model_tracer_.trace_model(*built.definition, built.samples, k_core_default_budget));
@@ -837,17 +840,17 @@ struct RichterDagArgumentUnwindingIntegrationTest : public RichterDagManifestInt
         return manifest.definition_maker_.make_definition("candidate", body);
     }
     // Input `index` of every row, as a column.
-    std::vector<bool> input_column(size_t index) const {
+    bit_column input_column(size_t index) const {
         std::vector<bool> made;
         for (const std::vector<bool>& row : inputs) made.push_back(row[index]);
-        return made;
+        return bit_column::pack(made);
     }
     size_t count_evaluations(const expression* e) const {
         return manifest.evaluation_lister_.list_evaluations(e).size();
     }
     // The input columns each cut row sees, in order.
-    std::multiset<std::vector<std::vector<bool>>> read_seen_inputs(const cut& read) const {
-        std::multiset<std::vector<std::vector<bool>>> seen;
+    std::multiset<std::vector<bit_column>> read_seen_inputs(const cut& read) const {
+        std::multiset<std::vector<bit_column>> seen;
         for (const cut_row& row : manifest.cut_reader_.read_cut(read).rows) seen.insert(row.seen.inputs.bits);
         return seen;
     }
@@ -887,16 +890,16 @@ TEST_F(RichterDagArgumentUnwindingIntegrationTest, EachCallNodeOfAHelperIsOneEva
 }
 
 TEST_F(RichterDagArgumentUnwindingIntegrationTest, ACutInAHelperSeesTheRowsOfEveryCallNodeOfIt) {
-    const std::vector<bool> x0 = input_column(0);
-    const std::vector<bool> x1 = input_column(1);
-    const std::vector<bool> x2 = input_column(2);
+    const bit_column x0 = input_column(0);
+    const bit_column x1 = input_column(1);
+    const bit_column x2 = input_column(2);
     EXPECT_EQ(read_seen_inputs(cut{.expression = h_expression.get(), .root = h_root, .frontier = {}}),
-              (std::multiset<std::vector<std::vector<bool>>>{{x0, x1}, {x2, x0}, {x0, x1}}));
+              (std::multiset<std::vector<bit_column>>{{x0, x1}, {x2, x0}, {x0, x1}}));
 }
 
 TEST_F(RichterDagArgumentUnwindingIntegrationTest, ACutInAHelperOfAHelperSeesTheRowsOfEveryCallBelowEveryCall) {
     EXPECT_EQ(read_seen_inputs(cut{.expression = g_expression.get(), .root = g_root, .frontier = {}}),
-              (std::multiset<std::vector<std::vector<bool>>>{{input_column(1)}, {input_column(0)},
+              (std::multiset<std::vector<bit_column>>{{input_column(1)}, {input_column(0)},
                                                              {input_column(1)}}));
 }
 
@@ -911,7 +914,7 @@ TEST_F(RichterDagArgumentUnwindingIntegrationTest, ReplacingASharedCallTakesEver
     EXPECT_EQ(count_evaluations(h_expression.get()), 2u);
     EXPECT_EQ(count_evaluations(g_expression.get()), 2u);
     EXPECT_EQ(read_seen_inputs(cut{.expression = h_expression.get(), .root = h_root, .frontier = {}}),
-              (std::multiset<std::vector<std::vector<bool>>>{{input_column(2), input_column(0)},
+              (std::multiset<std::vector<bit_column>>{{input_column(2), input_column(0)},
                                                              {input_column(0), input_column(1)}}));
     expect_all_fresh();
 }
@@ -1057,10 +1060,14 @@ struct RichterDagSharingIntegrationTest : public RichterDagManifestIntegrationTe
         for (uint64_t bits = 0; bits < 8; ++bits) {
             size_t remaining_steps = k_core_default_budget;
             const std::vector<bool> inputs = make_inputs(bits, 3);
-            const std::unique_ptr<evaluation> evaluated = manifest.tracing_evaluator_.evaluate(
-                e, columns{.row_count = 1, .bits = {{inputs[0]}, {inputs[1]}, {inputs[2]}}}, remaining_steps);
+            const columns arguments{
+                .row_count = 1,
+                .bits = {bit_column::pack({inputs[0]}), bit_column::pack({inputs[1]}), bit_column::pack({inputs[2]})}};
+            const std::unique_ptr<evaluation> evaluated =
+                manifest.tracing_evaluator_.evaluate(e, arguments, remaining_steps);
             std::vector<bool> outputs;
-            for (const node_id root : e->roots) outputs.push_back(evaluated->records.at(root).outputs.front());
+            for (const node_id root : e->roots)
+                outputs.push_back(manifest.bit_reader_.read_bit(evaluated->records.at(root).outputs, 0));
             samples.push_back(sample{.inputs = inputs, .outputs = outputs});
         }
         ASSERT_TRUE(manifest.model_tracer_.trace_model(*model, samples, budget));

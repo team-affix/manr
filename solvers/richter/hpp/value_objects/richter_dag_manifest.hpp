@@ -6,6 +6,7 @@
 #include "infrastructure/accuracy_measurer.hpp"
 #include "infrastructure/annealing_store.hpp"
 #include "infrastructure/best_model_store.hpp"
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/boolean_and_callable.hpp"
 #include "infrastructure/boolean_constant_callable.hpp"
 #include "infrastructure/boolean_not_callable.hpp"
@@ -117,6 +118,12 @@ struct richter_dag_manifest {
 
     struct definition_maker_t : definition_maker<dag_tracing_evaluator> {
         using definition_maker<dag_tracing_evaluator>::definition_maker;
+    };
+    struct plain_evaluator_t : plain_evaluator<bit_reader> {
+        using plain_evaluator<bit_reader>::plain_evaluator;
+    };
+    struct cut_row_deduplicator_t : cut_row_deduplicator<bit_reader> {
+        using cut_row_deduplicator<bit_reader>::cut_row_deduplicator;
     };
     struct slack_finder_t : slack_finder<trace, trace, step_counter> {
         using slack_finder<trace, trace, step_counter>::slack_finder;
@@ -248,15 +255,16 @@ struct richter_dag_manifest {
         using wiring_drawer<random_source>::wiring_drawer;
     };
     struct helper_synthesizer_t
-        : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t,
-                                            name_maker, wiring_drawer_t> {
-        using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator, definition_maker_t,
-                                                name_maker, wiring_drawer_t>::boolean_tabled_helper_synthesizer;
+        : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
+                                            name_maker, wiring_drawer_t, bit_reader> {
+        using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
+                                                name_maker, wiring_drawer_t,
+                                                bit_reader>::boolean_tabled_helper_synthesizer;
     };
     struct random_synthesizer_t
-        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
+        : boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator_t, definition_maker_t,
                                      name_maker> {
-        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator, definition_maker_t,
+        using boolean_random_synthesizer<random_term_maker_t, term_writer_t, plain_evaluator_t, definition_maker_t,
                                          name_maker>::boolean_random_synthesizer;
     };
     struct candidate_collector_t : candidate_collector<synthesizer_registry> {
@@ -269,9 +277,9 @@ struct richter_dag_manifest {
                                 size_counter_t, term_reader_t, term_writer_t, definition_maker_t>::model_synthesizer;
     };
     struct synthesis_perturber_t
-        : dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator, candidate_collector_t,
+        : dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator_t, candidate_collector_t,
                                   candidate_chooser_t, candidate_writer_t, node_cooler_t> {
-        using dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator, candidate_collector_t,
+        using dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator_t, candidate_collector_t,
                                       candidate_chooser_t, candidate_writer_t, node_cooler_t>::dag_synthesis_perturber;
     };
     struct cut_copier_t : cut_copier<id_maker, definition_maker_t> {
@@ -291,9 +299,10 @@ struct richter_dag_manifest {
     };
     struct partner_finder_t
         : dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t, signature_finder,
-                             cut_copier_t, name_maker, plain_evaluator> {
+                             cut_copier_t, name_maker, plain_evaluator_t, bit_reader> {
         using dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t,
-                                 signature_finder, cut_copier_t, name_maker, plain_evaluator>::dag_partner_finder;
+                                 signature_finder, cut_copier_t, name_maker, plain_evaluator_t,
+                                 bit_reader>::dag_partner_finder;
     };
     struct wired_call_maker_t : wired_call_maker<term_writer_t, definition_maker_t, name_maker> {
         using wired_call_maker<term_writer_t, definition_maker_t, name_maker>::wired_call_maker;
@@ -305,9 +314,9 @@ struct richter_dag_manifest {
                                  wired_call_maker_t, candidate_writer_t, name_maker>::dag_helper_creator;
     };
     struct helper_reuser_t
-        : dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, cut_row_deduplicator,
+        : dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, cut_row_deduplicator_t,
                             helper_synthesizer_t, gain_finder_t, candidate_writer_t> {
-        using dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, cut_row_deduplicator,
+        using dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, cut_row_deduplicator_t,
                                 helper_synthesizer_t, gain_finder_t, candidate_writer_t>::dag_helper_reuser;
     };
     struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, random_source> {
@@ -370,6 +379,7 @@ struct richter_dag_manifest {
 
     id_maker id_maker_;
     name_maker name_maker_;
+    bit_reader bit_reader_;
     dag_tracing_evaluator tracing_evaluator_;
     definition_maker_t definition_maker_;
     primitive_maker primitive_maker_;
@@ -425,7 +435,7 @@ struct richter_dag_manifest {
     expression_finder expression_finder_;
     size_counter_t size_counter_;
     term_writer_t term_writer_;
-    plain_evaluator plain_evaluator_;
+    plain_evaluator_t plain_evaluator_;
     subtree_reader subtree_reader_;
     term_reader_t term_reader_;
     vocabulary_store vocabulary_store_;
@@ -442,7 +452,7 @@ struct richter_dag_manifest {
     synthesizer_registry synthesizer_registry_;
     candidate_collector_t candidate_collector_;
     example_deduplicator example_deduplicator_;
-    cut_row_deduplicator cut_row_deduplicator_;
+    cut_row_deduplicator_t cut_row_deduplicator_;
     model_synthesizer_t model_synthesizer_;
     annealing_store annealing_store_;
     candidate_chooser_t candidate_chooser_;
@@ -472,7 +482,7 @@ struct richter_dag_manifest {
     dag_model_printer model_printer_;
     best_model_store best_model_store_;
     model_searcher_t model_searcher_;
-    accuracy_measurer<sample_transposer> accuracy_measurer_;
+    accuracy_measurer<sample_transposer, bit_reader> accuracy_measurer_;
 };
 
 #endif

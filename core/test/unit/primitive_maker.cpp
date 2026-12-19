@@ -1,7 +1,9 @@
 #include <memory>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/primitive_maker.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/evaluation_failure.hpp"
 
@@ -22,13 +24,16 @@ struct PrimitiveMakerTest : public ::testing::Test {
         steps_seen = remaining_steps;
         owner_seen = &owner;
         arguments_seen.push_back(arguments);
+        const bit_reader reader;
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] && !arguments.bits[1][row];
-        return given;
+            given[row] = reader.read_bit(arguments.bits[0], row) && !reader.read_bit(arguments.bits[1], row);
+        return bit_column::pack(given);
     };
     record owner{.outputs = {}, .steps = 0, .evaluations = {}};
-    columns arguments{.row_count = 4, .bits = {{false, false, true, true}, {false, true, false, true}}};
+    columns arguments{.row_count = 4,
+                      .bits = {bit_column::pack({false, false, true, true}),
+                               bit_column::pack({false, true, false, true})}};
 };
 
 }
@@ -46,9 +51,9 @@ TEST_F(PrimitiveMakerTest, ThePrimitiveHasNoExpression) {
 TEST_F(PrimitiveMakerTest, CallingThePrimitiveRunsTheDomainsCallableOnTheArguments) {
     const std::shared_ptr<const function_definition> made = sut.make_primitive("and_not", 2, and_not);
     size_t remaining_steps = 5;
-    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), (std::vector<bool>{false, false, true, false}));
-    EXPECT_EQ(made->callable(owner, remaining_steps, columns{.row_count = 1, .bits = {{true}, {true}}}),
-              (std::vector<bool>{false}));
+    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), bit_column::pack({false, false, true, false}));
+    const columns one{.row_count = 1, .bits = {bit_column::pack({true}), bit_column::pack({true})}};
+    EXPECT_EQ(made->callable(owner, remaining_steps, one), bit_column::pack({false}));
     EXPECT_EQ(calls, 2u);
     EXPECT_EQ(owner_seen, &owner);
     ASSERT_EQ(arguments_seen.size(), 2u);

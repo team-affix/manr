@@ -4,6 +4,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/expression_invoker.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation_failure.hpp"
 
 namespace {
@@ -26,7 +27,8 @@ struct ExpressionInvokerTest : public ::testing::Test {
 
     record owner{.outputs = {}, .steps = 0, .evaluations = {}};
     size_t remaining_steps = 10;
-    columns arguments{.row_count = 3, .bits = {{true, false, false}, {false, false, true}}};
+    columns arguments{.row_count = 3,
+                      .bits = {bit_column::pack({true, false, false}), bit_column::pack({false, false, true})}};
 
     // An evaluation whose first root gives `outputs`, whose second root and node 1 give the opposite on every row,
     // and that spends two steps.
@@ -38,9 +40,11 @@ struct ExpressionInvokerTest : public ::testing::Test {
                 opposite.flip();
                 std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
                     evaluation{.expression = e, .arguments = std::move(values), .records = {}, .owners = {}});
-                made->records.emplace(1, record{.outputs = opposite, .steps = 0, .evaluations = {}});
-                made->records.emplace(e->roots[0], record{.outputs = outputs, .steps = 1, .evaluations = {}});
-                made->records.emplace(e->roots[1], record{.outputs = opposite, .steps = 1, .evaluations = {}});
+                made->records.emplace(1, record{.outputs = bit_column::pack(opposite), .steps = 0, .evaluations = {}});
+                made->records.emplace(e->roots[0],
+                                      record{.outputs = bit_column::pack(outputs), .steps = 1, .evaluations = {}});
+                made->records.emplace(e->roots[1],
+                                      record{.outputs = bit_column::pack(opposite), .steps = 1, .evaluations = {}});
                 return made;
             });
     }
@@ -50,9 +54,9 @@ struct ExpressionInvokerTest : public ::testing::Test {
 
 TEST_F(ExpressionInvokerTest, ItReturnsTheBitsOfTheExpressionsFirstRootOnEveryRow) {
     evaluate_to({true, false, true});
-    EXPECT_EQ(sut(owner, remaining_steps, arguments), (std::vector<bool>{true, false, true}));
+    EXPECT_EQ(sut(owner, remaining_steps, arguments), bit_column::pack({true, false, true}));
     evaluate_to({false, false, true});
-    EXPECT_EQ(sut(owner, remaining_steps, arguments), (std::vector<bool>{false, false, true}));
+    EXPECT_EQ(sut(owner, remaining_steps, arguments), bit_column::pack({false, false, true}));
 }
 
 TEST_F(ExpressionInvokerTest, ItEvaluatesItsExpressionOnTheArguments) {
@@ -60,22 +64,23 @@ TEST_F(ExpressionInvokerTest, ItEvaluatesItsExpressionOnTheArguments) {
         .WillOnce([](std::shared_ptr<const expression> e, columns values, size_t&) {
             std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
                 evaluation{.expression = e, .arguments = std::move(values), .records = {}, .owners = {}});
-            made->records.emplace(3, record{.outputs = {false, true, true}, .steps = 0, .evaluations = {}});
+            made->records.emplace(3, record{.outputs = bit_column::pack({false, true, true}),
+                                            .steps = 0, .evaluations = {}});
             return made;
         });
     sut(owner, remaining_steps, arguments);
 }
 
 TEST_F(ExpressionInvokerTest, ItPassesThroughWhateverRowCountItIsHanded) {
-    const columns fewer{.row_count = 1, .bits = {{true}, {true}}};
+    const columns fewer{.row_count = 1, .bits = {bit_column::pack({true}), bit_column::pack({true})}};
     EXPECT_CALL(evaluate, evaluate(invoked, fewer, _))
         .WillOnce([](std::shared_ptr<const expression> e, columns values, size_t&) {
             std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
                 evaluation{.expression = e, .arguments = std::move(values), .records = {}, .owners = {}});
-            made->records.emplace(3, record{.outputs = {true}, .steps = 0, .evaluations = {}});
+            made->records.emplace(3, record{.outputs = bit_column::pack({true}), .steps = 0, .evaluations = {}});
             return made;
         });
-    EXPECT_EQ(sut(owner, remaining_steps, fewer), (std::vector<bool>{true}));
+    EXPECT_EQ(sut(owner, remaining_steps, fewer), bit_column::pack({true}));
     ASSERT_EQ(owner.evaluations.size(), 1u);
     EXPECT_EQ(owner.evaluations[0]->arguments.row_count, 1u);
 }
@@ -86,7 +91,8 @@ TEST_F(ExpressionInvokerTest, ItEvaluatesUnderTheCounterItIsHanded) {
             EXPECT_EQ(&remaining, &remaining_steps);
             std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
                 evaluation{.expression = e, .arguments = {}, .records = {}, .owners = {}});
-            made->records.emplace(3, record{.outputs = {false, false, false}, .steps = 0, .evaluations = {}});
+            made->records.emplace(3, record{.outputs = bit_column::pack({false, false, false}),
+                                            .steps = 0, .evaluations = {}});
             return made;
         });
     sut(owner, remaining_steps, arguments);
@@ -127,10 +133,11 @@ TEST_F(ExpressionInvokerTest, AnExpressionWithNoParametersIsEvaluatedOnNoColumns
         .WillOnce([](std::shared_ptr<const expression> e, columns values, size_t&) {
             std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
                 evaluation{.expression = e, .arguments = std::move(values), .records = {}, .owners = {}});
-            made->records.emplace(3, record{.outputs = {true, true, true, true}, .steps = 0, .evaluations = {}});
+            made->records.emplace(3, record{.outputs = bit_column::pack({true, true, true, true}),
+                                            .steps = 0, .evaluations = {}});
             return made;
         });
-    EXPECT_EQ(nullary_sut(owner, remaining_steps, no_arguments), (std::vector<bool>{true, true, true, true}));
+    EXPECT_EQ(nullary_sut(owner, remaining_steps, no_arguments), bit_column::pack({true, true, true, true}));
 }
 
 TEST_F(ExpressionInvokerTest, ItKeepsItsExpressionAlive) {

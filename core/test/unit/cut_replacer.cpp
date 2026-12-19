@@ -4,6 +4,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/cut_replacer.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -54,7 +55,7 @@ struct CutReplacerTest : public ::testing::Test {
     evaluation second{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     record first_root{.outputs = {}, .steps = 0, .evaluations = {}};
     record second_root{.outputs = {}, .steps = 0, .evaluations = {}};
-    std::vector<std::vector<bool>> placed_outputs;
+    std::vector<bit_column> placed_outputs;
 
     void SetUp() override {
         ON_CALL(replace_syntax, replace_syntax(_, _, _)).WillByDefault(Return(call));
@@ -69,12 +70,14 @@ struct CutReplacerTest : public ::testing::Test {
         replacement written{.cut = replaced, .region = region, .candidate = candidate, .rows = {}};
         written.rows.push_back(replacement_row{.evaluation = &first,
                                                .trace_record = &first_root,
-                                               .call = record{
-                                                   .outputs = {true, false, true}, .steps = 4, .evaluations = {}}});
+                                               .call = record{.outputs = bit_column::pack({true, false, true}),
+                                                              .steps = 4,
+                                                              .evaluations = {}}});
         written.rows.push_back(replacement_row{.evaluation = &second,
                                                .trace_record = &second_root,
-                                               .call = record{
-                                                   .outputs = {false, true, true}, .steps = 1, .evaluations = {}}});
+                                               .call = record{.outputs = bit_column::pack({false, true, true}),
+                                                              .steps = 1,
+                                                              .evaluations = {}}});
         return written;
     }
 };
@@ -96,7 +99,8 @@ TEST_F(CutReplacerTest, EveryRowsRecordsAreReplacedWithTheCallAfterTheSyntax) {
 
 TEST_F(CutReplacerTest, EachRowIsHandedItsOwnCallRecordInTheReplacementsOrder) {
     sut.replace_cut(make_replacement());
-    EXPECT_EQ(placed_outputs, (std::vector<std::vector<bool>>{{true, false, true}, {false, true, true}}));
+    EXPECT_EQ(placed_outputs, (std::vector<bit_column>{bit_column::pack({true, false, true}),
+                                                       bit_column::pack({false, true, true})}));
 }
 
 TEST_F(CutReplacerTest, AReplacementWithNoRowsOnlyReplacesTheSyntax) {

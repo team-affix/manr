@@ -8,7 +8,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "synthesizers/boolean_random_synthesizer.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 
@@ -111,27 +113,32 @@ struct BooleanRandomSynthesizerTest : public ::testing::Test {
         const term::call& call = std::get<term::call>(evaluated.content);
         columns row{.row_count = 1, .bits = {}};
         for (const term& child : call.children)
-            row.bits.push_back(std::vector<bool>{evaluate_term(child, arguments)});
+            row.bits.push_back(bit_column::pack({evaluate_term(child, arguments)}));
         record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
         size_t remaining_steps = std::numeric_limits<size_t>::max();
-        return call.definition->callable(scratch, remaining_steps, row).front();
+        return bit_at(call.definition->callable(scratch, remaining_steps, row), 0);
     }
 
-    static std::vector<bool> and_rows_of(record&, size_t&, const columns& arguments) {
+    // The bit one row of a column holds.
+    static bool bit_at(const bit_column& column, size_t row) {
+        return bit_reader{}.read_bit(column, row);
+    }
+
+    static bit_column and_rows_of(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-        return given;
+            given[row] = bit_at(arguments.bits[0], row) && bit_at(arguments.bits[1], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> not_rows_of(record&, size_t&, const columns& arguments) {
+    static bit_column not_rows_of(record&, size_t&, const columns& arguments) {
         std::vector<bool> given(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            given[row] = arguments.bits.empty() || !arguments.bits[0][row];
-        return given;
+            given[row] = arguments.bits.empty() || !bit_at(arguments.bits[0], row);
+        return bit_column::pack(given);
     }
 
-    static std::vector<bool> failing_rows_of(record&, size_t&, const columns&) {
+    static bit_column failing_rows_of(record&, size_t&, const columns&) {
         throw evaluation_failure{.reason = evaluation_failure::reason_t::step_budget_exhausted};
     }
 

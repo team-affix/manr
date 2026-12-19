@@ -8,6 +8,7 @@
 #include <set>
 #include <utility>
 #include <vector>
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/evaluation_failure.hpp"
 #include "value_objects/example.hpp"
@@ -38,23 +39,23 @@ struct boolean_enumerating_synthesizer {
 private:
     struct tried {
         term built;
-        std::vector<bool> outputs;
+        bit_column outputs;
     };
     using level_t = std::vector<tried>;
 
     // The state of one enumeration: the trees kept per size, the bits already given, what was tried, what fits.
     struct search {
         const std::vector<example>& rows;
-        std::vector<bool> target;
+        bit_column target;
         std::vector<level_t> levels;
-        std::set<std::vector<bool>> seen;
+        std::set<bit_column> seen;
         size_t tries;
         std::vector<term> found;
     };
 
     void build_calls(search& state, const std::shared_ptr<const function_definition>& definition, size_t size_left,
                      std::vector<const tried*>& children);
-    void try_tree(search& state, term built, std::vector<bool> outputs);
+    void try_tree(search& state, term built, bit_column outputs);
     bool done(const search& state) const;
 
     IGetDefinitions& get_definitions_;
@@ -88,9 +89,11 @@ BOOLEAN_ENUMERATING_SYNTHESIZER::boolean_enumerating_synthesizer(IGetDefinitions
 BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
 std::vector<std::shared_ptr<const function_definition>> BOOLEAN_ENUMERATING_SYNTHESIZER::synthesize(
     const function_signature& signature, const std::vector<example>& rows) {
-    search state{.rows = rows, .target = {}, .levels = {}, .seen = {}, .tries = 0, .found = {}};
+    std::vector<bool> target;
     for (const example& row : rows)
-        state.target.push_back(row.output);
+        target.push_back(row.output);
+    search state{
+        .rows = rows, .target = bit_column::pack(target), .levels = {}, .seen = {}, .tries = 0, .found = {}};
     state.levels.reserve(max_size_ + 1);
     state.levels.emplace_back();
     state.levels.emplace_back();
@@ -98,7 +101,7 @@ std::vector<std::shared_ptr<const function_definition>> BOOLEAN_ENUMERATING_SYNT
         std::vector<bool> outputs;
         for (const example& row : rows)
             outputs.push_back(row.inputs[index]);
-        try_tree(state, term{.content = term::param{.index = index}}, std::move(outputs));
+        try_tree(state, term{.content = term::param{.index = index}}, bit_column::pack(outputs));
     }
     std::vector<const tried*> children;
     for (size_t size = 1; size <= max_size_ && !done(state); ++size) {
@@ -140,7 +143,7 @@ void BOOLEAN_ENUMERATING_SYNTHESIZER::build_calls(search& state,
             arguments.bits.push_back(child->outputs);
         record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
         size_t remaining_steps = std::numeric_limits<size_t>::max();
-        std::vector<bool> outputs;
+        bit_column outputs{.row_count = 0, .words = {}};
         try {
             outputs = definition->callable(scratch, remaining_steps, arguments);
         } catch (const evaluation_failure&) {
@@ -164,7 +167,7 @@ void BOOLEAN_ENUMERATING_SYNTHESIZER::build_calls(search& state,
 
 // Counts a tree as tried and keeps it, at the size being built, unless an earlier tree gave the same bits.
 BOOLEAN_ENUMERATING_SYNTHESIZER_TEMPLATE
-void BOOLEAN_ENUMERATING_SYNTHESIZER::try_tree(search& state, term built, std::vector<bool> outputs) {
+void BOOLEAN_ENUMERATING_SYNTHESIZER::try_tree(search& state, term built, bit_column outputs) {
     if (done(state)) return;
     ++state.tries;
     if (outputs == state.target) state.found.push_back(built);

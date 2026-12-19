@@ -125,8 +125,9 @@ struct StepFinderTest : public ::testing::Test {
     }
     // What the cut rooted at `root` saw in its first or second evaluation: two rows, by column.
     static example_columns seen_of(node_id root, bool second) {
-        return example_columns{.inputs = columns{.row_count = 2, .bits = {{root == 2, root == 2}, {false, true}}},
-                               .output = {second, second}};
+        return example_columns{.inputs = columns{.row_count = 2, .bits = {bit_column::pack({root == 2, root == 2}),
+                                                                          bit_column::pack({false, true})}},
+                               .output = bit_column::pack({second, second})};
     }
     std::shared_ptr<const function_definition> make_candidate(std::string name) {
         return std::make_shared<const function_definition>(function_definition{

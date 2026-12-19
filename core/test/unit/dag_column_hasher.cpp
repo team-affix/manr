@@ -1,6 +1,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/dag_column_hasher.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -12,12 +13,12 @@ struct DagColumnHasherTest : public ::testing::Test {
     std::vector<evaluation*> both{&first, &second};
 
     void SetUp() override {
-        first.records.emplace(1, record{.outputs = {false, true}, .steps = 0, .evaluations = {}});
-        first.records.emplace(2, record{.outputs = {false, true}, .steps = 1, .evaluations = {}});
-        first.records.emplace(3, record{.outputs = {true, false}, .steps = 1, .evaluations = {}});
-        second.records.emplace(1, record{.outputs = {true}, .steps = 0, .evaluations = {}});
-        second.records.emplace(2, record{.outputs = {true}, .steps = 1, .evaluations = {}});
-        second.records.emplace(3, record{.outputs = {true}, .steps = 1, .evaluations = {}});
+        first.records.emplace(1, record{.outputs = bit_column::pack({false, true}), .steps = 0, .evaluations = {}});
+        first.records.emplace(2, record{.outputs = bit_column::pack({false, true}), .steps = 1, .evaluations = {}});
+        first.records.emplace(3, record{.outputs = bit_column::pack({true, false}), .steps = 1, .evaluations = {}});
+        second.records.emplace(1, record{.outputs = bit_column::pack({true}), .steps = 0, .evaluations = {}});
+        second.records.emplace(2, record{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}});
+        second.records.emplace(3, record{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}});
     }
 };
 
@@ -38,7 +39,7 @@ TEST_F(DagColumnHasherTest, TheHashDoesNotDependOnTheOrderOfTheEvaluations) {
 TEST_F(DagColumnHasherTest, TheSameBitsInAnotherEvaluationHashApart) {
     // Node 1's bits under the second evaluation, put in a third: equal bits, another place.
     evaluation third{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
-    third.records.emplace(1, record{.outputs = {true}, .steps = 0, .evaluations = {}});
+    third.records.emplace(1, record{.outputs = bit_column::pack({true}), .steps = 0, .evaluations = {}});
     EXPECT_NE(sut.hash_columns(1, std::vector<evaluation*>{&second}),
               sut.hash_columns(1, std::vector<evaluation*>{&third}));
 }

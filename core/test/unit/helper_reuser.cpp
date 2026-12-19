@@ -5,6 +5,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/helper_reuser.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/expression.hpp"
 
 namespace {
@@ -72,8 +73,10 @@ struct HelperReuserTest : public ::testing::Test {
     cut made{.expression = &model, .root = 1, .frontier = {}};
     example first_row{.inputs = {true}, .output = false};
     example second_row{.inputs = {false}, .output = true};
-    example_columns first_seen{.inputs = columns{.row_count = 2, .bits = {{true, false}}}, .output = {false, true}};
-    example_columns second_seen{.inputs = columns{.row_count = 1, .bits = {{true}}}, .output = {false}};
+    example_columns first_seen{.inputs = columns{.row_count = 2, .bits = {bit_column::pack({true, false})}},
+                               .output = bit_column::pack({false, true})};
+    example_columns second_seen{.inputs = columns{.row_count = 1, .bits = {bit_column::pack({true})}},
+                                .output = bit_column::pack({false})};
     traced_cut traced{.cut = made,
                       .region = cut_region{.interior = {1}, .edges = {}, .reads_arguments = true},
                       .signature = function_signature{.parameter_count = 1},

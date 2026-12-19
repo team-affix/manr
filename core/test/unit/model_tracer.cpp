@@ -4,6 +4,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/model_tracer.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -41,8 +42,10 @@ struct ModelTracerTest : public ::testing::Test {
     std::vector<sample> samples{sample{.inputs = {false, true}, .outputs = {true}},
                                 sample{.inputs = {true, true}, .outputs = {false}},
                                 sample{.inputs = {true, false}, .outputs = {true}}};
-    sample_columns transposed{.inputs = columns{.row_count = 3, .bits = {{false, true, true}, {true, true, false}}},
-                              .outputs = columns{.row_count = 3, .bits = {{true, false, true}}}};
+    sample_columns transposed{
+        .inputs = columns{.row_count = 3,
+                          .bits = {bit_column::pack({false, true, true}), bit_column::pack({true, true, false})}},
+        .outputs = columns{.row_count = 3, .bits = {bit_column::pack({true, false, true})}}};
 
     void SetUp() override {
         ON_CALL(transpose_samples, transpose_samples(_)).WillByDefault(Return(transposed));
@@ -109,7 +112,7 @@ TEST_F(ModelTracerTest, WhenEverySampleFitsOneRecordForThemAllIsSet) {
     fit_at_cost(2, true);
     EXPECT_CALL(set_records, set_records(_, _)).WillOnce([](std::vector<record> records, std::vector<size_t>) {
         ASSERT_EQ(records.size(), 1u);
-        EXPECT_EQ(records[0].outputs, (std::vector<bool>{true, false, true}));
+        EXPECT_EQ(records[0].outputs, bit_column::pack({true, false, true}));
         EXPECT_EQ(records[0].steps, 1u);
     });
     sut.trace_model(model, samples, 50);
@@ -129,8 +132,9 @@ TEST_F(ModelTracerTest, ARowThatSpendsItsWholeBudgetTakesItAll) {
 
 TEST_F(ModelTracerTest, OneSampleIsFitAndKeptAlone) {
     const std::vector<sample> one{samples[1]};
-    const sample_columns one_transposed{.inputs = columns{.row_count = 1, .bits = {{true}, {true}}},
-                                       .outputs = columns{.row_count = 1, .bits = {{false}}}};
+    const sample_columns one_transposed{
+        .inputs = columns{.row_count = 1, .bits = {bit_column::pack({true}), bit_column::pack({true})}},
+        .outputs = columns{.row_count = 1, .bits = {bit_column::pack({false})}}};
     EXPECT_CALL(transpose_samples, transpose_samples(one)).WillOnce(Return(one_transposed));
     EXPECT_CALL(fit_samples, fit_samples(Ref(model), one_transposed, _))
         .WillOnce([](const function_definition&, const sample_columns& seen, size_t& remaining_steps) {
@@ -140,7 +144,7 @@ TEST_F(ModelTracerTest, OneSampleIsFitAndKeptAlone) {
     EXPECT_CALL(set_records, set_records(_, std::vector<size_t>{3}))
         .WillOnce([](std::vector<record> records, std::vector<size_t>) {
             ASSERT_EQ(records.size(), 1u);
-            EXPECT_EQ(records[0].outputs, (std::vector<bool>{false}));
+            EXPECT_EQ(records[0].outputs, bit_column::pack({false}));
         });
     EXPECT_TRUE(sut.trace_model(model, one, 50));
 }

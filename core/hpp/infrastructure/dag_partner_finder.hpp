@@ -33,12 +33,12 @@
 // plainly, keeping no record, one data row of a cut row at a time, and is dropped at the first data row it gets wrong,
 // so a wrongly wired copy, as nearly every one is, costs a few rows.
 template<typename IGetCuts, typename ISetCuts, typename IHasNode, typename IWalkNodes, typename IFindRegion,
-         typename IFindSignature, typename ICopyCut, typename IMakeName, typename IEvaluatePlainly>
+         typename IFindSignature, typename ICopyCut, typename IMakeName, typename IEvaluatePlainly, typename IReadBit>
 struct dag_partner_finder {
     dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode& has_node, IWalkNodes& walk_nodes,
                        IFindRegion& find_region,
                        IFindSignature& find_signature, ICopyCut& copy_cut, IMakeName& make_name,
-                       IEvaluatePlainly& evaluate_plainly);
+                       IEvaluatePlainly& evaluate_plainly, IReadBit& read_bit);
     std::optional<wired_cut> find_partner(const traced_cut& first);
 private:
     using copy_t = std::shared_ptr<const function_definition>;
@@ -59,20 +59,22 @@ private:
     ICopyCut& copy_cut_;
     IMakeName& make_name_;
     IEvaluatePlainly& evaluate_plainly_;
+    IReadBit& read_bit_;
 };
 
 #define DAG_PARTNER_FINDER_TEMPLATE                                                                                  \
     template<typename IGetCuts, typename ISetCuts, typename IHasNode, typename IWalkNodes, typename IFindRegion,     \
-             typename IFindSignature, typename ICopyCut, typename IMakeName, typename IEvaluatePlainly>
+             typename IFindSignature, typename ICopyCut, typename IMakeName, typename IEvaluatePlainly,             \
+             typename IReadBit>
 #define DAG_PARTNER_FINDER                                                                                           \
     dag_partner_finder<IGetCuts, ISetCuts, IHasNode, IWalkNodes, IFindRegion, IFindSignature, ICopyCut, IMakeName,   \
-                       IEvaluatePlainly>
+                       IEvaluatePlainly, IReadBit>
 
 DAG_PARTNER_FINDER_TEMPLATE
 DAG_PARTNER_FINDER::dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, IHasNode& has_node,
                                        IWalkNodes& walk_nodes, IFindRegion& find_region,
                                        IFindSignature& find_signature, ICopyCut& copy_cut, IMakeName& make_name,
-                                       IEvaluatePlainly& evaluate_plainly)
+                                       IEvaluatePlainly& evaluate_plainly, IReadBit& read_bit)
     : get_cuts_(get_cuts)
     , set_cuts_(set_cuts)
     , has_node_(has_node)
@@ -81,7 +83,8 @@ DAG_PARTNER_FINDER::dag_partner_finder(IGetCuts& get_cuts, ISetCuts& set_cuts, I
     , find_signature_(find_signature)
     , copy_cut_(copy_cut)
     , make_name_(make_name)
-    , evaluate_plainly_(evaluate_plainly) {}
+    , evaluate_plainly_(evaluate_plainly)
+    , read_bit_(read_bit) {}
 
 DAG_PARTNER_FINDER_TEMPLATE
 std::optional<wired_cut> DAG_PARTNER_FINDER::find_partner(const traced_cut& first) {
@@ -160,9 +163,9 @@ bool DAG_PARTNER_FINDER::agree(const function_definition& copy, const std::vecto
         for (size_t data_row = 0; data_row < row.seen.inputs.row_count; ++data_row) {
             std::vector<bool> arguments;
             for (const size_t input : wiring)
-                arguments.push_back(row.seen.inputs.bits[input][data_row]);
+                arguments.push_back(read_bit_.read_bit(row.seen.inputs.bits[input], data_row));
             const std::vector<bool> given = evaluate_plainly_.evaluate(*copy.expression, arguments);
-            const bool right = given.size() == 1 && given.front() == row.seen.output[data_row];
+            const bool right = given.size() == 1 && given.front() == read_bit_.read_bit(row.seen.output, data_row);
             if (!right) return false;
         }
     } catch (const evaluation_failure&) {

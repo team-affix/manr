@@ -4,6 +4,7 @@
 richter_tabled_manifest::richter_tabled_manifest(const richter_settings& settings)
     : id_maker_()
     , name_maker_()
+    , bit_reader_()
     , tracing_evaluator_()
     , definition_maker_(tracing_evaluator_)
     , primitive_maker_()
@@ -21,7 +22,7 @@ richter_tabled_manifest::richter_tabled_manifest(const richter_settings& setting
     , slack_finder_(trace_, trace_, step_counter_)
     , sample_transposer_()
     , example_transposer_()
-    , column_transposer_()
+    , column_transposer_(bit_reader_)
     , column_fitter_()
     , sample_fitter_()
     , model_tracer_(sample_transposer_, sample_fitter_, trace_, trace_)
@@ -48,7 +49,7 @@ richter_tabled_manifest::richter_tabled_manifest(const richter_settings& setting
     , expression_finder_()
     , size_counter_(expression_finder_)
     , term_writer_(id_maker_)
-    , plain_evaluator_()
+    , plain_evaluator_(bit_reader_)
     , subtree_reader_()
     , term_reader_(subtree_reader_)
     , vocabulary_store_()
@@ -59,7 +60,7 @@ richter_tabled_manifest::richter_tabled_manifest(const richter_settings& setting
                                settings.max_enumerated, settings.max_enumerated_size, settings.max_fits)
     , wiring_drawer_(random_source_)
     , helper_synthesizer_(vocabulary_store_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
-                          wiring_drawer_, settings.max_wirings)
+                          wiring_drawer_, bit_reader_, settings.max_wirings)
     , random_synthesizer_(random_term_maker_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
                           settings.random_terms)
     , bdd_eraser_()
@@ -113,4 +114,4 @@ richter_tabled_manifest::richter_tabled_manifest(const richter_settings& setting
     , model_searcher_(model_indexer_, vocabulary_store_, reach_store_, synthesis_perturber_, law_perturber_,
                       helper_perturber_, reach_store_, model_printer_, best_model_store_, best_model_store_,
                       random_source_, primitives_, settings.law_permille, settings.helper_permille)
-    , accuracy_measurer_(sample_transposer_) {}
+    , accuracy_measurer_(sample_transposer_, bit_reader_) {}

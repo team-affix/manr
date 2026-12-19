@@ -12,12 +12,12 @@ struct DagRecordDropperTest : public ::testing::Test {
     evaluation dropped_from{.expression = nullptr, .arguments = {}, .records = {}, .owners = {2}};
 
     void SetUp() override {
-        dropped_from.records.emplace(1, record{.outputs = {true}, .steps = 0, .evaluations = {}});
-        record owner{.outputs = {false}, .steps = 1, .evaluations = {}};
+        dropped_from.records.emplace(1, record{.outputs = bit_column::pack({true}), .steps = 0, .evaluations = {}});
+        record owner{.outputs = bit_column::pack({false}), .steps = 1, .evaluations = {}};
         owner.evaluations.push_back(std::make_unique<evaluation>(
             evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
         dropped_from.records.emplace(2, std::move(owner));
-        dropped_from.records.emplace(3, record{.outputs = {true}, .steps = 1, .evaluations = {}});
+        dropped_from.records.emplace(3, record{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}});
     }
 };
 
@@ -26,7 +26,7 @@ struct DagRecordDropperTest : public ::testing::Test {
 TEST_F(DagRecordDropperTest, FreedRecordsAreTakenOutInOrderWithWhatTheyOwn) {
     const std::vector<record> taken = sut.drop_records(dropped_from, {3, 2});
     ASSERT_EQ(taken.size(), 2u);
-    EXPECT_EQ(taken[0].outputs, (std::vector<bool>{true}));
+    EXPECT_EQ(taken[0].outputs, bit_column::pack({true}));
     EXPECT_EQ(taken[1].evaluations.size(), 1u);
     EXPECT_EQ(dropped_from.records.size(), 1u);
     EXPECT_TRUE(dropped_from.records.contains(1));

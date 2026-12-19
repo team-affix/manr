@@ -6,6 +6,7 @@
 #include <memory>
 #include <set>
 #include <vector>
+#include "value_objects/bit_column.hpp"
 #include "value_objects/columns.hpp"
 #include "value_objects/expression.hpp"
 #include "value_objects/node_id.hpp"
@@ -18,7 +19,7 @@ struct evaluation;
 // a record's total is counted.
 // Moves only. It shares this file with `evaluation` because each holds the other.
 struct record {
-    std::vector<bool> outputs;
+    bit_column outputs;
     size_t steps;
     std::vector<std::unique_ptr<evaluation>> evaluations;
 };

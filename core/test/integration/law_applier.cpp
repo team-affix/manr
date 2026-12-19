@@ -6,6 +6,7 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/column_fitter.hpp"
@@ -104,6 +105,7 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
+    bit_reader bit_reading;
     sample_transposer transposer;
     sample_fitter sample_fitting;
     column_fitter column_fitting;
@@ -131,24 +133,29 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     law_matcher_t matcher{subtrees};
     law_applier_t sut{reach, reach, matcher, reader, term_writing, definitions, names, gains, writer, draw};
 
-    definition_t and_definition = primitives.make_primitive("and", 2, [](record&, size_t&, const columns& arguments) {
-        bits_t outputs(arguments.row_count);
-        for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = arguments.bits[0][row] && arguments.bits[1][row];
-        return outputs;
-    });
-    definition_t or_definition = primitives.make_primitive("or", 2, [](record&, size_t&, const columns& arguments) {
-        bits_t outputs(arguments.row_count);
-        for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = arguments.bits[0][row] || arguments.bits[1][row];
-        return outputs;
-    });
-    definition_t not_definition = primitives.make_primitive("not", 1, [](record&, size_t&, const columns& arguments) {
-        bits_t outputs(arguments.row_count);
-        for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = !arguments.bits[0][row];
-        return outputs;
-    });
+    definition_t and_definition =
+        primitives.make_primitive("and", 2, [this](record&, size_t&, const columns& arguments) {
+            bits_t outputs(arguments.row_count);
+            for (size_t row = 0; row < arguments.row_count; ++row)
+                outputs[row] = bit_reading.read_bit(arguments.bits[0], row)
+                               && bit_reading.read_bit(arguments.bits[1], row);
+            return bit_column::pack(outputs);
+        });
+    definition_t or_definition =
+        primitives.make_primitive("or", 2, [this](record&, size_t&, const columns& arguments) {
+            bits_t outputs(arguments.row_count);
+            for (size_t row = 0; row < arguments.row_count; ++row)
+                outputs[row] = bit_reading.read_bit(arguments.bits[0], row)
+                               || bit_reading.read_bit(arguments.bits[1], row);
+            return bit_column::pack(outputs);
+        });
+    definition_t not_definition =
+        primitives.make_primitive("not", 1, [this](record&, size_t&, const columns& arguments) {
+            bits_t outputs(arguments.row_count);
+            for (size_t row = 0; row < arguments.row_count; ++row)
+                outputs[row] = !bit_reading.read_bit(arguments.bits[0], row);
+            return bit_column::pack(outputs);
+        });
 
     // not(not(x)) → x, and(x, x) → x, and x → not(not(x)).
     law double_negation{.pattern = apply(not_definition, {apply(not_definition, {variable(0)})}),
@@ -199,7 +206,7 @@ struct LawApplierIntegrationTest : public ::testing::Test {
         if (reach.get_callers(e.get()) == 0) model_indexing.index_model(*e);
     }
     // The model's output on each row, as the kept trace holds it: the column of its one record for all the rows.
-    bits_t kept_outputs() {
+    bit_column kept_outputs() {
         if (kept.get_records().size() != 1) {
             ADD_FAILURE() << kept.get_records().size() << " trace records";
             return {};
@@ -273,7 +280,7 @@ struct LawApplierIntegrationTest : public ::testing::Test {
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
-            EXPECT_EQ(kept_root.outputs.size(), samples.size());
+            EXPECT_EQ(kept_root.outputs.row_count, samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -296,7 +303,7 @@ struct LawApplierIntegrationTest : public ::testing::Test {
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_node->first, id);
-                    EXPECT_EQ(kept_node->second.outputs.size(), kept_evaluation.arguments.row_count);
+                    EXPECT_EQ(kept_node->second.outputs.row_count, kept_evaluation.arguments.row_count);
                     pending.emplace_back(&kept_node->second, &fresh_node);
                     ++kept_node;
                 }
@@ -327,7 +334,7 @@ TEST_F(LawApplierIntegrationTest, DoubleNegationIsRemovedAndTheTraceStaysFresh) 
     ASSERT_EQ(root.children.size(), 2u);
     EXPECT_EQ(std::get<node::param>(e->nodes.at(root.children[0]).content).index, 0u);
     EXPECT_EQ(std::get<node::param>(e->nodes.at(root.children[1]).content).index, 1u);
-    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, true, true, true}));
+    EXPECT_EQ(kept_outputs(), bit_column::pack({false, true, true, true}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -359,7 +366,7 @@ TEST_F(LawApplierIntegrationTest, IdempotenceOverTwoParamsThatDisagreeIsRefusedA
     EXPECT_FALSE(sut.try_apply_law(*e, idempotence));
 
     EXPECT_EQ(*e, before);
-    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, false, false, true}));
+    EXPECT_EQ(kept_outputs(), bit_column::pack({false, false, false, true}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -378,7 +385,7 @@ TEST_F(LawApplierIntegrationTest, IdempotenceOverTwoReadsOfOneParamIsWritten) {
     const node::call& root = std::get<node::call>(root_node(e).content);
     EXPECT_EQ(root.definition, or_definition);
     EXPECT_EQ(std::get<node::param>(e->nodes.at(root.children[0]).content).index, 0u);
-    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, true, true, true}));
+    EXPECT_EQ(kept_outputs(), bit_column::pack({false, true, true, true}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -401,7 +408,7 @@ TEST_F(LawApplierIntegrationTest, ARootVariableLawGrowsTheWholeModel) {
     EXPECT_EQ(kept_or.definition, or_definition);
     EXPECT_EQ(std::get<node::param>(e->nodes.at(kept_or.children.at(0)).content).index, 0u);
     EXPECT_EQ(std::get<node::param>(e->nodes.at(kept_or.children.at(1)).content).index, 1u);
-    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, true, true, true}));
+    EXPECT_EQ(kept_outputs(), bit_column::pack({false, true, true, true}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -426,7 +433,7 @@ TEST_F(LawApplierIntegrationTest, ARootVariableLawGrowsAParam) {
     const node::call& inner = std::get<node::call>(e->nodes.at(outer.children.at(0)).content);
     EXPECT_EQ(inner.definition, not_definition);
     EXPECT_EQ(std::get<node::param>(e->nodes.at(inner.children.at(0)).content).index, 1u);
-    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, true, true, true}));
+    EXPECT_EQ(kept_outputs(), bit_column::pack({false, true, true, true}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -445,7 +452,7 @@ TEST_F(LawApplierIntegrationTest, GrowingThenRemovingDoubleNegationRestoresTheMo
 
     EXPECT_EQ(e->nodes.size(), 3u);
     EXPECT_EQ(std::get<node::call>(root_node(e).content).definition, and_definition);
-    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, false, false, true}));
+    EXPECT_EQ(kept_outputs(), bit_column::pack({false, false, false, true}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }
@@ -473,7 +480,7 @@ TEST_F(LawApplierIntegrationTest, APlaceWhoseRewriteWouldComputeAnInputTwiceIsSk
     ASSERT_EQ(conjunction.children.size(), 2u);
     for (const node_id child : conjunction.children)
         EXPECT_EQ(std::get<node::param>(e->nodes.at(child).content).index, 0u);
-    EXPECT_EQ(kept_outputs(), (std::vector<bool>{false, true, true, true}));
+    EXPECT_EQ(kept_outputs(), bit_column::pack({false, true, true, true}));
     expect_trace_is_fresh();
     expect_reach_is_fresh();
 }

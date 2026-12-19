@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "value_objects/evaluation_failure.hpp"
 
@@ -15,6 +16,7 @@ namespace {
 // pair of bits once, so every node's column differs from row to row.
 struct TracingEvaluatorTest : public ::testing::Test {
     tracing_evaluator sut;
+    bit_reader reader;
 
     std::vector<std::string> order;
     std::vector<columns> handed;
@@ -34,28 +36,29 @@ struct TracingEvaluatorTest : public ::testing::Test {
             .expression = nullptr});
     }
     std::shared_ptr<const function_definition> conjunction =
-        make_definition("and", 2, [](record&, size_t&, const columns& arguments) {
+        make_definition("and", 2, [this](record&, size_t&, const columns& arguments) {
             std::vector<bool> given(arguments.row_count);
             for (size_t row = 0; row < arguments.row_count; ++row)
-                given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-            return given;
+                given[row] = reader.read_bit(arguments.bits[0], row) && reader.read_bit(arguments.bits[1], row);
+            return bit_column::pack(given);
         });
     std::shared_ptr<const function_definition> negation =
-        make_definition("not", 1, [](record&, size_t&, const columns& arguments) {
-            std::vector<bool> given = arguments.bits[0];
-            given.flip();
-            return given;
-        });
-    std::shared_ptr<const function_definition> disjunction =
-        make_definition("or", 2, [](record&, size_t&, const columns& arguments) {
+        make_definition("not", 1, [this](record&, size_t&, const columns& arguments) {
             std::vector<bool> given(arguments.row_count);
             for (size_t row = 0; row < arguments.row_count; ++row)
-                given[row] = arguments.bits[0][row] || arguments.bits[1][row];
-            return given;
+                given[row] = !reader.read_bit(arguments.bits[0], row);
+            return bit_column::pack(given);
+        });
+    std::shared_ptr<const function_definition> disjunction =
+        make_definition("or", 2, [this](record&, size_t&, const columns& arguments) {
+            std::vector<bool> given(arguments.row_count);
+            for (size_t row = 0; row < arguments.row_count; ++row)
+                given[row] = reader.read_bit(arguments.bits[0], row) || reader.read_bit(arguments.bits[1], row);
+            return bit_column::pack(given);
         });
     std::shared_ptr<const function_definition> truth =
         make_definition("true", 0, [](record&, size_t&, const columns& arguments) {
-            return std::vector<bool>(arguments.row_count, arguments.bits.empty());
+            return bit_column::fill(arguments.row_count, arguments.bits.empty());
         });
     std::shared_ptr<const expression> e = std::make_shared<const expression>(
         expression{.parameter_count = 2,
@@ -64,7 +67,8 @@ struct TracingEvaluatorTest : public ::testing::Test {
                              {1, node{.content = node::call{.definition = negation, .children = {2}}}},
                              {2, node{.content = node::param{.index = 0}}},
                              {3, node{.content = node::param{.index = 1}}}}});
-    columns arguments{.row_count = 4, .bits = {{false, false, true, true}, {false, true, false, true}}};
+    columns arguments{.row_count = 4, .bits = {bit_column::pack({false, false, true, true}),
+                                               bit_column::pack({false, true, false, true})}};
     size_t remaining_steps = 10;
 
     std::unique_ptr<evaluation> evaluate_e() {
@@ -76,15 +80,15 @@ struct TracingEvaluatorTest : public ::testing::Test {
 
 TEST_F(TracingEvaluatorTest, TheRootsRecordHoldsTheExpressionsBitOnEveryRow) {
     const std::unique_ptr<evaluation> made = evaluate_e();
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{false, true, false, false}));
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({false, true, false, false}));
 }
 
 TEST_F(TracingEvaluatorTest, EveryNodeGetsARecordOfOneBitPerRow) {
     const std::unique_ptr<evaluation> made = evaluate_e();
     ASSERT_EQ(made->records.size(), 4u);
-    EXPECT_EQ(made->records.at(1).outputs, (std::vector<bool>{true, true, false, false}));
-    EXPECT_EQ(made->records.at(2).outputs, (std::vector<bool>{false, false, true, true}));
-    EXPECT_EQ(made->records.at(3).outputs, (std::vector<bool>{false, true, false, true}));
+    EXPECT_EQ(made->records.at(1).outputs, bit_column::pack({true, true, false, false}));
+    EXPECT_EQ(made->records.at(2).outputs, bit_column::pack({false, false, true, true}));
+    EXPECT_EQ(made->records.at(3).outputs, bit_column::pack({false, true, false, true}));
 }
 
 TEST_F(TracingEvaluatorTest, AParamsRecordIsItsArgumentsColumn) {
@@ -94,25 +98,29 @@ TEST_F(TracingEvaluatorTest, AParamsRecordIsItsArgumentsColumn) {
                    .nodes = {{0, node{.content = node::call{.definition = conjunction, .children = {1, 2}}}},
                              {1, node{.content = node::param{.index = 2}}},
                              {2, node{.content = node::param{.index = 0}}}}});
-    const columns three{.row_count = 3, .bits = {{true, false, true}, {false, false, false}, {true, true, false}}};
+    const columns three{.row_count = 3, .bits = {bit_column::pack({true, false, true}),
+                                                 bit_column::pack({false, false, false}),
+                                                 bit_column::pack({true, true, false})}};
     const std::unique_ptr<evaluation> made = sut.evaluate(swapped, three, remaining_steps);
     EXPECT_EQ(made->records.at(1).outputs, three.bits[2]);
     EXPECT_EQ(made->records.at(2).outputs, three.bits[0]);
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{true, false, false}));
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({true, false, false}));
 }
 
 TEST_F(TracingEvaluatorTest, ACallIsHandedItsChildrensColumnsInOrderWithTheRowCount) {
     evaluate_e();
     ASSERT_EQ(handed.size(), 2u);
-    EXPECT_EQ(handed[0], (columns{.row_count = 4, .bits = {{false, false, true, true}}}));
-    EXPECT_EQ(handed[1], (columns{.row_count = 4, .bits = {{true, true, false, false}, {false, true, false, true}}}));
+    EXPECT_EQ(handed[0], (columns{.row_count = 4, .bits = {bit_column::pack({false, false, true, true})}}));
+    EXPECT_EQ(handed[1], (columns{.row_count = 4, .bits = {bit_column::pack({true, true, false, false}),
+                                                           bit_column::pack({false, true, false, true})}}));
 }
 
 TEST_F(TracingEvaluatorTest, OneRowIsEvaluatedAlone) {
     const std::unique_ptr<evaluation> made =
-        sut.evaluate(e, columns{.row_count = 1, .bits = {{false}, {true}}}, remaining_steps);
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{true}));
-    EXPECT_EQ(made->records.at(1).outputs, (std::vector<bool>{true}));
+        sut.evaluate(e, columns{.row_count = 1, .bits = {bit_column::pack({false}),
+                                                         bit_column::pack({true})}}, remaining_steps);
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({true}));
+    EXPECT_EQ(made->records.at(1).outputs, bit_column::pack({true}));
 }
 
 TEST_F(TracingEvaluatorTest, EveryRootIsEvaluatedInOrder) {
@@ -127,9 +135,9 @@ TEST_F(TracingEvaluatorTest, EveryRootIsEvaluatedInOrder) {
                              {5, node{.content = node::param{.index = 1}}}}});
     const std::unique_ptr<evaluation> made = sut.evaluate(two_roots, arguments, remaining_steps);
     ASSERT_EQ(made->records.size(), 6u);
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{false, true, false, false}));
-    EXPECT_EQ(made->records.at(4).outputs, (std::vector<bool>{true, false, true, false}));
-    EXPECT_EQ(made->records.at(5).outputs, (std::vector<bool>{false, true, false, true}));
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({false, true, false, false}));
+    EXPECT_EQ(made->records.at(4).outputs, bit_column::pack({true, false, true, false}));
+    EXPECT_EQ(made->records.at(5).outputs, bit_column::pack({false, true, false, true}));
     EXPECT_EQ(order, (std::vector<std::string>{"not", "and", "not"}));
     EXPECT_EQ(remaining_steps, 7u);
 }
@@ -180,7 +188,7 @@ TEST_F(TracingEvaluatorTest, ChildrenAreRunLeftToRight) {
                              {3, node{.content = node::call{.definition = disjunction, .children = {4, 5}}}},
                              {4, node{.content = node::param{.index = 0}}},
                              {5, node{.content = node::param{.index = 0}}}}});
-    sut.evaluate(both, columns{.row_count = 2, .bits = {{true, false}}}, remaining_steps);
+    sut.evaluate(both, columns{.row_count = 2, .bits = {bit_column::pack({true, false})}}, remaining_steps);
     EXPECT_EQ(order, (std::vector<std::string>{"not", "or", "and"}));
 }
 
@@ -189,7 +197,7 @@ TEST_F(TracingEvaluatorTest, ACallIsHandedItsOwnRecordWhichKeepsTheEvaluationsMa
         make_definition("nesting", 0, [](record& owner, size_t&, const columns& arguments) {
             owner.evaluations.push_back(std::make_unique<evaluation>(
                 evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
-            return std::vector<bool>(arguments.row_count, false);
+            return bit_column::fill(arguments.row_count, false);
         });
     const std::shared_ptr<const expression> nested = std::make_shared<const expression>(expression{
         .parameter_count = 0,
@@ -222,9 +230,9 @@ TEST_F(TracingEvaluatorTest, AHelperCallsEvaluationHasTheRowsItsCallableHandsIt)
     const std::unique_ptr<evaluation> made = sut.evaluate(caller, arguments, remaining_steps);
     ASSERT_EQ(made->records.at(0).evaluations.size(), 1u);
     const evaluation& inner = *made->records.at(0).evaluations[0];
-    EXPECT_EQ(inner.arguments, (columns{.row_count = 4, .bits = {{false, true, false, true}}}));
-    EXPECT_EQ(inner.records.at(0).outputs, (std::vector<bool>{true, false, true, false}));
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{true, false, true, false}));
+    EXPECT_EQ(inner.arguments, (columns{.row_count = 4, .bits = {bit_column::pack({false, true, false, true})}}));
+    EXPECT_EQ(inner.records.at(0).outputs, bit_column::pack({true, false, true, false}));
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({true, false, true, false}));
     EXPECT_EQ(made->owners, (std::set<node_id>{0}));
 }
 
@@ -237,9 +245,11 @@ TEST_F(TracingEvaluatorTest, AHelperEvaluatedOnFewerRowsThanItsCallerKeepsItsOwn
                              {1, node{.content = node::param{.index = 0}}}}});
     const std::shared_ptr<const function_definition> calling =
         make_definition("helper", 1, [this, helper](record& owner, size_t& steps, const columns& values) {
-            const columns last{.row_count = 1, .bits = {{values.bits[0].back()}}};
+            const columns last{.row_count = 1,
+                               .bits = {bit_column::pack({reader.read_bit(values.bits[0], values.row_count - 1)})}};
             owner.evaluations.push_back(sut.evaluate(helper, last, steps));
-            return std::vector<bool>(values.row_count, owner.evaluations.back()->records.at(0).outputs[0]);
+            return bit_column::fill(values.row_count,
+                                    reader.read_bit(owner.evaluations.back()->records.at(0).outputs, 0));
         });
     const std::shared_ptr<const expression> caller = std::make_shared<const expression>(
         expression{.parameter_count = 2,
@@ -249,9 +259,9 @@ TEST_F(TracingEvaluatorTest, AHelperEvaluatedOnFewerRowsThanItsCallerKeepsItsOwn
     const std::unique_ptr<evaluation> made = sut.evaluate(caller, arguments, remaining_steps);
     const evaluation& inner = *made->records.at(0).evaluations[0];
     EXPECT_EQ(inner.arguments.row_count, 1u);
-    EXPECT_EQ(inner.records.at(1).outputs, (std::vector<bool>{true}));
-    EXPECT_EQ(inner.records.at(0).outputs, (std::vector<bool>{false}));
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{false, false, false, false}));
+    EXPECT_EQ(inner.records.at(1).outputs, bit_column::pack({true}));
+    EXPECT_EQ(inner.records.at(0).outputs, bit_column::pack({false}));
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({false, false, false, false}));
 }
 
 TEST_F(TracingEvaluatorTest, TheOwnersAreExactlyTheNodesWhoseRecordsKeepEvaluations) {
@@ -259,7 +269,7 @@ TEST_F(TracingEvaluatorTest, TheOwnersAreExactlyTheNodesWhoseRecordsKeepEvaluati
         make_definition("nesting", 0, [](record& owner, size_t&, const columns& values) {
             owner.evaluations.push_back(std::make_unique<evaluation>(
                 evaluation{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}}));
-            return std::vector<bool>(values.row_count, false);
+            return bit_column::fill(values.row_count, false);
         });
     const std::shared_ptr<const expression> nested = std::make_shared<const expression>(expression{
         .parameter_count = 1,
@@ -269,7 +279,7 @@ TEST_F(TracingEvaluatorTest, TheOwnersAreExactlyTheNodesWhoseRecordsKeepEvaluati
                   {2, node{.content = node::call{.definition = nesting, .children = {}}}},
                   {3, node{.content = node::param{.index = 0}}}}});
     const std::unique_ptr<evaluation> made =
-        sut.evaluate(nested, columns{.row_count = 2, .bits = {{true, false}}}, remaining_steps);
+        sut.evaluate(nested, columns{.row_count = 2, .bits = {bit_column::pack({true, false})}}, remaining_steps);
     EXPECT_EQ(made->owners, (std::set<node_id>{2}));
 }
 
@@ -285,7 +295,7 @@ TEST_F(TracingEvaluatorTest, ACallWithNoChildrenRunsOnNoColumnsButEveryRow) {
                    .nodes = {{0, node{.content = node::call{.definition = truth, .children = {}}}}}});
     const std::unique_ptr<evaluation> made =
         sut.evaluate(constant, columns{.row_count = 3, .bits = {}}, remaining_steps);
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{true, true, true}));
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({true, true, true}));
     EXPECT_EQ(handed, (std::vector<columns>{columns{.row_count = 3, .bits = {}}}));
 }
 
@@ -297,21 +307,21 @@ TEST_F(TracingEvaluatorTest, ACallWithNoChildrenInsideAnExpressionWithParameters
                              {1, node{.content = node::call{.definition = truth, .children = {}}}},
                              {2, node{.content = node::param{.index = 1}}}}});
     const std::unique_ptr<evaluation> made = sut.evaluate(mixed, arguments, remaining_steps);
-    EXPECT_EQ(made->records.at(1).outputs, (std::vector<bool>{true, true, true, true}));
-    EXPECT_EQ(made->records.at(0).outputs, (std::vector<bool>{false, true, false, true}));
+    EXPECT_EQ(made->records.at(1).outputs, bit_column::pack({true, true, true, true}));
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({false, true, false, true}));
 }
 
 TEST_F(TracingEvaluatorTest, AnExpressionOnNoRowsGivesEmptyColumns) {
     const std::unique_ptr<evaluation> made =
-        sut.evaluate(e, columns{.row_count = 0, .bits = {{}, {}}}, remaining_steps);
-    EXPECT_TRUE(made->records.at(0).outputs.empty());
-    EXPECT_TRUE(made->records.at(2).outputs.empty());
+        sut.evaluate(e, columns{.row_count = 0, .bits = {bit_column::pack({}), bit_column::pack({})}}, remaining_steps);
+    EXPECT_EQ(made->records.at(0).outputs, bit_column::pack({}));
+    EXPECT_EQ(made->records.at(2).outputs, bit_column::pack({}));
     EXPECT_EQ(remaining_steps, 8u);
 }
 
 TEST_F(TracingEvaluatorTest, AFailingCallAbandonsTheEvaluation) {
     const std::shared_ptr<const function_definition> failing =
-        make_definition("failing", 0, [](record&, size_t&, const columns&) -> std::vector<bool> {
+        make_definition("failing", 0, [](record&, size_t&, const columns&) -> bit_column {
             throw evaluation_failure{.reason = evaluation_failure::reason_t::size_limit_exceeded};
         });
     const std::shared_ptr<const expression> failed = std::make_shared<const expression>(expression{
@@ -325,7 +335,7 @@ TEST_F(TracingEvaluatorTest, AFailingCallAbandonsTheEvaluation) {
 
 TEST_F(TracingEvaluatorTest, ACallableGivingTheWrongNumberOfBitsThrowsInDebug) {
     const std::shared_ptr<const function_definition> short_of_rows =
-        make_definition("short", 0, [](record&, size_t&, const columns&) { return std::vector<bool>{true}; });
+        make_definition("short", 0, [](record&, size_t&, const columns&) { return bit_column::pack({true}); });
     const std::shared_ptr<const expression> shorted = std::make_shared<const expression>(
         expression{.parameter_count = 0,
                    .roots = {0},
@@ -334,12 +344,13 @@ TEST_F(TracingEvaluatorTest, ACallableGivingTheWrongNumberOfBitsThrowsInDebug) {
 }
 
 TEST_F(TracingEvaluatorTest, AnArgumentColumnOfTheWrongLengthThrowsInDebug) {
-    EXPECT_THROW(sut.evaluate(e, columns{.row_count = 4, .bits = {{false, true}, {false, true, false, true}}},
+    EXPECT_THROW(sut.evaluate(e, columns{.row_count = 4, .bits = {bit_column::pack({false, true}),
+                                                                  bit_column::pack({false, true, false, true})}},
                               remaining_steps),
                  std::logic_error);
 }
 
 TEST_F(TracingEvaluatorTest, ArgumentsOtherThanOneColumnPerParameterThrowInDebug) {
-    EXPECT_THROW(sut.evaluate(e, columns{.row_count = 2, .bits = {{false, true}}}, remaining_steps),
+    EXPECT_THROW(sut.evaluate(e, columns{.row_count = 2, .bits = {bit_column::pack({false, true})}}, remaining_steps),
                  std::logic_error);
 }

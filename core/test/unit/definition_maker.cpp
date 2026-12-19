@@ -5,6 +5,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/definition_maker.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation_failure.hpp"
 
 namespace {
@@ -25,7 +26,8 @@ struct DefinitionMakerTest : public ::testing::Test {
     std::shared_ptr<expression> e =
         std::make_shared<expression>(expression{.parameter_count = 2, .roots = {5}, .nodes = {}});
     record owner{.outputs = {}, .steps = 0, .evaluations = {}};
-    columns arguments{.row_count = 3, .bits = {{true, false, true}, {false, false, true}}};
+    columns arguments{.row_count = 3,
+                      .bits = {bit_column::pack({true, false, true}), bit_column::pack({false, false, true})}};
 
     void SetUp() override {
         ON_CALL(evaluate, evaluate(_, _, _))
@@ -33,7 +35,7 @@ struct DefinitionMakerTest : public ::testing::Test {
                 const size_t row_count = values.row_count;
                 std::unique_ptr<evaluation> made = std::make_unique<evaluation>(
                     evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}, .owners = {}});
-                made->records.emplace(evaluated->roots.front(), record{.outputs = std::vector<bool>(row_count, true),
+                made->records.emplace(evaluated->roots.front(), record{.outputs = bit_column::fill(row_count, true),
                                                                        .steps = 0,
                                                                        .evaluations = {}});
                 return made;
@@ -63,10 +65,10 @@ TEST_F(DefinitionMakerTest, CallingTheDefinitionEvaluatesTheExpressionOnTheArgum
             std::unique_ptr<evaluation> made_evaluation = std::make_unique<evaluation>(
                 evaluation{.expression = evaluated, .arguments = std::move(values), .records = {}, .owners = {}});
             made_evaluation->records.emplace(
-                5, record{.outputs = {false, true, false}, .steps = 0, .evaluations = {}});
+                5, record{.outputs = bit_column::pack({false, true, false}), .steps = 0, .evaluations = {}});
             return made_evaluation;
         });
-    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), (std::vector<bool>{false, true, false}));
+    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), bit_column::pack({false, true, false}));
     EXPECT_EQ(owner.evaluations.size(), 1u);
 }
 
@@ -79,7 +81,7 @@ TEST_F(DefinitionMakerTest, CallingTheDefinitionChargesOneStepToTheRecordAndTheC
             std::unique_ptr<evaluation> made_evaluation = std::make_unique<evaluation>(
                 evaluation{.expression = evaluated, .arguments = values, .records = {}, .owners = {}});
             made_evaluation->records.emplace(
-                5, record{.outputs = std::vector<bool>(values.row_count, true), .steps = 0, .evaluations = {}});
+                5, record{.outputs = bit_column::fill(values.row_count, true), .steps = 0, .evaluations = {}});
             return made_evaluation;
         });
     made->callable(owner, remaining_steps, arguments);
@@ -94,7 +96,7 @@ TEST_F(DefinitionMakerTest, AnExpressionWithNoParametersIsEvaluatedOnTheRowCount
     size_t remaining_steps = 10;
     const columns no_arguments{.row_count = 4, .bits = {}};
     EXPECT_CALL(evaluate, evaluate(_, no_arguments, _));
-    EXPECT_EQ(made->callable(owner, remaining_steps, no_arguments), std::vector<bool>(4, true));
+    EXPECT_EQ(made->callable(owner, remaining_steps, no_arguments), bit_column::pack(std::vector<bool>(4, true)));
 }
 
 TEST_F(DefinitionMakerTest, WithNoStepLeftCallingTheDefinitionThrowsWithoutEvaluating) {
@@ -111,5 +113,5 @@ TEST_F(DefinitionMakerTest, TheDefinitionKeepsItsExpressionAlive) {
     e.reset();
     EXPECT_FALSE(watched.expired());
     size_t remaining_steps = 10;
-    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), (std::vector<bool>{true, true, true}));
+    EXPECT_EQ(made->callable(owner, remaining_steps, arguments), bit_column::pack({true, true, true}));
 }

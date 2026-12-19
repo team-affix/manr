@@ -2,6 +2,7 @@
 #include <vector>
 #include <gtest/gtest.h>
 #include "infrastructure/example_transposer.hpp"
+#include "value_objects/bit_column.hpp"
 
 namespace {
 
@@ -16,8 +17,10 @@ struct ExampleTransposerTest : public ::testing::Test {
                                   example{.inputs = {false, false, true}, .output = false}};
     example_columns transposed{
         .inputs = columns{.row_count = 4,
-                          .bits = {{true, false, true, false}, {false, true, true, false}, {false, false, true, true}}},
-        .output = {false, true, true, false}};
+                          .bits = {bit_column::pack({true, false, true, false}),
+                                   bit_column::pack({false, true, true, false}),
+                                   bit_column::pack({false, false, true, true})}},
+        .output = bit_column::pack({false, true, true, false})};
 };
 
 }
@@ -30,7 +33,9 @@ TEST_F(ExampleTransposerTest, NoExamplesGiveNoRowsNoColumnsAndNoOutput) {
 TEST_F(ExampleTransposerTest, OneExampleGivesAColumnOfOneBitPerInputAndItsOutput) {
     const std::vector<example> one{example{.inputs = {false, true}, .output = true}};
     EXPECT_EQ(sut.transpose_examples(one),
-              (example_columns{.inputs = columns{.row_count = 1, .bits = {{false}, {true}}}, .output = {true}}));
+              (example_columns{
+                  .inputs = columns{.row_count = 1, .bits = {bit_column::pack({false}), bit_column::pack({true})}},
+                  .output = bit_column::pack({true})}));
 }
 
 TEST_F(ExampleTransposerTest, ManyExamplesGiveEachInputsColumnAndTheOutputsInOrder) {
@@ -41,10 +46,10 @@ TEST_F(ExampleTransposerTest, ReorderingTheExamplesReordersEveryColumnAlike) {
     const std::vector<example> reversed{examples[3], examples[2], examples[1], examples[0]};
     EXPECT_EQ(sut.transpose_examples(reversed),
               (example_columns{.inputs = columns{.row_count = 4,
-                                                 .bits = {{false, true, false, true},
-                                                          {false, true, true, false},
-                                                          {true, true, false, false}}},
-                               .output = {false, true, true, false}}));
+                                                 .bits = {bit_column::pack({false, true, false, true}),
+                                                          bit_column::pack({false, true, true, false}),
+                                                          bit_column::pack({true, true, false, false})}},
+                               .output = bit_column::pack({false, true, true, false})}));
 }
 
 TEST_F(ExampleTransposerTest, ExamplesWithNoInputsStillCountTheirRows) {
@@ -52,7 +57,8 @@ TEST_F(ExampleTransposerTest, ExamplesWithNoInputsStillCountTheirRows) {
                                         example{.inputs = {}, .output = false},
                                         example{.inputs = {}, .output = false}};
     EXPECT_EQ(sut.transpose_examples(constant),
-              (example_columns{.inputs = columns{.row_count = 3, .bits = {}}, .output = {true, false, false}}));
+              (example_columns{.inputs = columns{.row_count = 3, .bits = {}},
+                               .output = bit_column::pack({true, false, false})}));
 }
 
 TEST_F(ExampleTransposerTest, ManyInputsEachGetTheirOwnColumn) {
@@ -63,9 +69,9 @@ TEST_F(ExampleTransposerTest, ManyInputsEachGetTheirOwnColumn) {
     ASSERT_EQ(made.inputs.bits.size(), 8u);
     EXPECT_EQ(made.inputs.row_count, 2u);
     for (size_t input = 0; input < 8; ++input)
-        EXPECT_EQ(made.inputs.bits[input], (std::vector<bool>{wide[0].inputs[input], wide[1].inputs[input]}))
+        EXPECT_EQ(made.inputs.bits[input], bit_column::pack({wide[0].inputs[input], wide[1].inputs[input]}))
             << "input " << input;
-    EXPECT_EQ(made.output, (std::vector<bool>{true, false}));
+    EXPECT_EQ(made.output, bit_column::pack({true, false}));
 }
 
 TEST_F(ExampleTransposerTest, AnExampleWithFewerInputsThanTheFirstThrowsInDebug) {

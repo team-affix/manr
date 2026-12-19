@@ -6,6 +6,7 @@
 #include <variant>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/call_inliner.hpp"
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/column_fitter.hpp"
@@ -45,7 +46,7 @@ namespace {
 
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
-using column_t = std::vector<bool>;
+using column_t = bit_column;
 using definition_maker_t = definition_maker<tracing_evaluator>;
 using model_tracer_t = model_tracer<sample_transposer, sample_fitter, trace, trace>;
 using slack_finder_t = slack_finder<trace, trace, step_counter>;
@@ -90,6 +91,7 @@ struct ArgumentUnwindingIntegrationTest : public ::testing::Test {
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
+    bit_reader bit_reading;
     sample_transposer sample_transposing;
     sample_fitter sample_fitting;
     column_fitter column_fitting;
@@ -117,25 +119,27 @@ struct ArgumentUnwindingIntegrationTest : public ::testing::Test {
                               record_extracting, kept, kept};
 
     definition_t conjunction = primitives.make_primitive(
-        "and", 2, [](record&, size_t&, const columns& arguments) {
-            column_t given(arguments.row_count);
+        "and", 2, [this](record&, size_t&, const columns& arguments) {
+            std::vector<bool> given(arguments.row_count);
             for (size_t row = 0; row < arguments.row_count; ++row)
-                given[row] = arguments.bits[0][row] && arguments.bits[1][row];
-            return given;
+                given[row] = bit_reading.read_bit(arguments.bits[0], row)
+                             && bit_reading.read_bit(arguments.bits[1], row);
+            return bit_column::pack(given);
         });
     definition_t disjunction = primitives.make_primitive(
-        "or", 2, [](record&, size_t&, const columns& arguments) {
-            column_t given(arguments.row_count);
+        "or", 2, [this](record&, size_t&, const columns& arguments) {
+            std::vector<bool> given(arguments.row_count);
             for (size_t row = 0; row < arguments.row_count; ++row)
-                given[row] = arguments.bits[0][row] || arguments.bits[1][row];
-            return given;
+                given[row] = bit_reading.read_bit(arguments.bits[0], row)
+                             || bit_reading.read_bit(arguments.bits[1], row);
+            return bit_column::pack(given);
         });
     definition_t negation = primitives.make_primitive(
-        "not", 1, [](record&, size_t&, const columns& arguments) {
-            column_t given(arguments.row_count);
+        "not", 1, [this](record&, size_t&, const columns& arguments) {
+            std::vector<bool> given(arguments.row_count);
             for (size_t row = 0; row < arguments.row_count; ++row)
-                given[row] = !arguments.bits[0][row];
-            return given;
+                given[row] = !bit_reading.read_bit(arguments.bits[0], row);
+            return bit_column::pack(given);
         });
 
     // The inputs, by row: (x0, x1, x2).
@@ -206,28 +210,28 @@ struct ArgumentUnwindingIntegrationTest : public ::testing::Test {
     }
     // Input `index` of every row, as a column.
     column_t input_column(size_t index) const {
-        column_t made;
+        std::vector<bool> made;
         for (const std::vector<bool>& row : inputs)
             made.push_back(row[index]);
-        return made;
+        return bit_column::pack(made);
     }
-    static column_t negated(const column_t& given) {
-        column_t made;
-        for (const bool bit : given)
-            made.push_back(!bit);
-        return made;
+    column_t negated(const column_t& given) const {
+        std::vector<bool> made;
+        for (size_t row = 0; row < given.row_count; ++row)
+            made.push_back(!bit_reading.read_bit(given, row));
+        return bit_column::pack(made);
     }
-    static column_t both(const column_t& left, const column_t& right) {
-        column_t made;
-        for (size_t row = 0; row < left.size(); ++row)
-            made.push_back(left[row] && right[row]);
-        return made;
+    column_t both(const column_t& left, const column_t& right) const {
+        std::vector<bool> made;
+        for (size_t row = 0; row < left.row_count; ++row)
+            made.push_back(bit_reading.read_bit(left, row) && bit_reading.read_bit(right, row));
+        return bit_column::pack(made);
     }
     // The input columns of each cut row, then its output, in the order the cut rows come.
     static std::vector<std::pair<std::vector<column_t>, column_t>> seen_columns(const traced_cut& traced) {
         std::vector<std::pair<std::vector<column_t>, column_t>> seen;
         for (const cut_row& row : traced.rows) {
-            EXPECT_EQ(row.seen.inputs.row_count, row.seen.output.size());
+            EXPECT_EQ(row.seen.inputs.row_count, row.seen.output.row_count);
             seen.emplace_back(row.seen.inputs.bits, row.seen.output);
         }
         return seen;
@@ -290,10 +294,10 @@ struct ArgumentUnwindingIntegrationTest : public ::testing::Test {
 TEST_F(ArgumentUnwindingIntegrationTest, TheModelIsTracedOnceForEveryRowAndFresh) {
     ASSERT_EQ(kept.get_records().size(), 1u);
     const record& root = kept.get_records().front();
-    column_t expected;
+    std::vector<bool> expected;
     for (const sample& seen : samples)
         expected.push_back(seen.outputs.front());
-    EXPECT_EQ(root.outputs, expected);
+    EXPECT_EQ(root.outputs, bit_column::pack(expected));
     // Per row: the model's call, or, two calls of h, each with and and a call of g, which calls not.
     EXPECT_EQ(kept.get_steps(root), 1u + 1u + 2u * (1u + 1u + 1u + 1u));
     expect_trace_is_fresh();
@@ -430,9 +434,10 @@ TEST_F(ArgumentUnwindingIntegrationTest, InliningACallWhoseArgumentIsReadTwiceCo
             .content);
     ASSERT_EQ(conjoined.children.size(), 2u);
     EXPECT_NE(conjoined.children[0], conjoined.children[1]);
-    column_t x0;
+    std::vector<bool> x0_bits;
     for (const std::vector<bool>& row : traced_inputs)
-        x0.push_back(row[0]);
+        x0_bits.push_back(row[0]);
+    const column_t x0 = bit_column::pack(x0_bits);
     const evaluation& model_evaluation = *kept.get_records().front().evaluations.front();
     EXPECT_EQ(model_evaluation.records.at(conjoined.children[0]).outputs, x0);
     EXPECT_EQ(model_evaluation.records.at(conjoined.children[1]).outputs, x0);

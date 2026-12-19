@@ -12,7 +12,6 @@ using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Ref;
 
-using column_t = std::vector<bool>;
 
 struct MockReplaceRecords {
     MOCK_METHOD(std::vector<record>, replace_records, (evaluation&, const cut_region&, const cut_call&, record));
@@ -34,7 +33,8 @@ struct RecordExtractorTest : public ::testing::Test {
     std::shared_ptr<const function_definition> helper = std::make_shared<const function_definition>(function_definition{
         .name = "helper", .parameter_count = 4, .callable = {}, .expression = helper_expression});
     evaluation extracted_from{.expression = syntax,
-                              .arguments = columns{.row_count = 3, .bits = {{false, true, true}, {true, true, false}}},
+                              .arguments = columns{.row_count = 3, .bits = {bit_column::pack({false, true, true}),
+                                                                            bit_column::pack({true, true, false})}},
                               .records = {},
                               .owners = {}};
     record trace_record{.outputs = {}, .steps = 0, .evaluations = {}};
@@ -43,11 +43,11 @@ struct RecordExtractorTest : public ::testing::Test {
     cut_row row{.evaluation = &extracted_from,
                 .trace_record = &trace_record,
                 .seen = example_columns{.inputs = columns{.row_count = 3,
-                                                          .bits = {{true, false, false},
-                                                                   {false, false, true},
-                                                                   {false, true, true},
-                                                                   {true, true, false}}},
-                                        .output = {true, false, true}},
+                                                          .bits = {bit_column::pack({true, false, false}),
+                                                                   bit_column::pack({false, false, true}),
+                                                                   bit_column::pack({false, true, true}),
+                                                                   bit_column::pack({true, true, false})}},
+                                        .output = bit_column::pack({true, false, true})},
                 .interior_steps = 7};
     extracted_cut made{.helper = helper,
                        .call = cut_call{.call_node = 200, .param_nodes = {}},
@@ -59,8 +59,10 @@ struct RecordExtractorTest : public ::testing::Test {
         std::unique_ptr<evaluation> made_deep = std::make_unique<evaluation>(evaluation{
             .expression = syntax, .arguments = columns{.row_count = 3, .bits = {}}, .records = {}, .owners = {}});
         deep = made_deep.get();
-        extracted_from.records.emplace(10, record{.outputs = {true, false, true}, .steps = 3, .evaluations = {}});
-        extracted_from.records.emplace(11, record{.outputs = {false, true, false}, .steps = 4, .evaluations = {}});
+        extracted_from.records.emplace(10, record{.outputs = bit_column::pack({true, false, true}), .steps = 3,
+                                                  .evaluations = {}});
+        extracted_from.records.emplace(11, record{.outputs = bit_column::pack({false, true, false}), .steps = 4,
+                                                  .evaluations = {}});
         extracted_from.records.at(11).evaluations.push_back(std::move(made_deep));
         extracted_from.owners.insert(11);
         ON_CALL(replace_records, replace_records(_, _, _, _))
@@ -83,7 +85,7 @@ struct RecordExtractorTest : public ::testing::Test {
 TEST_F(RecordExtractorTest, TheRecordsAreReplacedInTheRowsEvaluationByTheCallsRecord) {
     EXPECT_CALL(replace_records, replace_records(Ref(extracted_from), region, made.call, _))
         .WillOnce([](evaluation& replaced, const cut_region&, const cut_call&, record call_record) {
-            EXPECT_EQ(call_record.outputs, (column_t{true, false, true}));
+            EXPECT_EQ(call_record.outputs, bit_column::pack({true, false, true}));
             EXPECT_EQ(call_record.steps, k_call_steps);
             EXPECT_TRUE(call_record.evaluations.empty());
             std::vector<record> taken;
@@ -98,7 +100,7 @@ TEST_F(RecordExtractorTest, TheRecordsAreReplacedInTheRowsEvaluationByTheCallsRe
 TEST_F(RecordExtractorTest, TheCallRecordGivesTheColumnTheCutGaveAndIsChargedOneCall) {
     sut.extract_records(row, region, made);
     const record& call_record = extracted_from.records.at(200);
-    EXPECT_EQ(call_record.outputs, (column_t{true, false, true}));
+    EXPECT_EQ(call_record.outputs, bit_column::pack({true, false, true}));
     EXPECT_EQ(call_record.steps, k_call_steps);
 }
 
@@ -112,9 +114,9 @@ TEST_F(RecordExtractorTest, TheCallRecordOwnsOneEvaluationOfTheHelperOnTheColumn
 
 TEST_F(RecordExtractorTest, TheInteriorsRecordsMoveIntoTheHelpersEvaluationUnderTheirCopiesIds) {
     sut.extract_records(row, region, made);
-    EXPECT_EQ(helper_evaluation().records.at(100).outputs, (column_t{true, false, true}));
+    EXPECT_EQ(helper_evaluation().records.at(100).outputs, bit_column::pack({true, false, true}));
     EXPECT_EQ(helper_evaluation().records.at(100).steps, 3u);
-    EXPECT_EQ(helper_evaluation().records.at(101).outputs, (column_t{false, true, false}));
+    EXPECT_EQ(helper_evaluation().records.at(101).outputs, bit_column::pack({false, true, false}));
     EXPECT_EQ(helper_evaluation().records.at(101).steps, 4u);
     ASSERT_EQ(helper_evaluation().records.at(101).evaluations.size(), 1u);
     EXPECT_EQ(helper_evaluation().records.at(101).evaluations.front().get(), deep);
@@ -124,8 +126,8 @@ TEST_F(RecordExtractorTest, TheInteriorsRecordsMoveIntoTheHelpersEvaluationUnder
 
 TEST_F(RecordExtractorTest, EachHelperEdgeParamGetsItsEdgesColumnAndNoSteps) {
     sut.extract_records(row, region, made);
-    EXPECT_EQ(helper_evaluation().records.at(102).outputs, (column_t{true, false, false}));
-    EXPECT_EQ(helper_evaluation().records.at(103).outputs, (column_t{false, false, true}));
+    EXPECT_EQ(helper_evaluation().records.at(102).outputs, bit_column::pack({true, false, false}));
+    EXPECT_EQ(helper_evaluation().records.at(103).outputs, bit_column::pack({false, false, true}));
     EXPECT_EQ(helper_evaluation().records.at(102).steps, 0u);
     EXPECT_EQ(helper_evaluation().records.at(103).steps, 0u);
     EXPECT_TRUE(helper_evaluation().records.at(102).evaluations.empty());
@@ -138,7 +140,7 @@ TEST_F(RecordExtractorTest, ACutWithNoEdgesGivesTheHelpersEvaluationTheInteriors
     const cut_row edgeless_row{
         .evaluation = &extracted_from,
         .trace_record = &trace_record,
-        .seen = example_columns{.inputs = extracted_from.arguments, .output = {true, false, true}},
+        .seen = example_columns{.inputs = extracted_from.arguments, .output = bit_column::pack({true, false, true})},
         .interior_steps = 7};
     const extracted_cut edgeless_made{.helper = helper,
                                       .call = cut_call{.call_node = 200, .param_nodes = {201, 202}},
@@ -147,7 +149,8 @@ TEST_F(RecordExtractorTest, ACutWithNoEdgesGivesTheHelpersEvaluationTheInteriors
     sut.extract_records(edgeless_row, edgeless, edgeless_made);
     EXPECT_EQ(helper_evaluation().records.size(), 2u);
     EXPECT_EQ(helper_evaluation().arguments,
-              (columns{.row_count = 3, .bits = {{false, true, true}, {true, true, false}}}));
+              (columns{.row_count = 3, .bits = {bit_column::pack({false, true, true}),
+                                                bit_column::pack({true, true, false})}}));
 }
 
 TEST_F(RecordExtractorTest, TheCallNodeOwnsTheHelpersEvaluationWhoseOwnersAreTheCopiesOfOwners) {

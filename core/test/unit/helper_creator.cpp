@@ -6,6 +6,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/helper_creator.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/expression.hpp"
 
 namespace {
@@ -71,8 +72,9 @@ struct HelperCreatorTest : public ::testing::Test {
     expression model{.parameter_count = 1, .roots = {1}, .nodes = {}};
     cut drawn{.expression = &model, .root = 1, .frontier = {4}};
     function_signature signature{.parameter_count = 2};
-    example_columns seen{.inputs = columns{.row_count = 2, .bits = {{true, false}, {false, true}}},
-                         .output = {true, false}};
+    example_columns seen{
+        .inputs = columns{.row_count = 2, .bits = {bit_column::pack({true, false}), bit_column::pack({false, true})}},
+        .output = bit_column::pack({true, false})};
     traced_cut traced{.cut = drawn,
                       .region = cut_region{.interior = {1, 2, 3}, .edges = {4}, .reads_arguments = true},
                       .signature = signature,

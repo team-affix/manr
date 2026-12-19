@@ -7,7 +7,9 @@
 #include <vector>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/dag_partner_finder.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/expression.hpp"
 
@@ -51,6 +53,10 @@ struct MockEvaluatePlainly {
     MOCK_METHOD(bits_t, evaluate, (const expression&, const bits_t&), (const));
 };
 
+struct MockReadBit {
+    MOCK_METHOD(bool, read_bit, (const bit_column&, size_t), (const));
+};
+
 struct MockMakeName {
     MOCK_METHOD(std::string, make_name, ());
 };
@@ -62,7 +68,8 @@ struct MockCallCopy {
 
 using finder_t = dag_partner_finder<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>, NiceMock<MockHasNode>,
                                     NiceMock<MockWalkNodes>, NiceMock<MockFindRegion>, NiceMock<MockFindSignature>,
-                                    NiceMock<MockCopyCut>, NiceMock<MockMakeName>, NiceMock<MockEvaluatePlainly>>;
+                                    NiceMock<MockCopyCut>, NiceMock<MockMakeName>, NiceMock<MockEvaluatePlainly>,
+                                    NiceMock<MockReadBit>>;
 
 // The first cut is rooted at 1, with interior {1, 2, 3}, the edge 4 and two inputs, a and b. It has three cut rows,
 // each an evaluation of two data rows, and it gives !a && b on each:
@@ -77,7 +84,7 @@ using finder_t = dag_partner_finder<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>
 // kept cut's region is its root and one more node with its frontier as edges, its signature takes two inputs, and its
 // copy is evaluated, one data row at a time, by `call_copy` with its root, which gives !a && b. Names are "name".
 // Every node of the model is a call with children, so no node two cuts share is a leaf, and a walk from a kept cut's
-// root meets every node of its frontier.
+// root meets every node of its frontier. The bit reader reads each bit for real.
 struct DagPartnerFinderTest : public ::testing::Test {
     NiceMock<MockGetCuts> get_cuts;
     NiceMock<MockSetCuts> set_cuts;
@@ -88,9 +95,10 @@ struct DagPartnerFinderTest : public ::testing::Test {
     NiceMock<MockCopyCut> copy_cut;
     NiceMock<MockMakeName> make_name;
     NiceMock<MockEvaluatePlainly> evaluate_plainly;
+    NiceMock<MockReadBit> read_bit;
     NiceMock<MockCallCopy> call_copy;
     finder_t sut{get_cuts, set_cuts, has_node, walk_nodes, find_region, find_signature,
-                 copy_cut, make_name, evaluate_plainly};
+                 copy_cut, make_name, evaluate_plainly, read_bit};
     std::shared_ptr<const function_definition> g = std::make_shared<const function_definition>(
         function_definition{.name = "g", .parameter_count = 1, .callable = {}, .expression = nullptr});
 
@@ -111,14 +119,16 @@ struct DagPartnerFinderTest : public ::testing::Test {
     function_signature signature{.parameter_count = 2};
 
     static columns make_columns(bits_t first_input, bits_t second_input) {
-        return columns{.row_count = 2, .bits = {std::move(first_input), std::move(second_input)}};
+        return columns{.row_count = 2, .bits = {bit_column::pack(first_input), bit_column::pack(second_input)}};
     }
     // The input columns of `seen` as the swapped wiring hands them.
-    static columns swap_columns(const columns& seen) { return make_columns(seen.bits[1], seen.bits[0]); }
+    static columns swap_columns(const columns& seen) {
+        return columns{.row_count = seen.row_count, .bits = {seen.bits[1], seen.bits[0]}};
+    }
     static cut_row make_row(columns inputs, bits_t output) {
         return cut_row{.evaluation = nullptr,
                        .trace_record = nullptr,
-                       .seen = example_columns{.inputs = std::move(inputs), .output = std::move(output)},
+                       .seen = example_columns{.inputs = std::move(inputs), .output = bit_column::pack(output)},
                        .interior_steps = 1};
     }
     // What a function of two inputs gives on the data row (a, b): the bit of `table` at a + 2b, so (0 0 1 0) is
@@ -127,18 +137,26 @@ struct DagPartnerFinderTest : public ::testing::Test {
         return table[(inputs[0] ? 1 : 0) + (inputs[1] ? 2 : 0)];
     }
     // The inputs of data row `row` of `seen`, in order.
-    static bits_t data_row(const columns& seen, size_t row) { return bits_t{seen.bits[0][row], seen.bits[1][row]}; }
+    static bits_t data_row(const columns& seen, size_t row) {
+        const bit_reader reader;
+        return bits_t{reader.read_bit(seen.bits[0], row), reader.read_bit(seen.bits[1], row)};
+    }
     static bits_t data_row_of(const cut_row& row, size_t data_row) {
-        return bits_t{row.seen.inputs.bits[0][data_row], row.seen.inputs.bits[1][data_row]};
+        const bit_reader reader;
+        return bits_t{reader.read_bit(row.seen.inputs.bits[0], data_row),
+                      reader.read_bit(row.seen.inputs.bits[1], data_row)};
     }
     // Expects `root`'s copy to be evaluated on every data row of every row of `traced`, in order, each with the inputs
     // `wiring` hands it, and to give the row's output there.
     void expect_every_data_row(node_id root, const std::vector<size_t>& wiring) {
+        const bit_reader reader;
         for (const cut_row& row : traced.rows)
-            for (size_t data_row = 0; data_row < row.seen.inputs.row_count; ++data_row)
-                EXPECT_CALL(call_copy, call_copy(root, (bits_t{row.seen.inputs.bits[wiring[0]][data_row],
-                                                              row.seen.inputs.bits[wiring[1]][data_row]})))
-                    .WillOnce(Return(row.seen.output[data_row]));
+            for (size_t data_row = 0; data_row < row.seen.inputs.row_count; ++data_row) {
+                const bits_t wired{reader.read_bit(row.seen.inputs.bits[wiring[0]], data_row),
+                                   reader.read_bit(row.seen.inputs.bits[wiring[1]], data_row)};
+                EXPECT_CALL(call_copy, call_copy(root, wired))
+                    .WillOnce(Return(reader.read_bit(row.seen.output, data_row)));
+            }
     }
     static cut_region region_of(const cut& indexed) {
         return cut_region{.interior = {indexed.root, indexed.root + 1}, .edges = indexed.frontier,
@@ -185,6 +203,9 @@ struct DagPartnerFinderTest : public ::testing::Test {
             return apply_table(inputs, {false, false, true, false});
         });
         ON_CALL(make_name, make_name()).WillByDefault(Return("name"));
+        ON_CALL(read_bit, read_bit(_, _)).WillByDefault([](const bit_column& column, size_t row) {
+            return ((column.words[row / 64] >> (row % 64)) & 1) == 1;
+        });
         ON_CALL(evaluate_plainly, evaluate(_, _)).WillByDefault([this](const expression& e, const bits_t& arguments) {
             return bits_t{call_copy.call_copy(e.roots.front(), arguments)};
         });
@@ -302,11 +323,12 @@ TEST_F(DagPartnerFinderTest, EachCopyIsEvaluatedOnEachDataRowOfEachRowInTurn) {
 
 TEST_F(DagPartnerFinderTest, TheRowsAreGoneThroughOneByOneEachTryingEveryCopyLeftOnAllItsDataRows) {
     InSequence order;
+    const bit_reader reader;
     for (const cut_row& row : traced.rows)
         for (const node_id root : {10, 20, 30})
             for (size_t data_row = 0; data_row < 2; ++data_row)
                 EXPECT_CALL(call_copy, call_copy(root, data_row_of(row, data_row)))
-                    .WillOnce(Return(row.seen.output[data_row]));
+                    .WillOnce(Return(reader.read_bit(row.seen.output, data_row)));
     EXPECT_EQ(sut.find_partner(traced), std::optional<wired_cut>(in_order(near)));
 }
 

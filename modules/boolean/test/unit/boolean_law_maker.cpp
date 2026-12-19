@@ -12,6 +12,7 @@
 #include "infrastructure/boolean_xor_callable.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "rules/boolean_law_maker.hpp"
+#include "value_objects/bit_column.hpp"
 #include "value_objects/evaluation.hpp"
 
 namespace {
@@ -51,7 +52,7 @@ struct BooleanLawMakerTest : public ::testing::Test {
     }
 
     // The bits a term gives on every row at once, each variable's column by its index.
-    static std::vector<bool> evaluate(const term& evaluated, const columns& bits) {
+    static bit_column evaluate(const term& evaluated, const columns& bits) {
         if (const term::param* param = std::get_if<term::param>(&evaluated.content)) return bits.bits.at(param->index);
         const term::call& called = std::get<term::call>(evaluated.content);
         columns arguments{.row_count = bits.row_count, .bits = {}};
@@ -103,10 +104,13 @@ struct BooleanLawMakerTest : public ::testing::Test {
 
     // Every law gives the same bits on both sides on all eight assignments, one row each, evaluated at once.
     static void expect_sound(const std::vector<law>& laws) {
-        columns assignments{.row_count = 8, .bits = std::vector<std::vector<bool>>(3, std::vector<bool>(8))};
-        for (size_t row = 0; row < 8; ++row)
-            for (size_t variable = 0; variable < 3; ++variable)
-                assignments.bits[variable][row] = ((row >> variable) & 1) != 0;
+        columns assignments{.row_count = 8, .bits = {}};
+        for (size_t variable = 0; variable < 3; ++variable) {
+            std::vector<bool> column(8);
+            for (size_t row = 0; row < 8; ++row)
+                column[row] = ((row >> variable) & 1) != 0;
+            assignments.bits.push_back(bit_column::pack(column));
+        }
         for (size_t index = 0; index < laws.size(); ++index)
             EXPECT_EQ(evaluate(laws[index].pattern, assignments), evaluate(laws[index].rewrite, assignments))
                 << "law " << index;

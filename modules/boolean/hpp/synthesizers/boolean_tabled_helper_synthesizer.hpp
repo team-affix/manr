@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <vector>
+#include "value_objects/bit_column.hpp"
 #include "value_objects/columns.hpp"
 #include "value_objects/evaluation.hpp"
 #include "value_objects/evaluation_failure.hpp"
@@ -33,11 +34,11 @@ inline constexpr size_t k_boolean_default_max_tabled_params = 12;
 // a time. Either way the first row a wiring gets wrong ends its fitting, and the same wirings fit, since a helper gives
 // each row what that row's arguments make it give, whatever the other rows.
 template<typename IGetDefinitions, typename IWriteTerms, typename IEvaluatePlainly, typename IMakeDefinition,
-         typename IMakeName, typename IDrawWirings>
+         typename IMakeName, typename IDrawWirings, typename IReadBit>
 struct boolean_tabled_helper_synthesizer {
     boolean_tabled_helper_synthesizer(IGetDefinitions& get_definitions, IWriteTerms& write_terms,
                                       IEvaluatePlainly& evaluate_plainly, IMakeDefinition& make_definition,
-                                      IMakeName& make_name, IDrawWirings& draw_wirings,
+                                      IMakeName& make_name, IDrawWirings& draw_wirings, IReadBit& read_bit,
                                       size_t max_tabled_wirings = k_boolean_default_max_tabled_wirings,
                                       size_t max_tabled_params = k_boolean_default_max_tabled_params);
     std::vector<std::shared_ptr<const function_definition>> synthesize(const function_signature& signature,
@@ -54,16 +55,17 @@ private:
     IMakeDefinition& make_definition_;
     IMakeName& make_name_;
     IDrawWirings& draw_wirings_;
+    IReadBit& read_bit_;
     size_t max_tabled_wirings_;
     size_t max_tabled_params_;
 };
 
 #define BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE                                                                   \
     template<typename IGetDefinitions, typename IWriteTerms, typename IEvaluatePlainly, typename IMakeDefinition,    \
-             typename IMakeName, typename IDrawWirings>
+             typename IMakeName, typename IDrawWirings, typename IReadBit>
 #define BOOLEAN_TABLED_HELPER_SYNTHESIZER                                                                            \
     boolean_tabled_helper_synthesizer<IGetDefinitions, IWriteTerms, IEvaluatePlainly, IMakeDefinition, IMakeName,    \
-                                      IDrawWirings>
+                                      IDrawWirings, IReadBit>
 
 BOOLEAN_TABLED_HELPER_SYNTHESIZER_TEMPLATE
 BOOLEAN_TABLED_HELPER_SYNTHESIZER::boolean_tabled_helper_synthesizer(IGetDefinitions& get_definitions,
@@ -71,7 +73,7 @@ BOOLEAN_TABLED_HELPER_SYNTHESIZER::boolean_tabled_helper_synthesizer(IGetDefinit
                                                                      IEvaluatePlainly& evaluate_plainly,
                                                                      IMakeDefinition& make_definition,
                                                                      IMakeName& make_name, IDrawWirings& draw_wirings,
-                                                                     size_t max_tabled_wirings,
+                                                                     IReadBit& read_bit, size_t max_tabled_wirings,
                                                                      size_t max_tabled_params)
     : get_definitions_(get_definitions)
     , write_terms_(write_terms)
@@ -79,6 +81,7 @@ BOOLEAN_TABLED_HELPER_SYNTHESIZER::boolean_tabled_helper_synthesizer(IGetDefinit
     , make_definition_(make_definition)
     , make_name_(make_name)
     , draw_wirings_(draw_wirings)
+    , read_bit_(read_bit)
     , max_tabled_wirings_(max_tabled_wirings)
     , max_tabled_params_(max_tabled_params) {}
 
@@ -129,21 +132,25 @@ std::optional<std::vector<bool>> BOOLEAN_TABLED_HELPER_SYNTHESIZER::make_table(
     if (too_many) return std::nullopt;
     const size_t setting_count = size_t{1} << param_count;
     if (setting_count > called_rows) return std::nullopt;
-    columns settings{.row_count = setting_count, .bits = std::vector<std::vector<bool>>(param_count)};
+    columns settings{.row_count = setting_count, .bits = {}};
     for (size_t param = 0; param < param_count; ++param) {
-        settings.bits[param].resize(setting_count);
+        std::vector<bool> setting_bits(setting_count);
         for (size_t setting = 0; setting < setting_count; ++setting)
-            settings.bits[param][setting] = ((setting >> param) & 1) == 1;
+            setting_bits[setting] = ((setting >> param) & 1) == 1;
+        settings.bits.push_back(bit_column::pack(setting_bits));
     }
     record scratch{.outputs = {}, .steps = 0, .evaluations = {}};
     size_t remaining_steps = std::numeric_limits<size_t>::max();
-    std::vector<bool> table;
+    bit_column given{.row_count = 0, .words = {}};
     try {
-        table = helper.callable(scratch, remaining_steps, settings);
+        given = helper.callable(scratch, remaining_steps, settings);
     } catch (const evaluation_failure&) {
         return std::nullopt;
     }
-    if (table.size() != setting_count) return std::nullopt;
+    if (given.row_count != setting_count) return std::nullopt;
+    std::vector<bool> table(setting_count);
+    for (size_t setting = 0; setting < setting_count; ++setting)
+        table[setting] = read_bit_.read_bit(given, setting);
     return table;
 }
 

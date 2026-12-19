@@ -20,19 +20,19 @@ struct DagRecordReplacerTest : public ::testing::Test {
     NiceMock<MockDropRecords> drop_records;
     dag_record_replacer<NiceMock<MockDropRecords>> sut{drop_records};
     evaluation replaced{.expression = nullptr, .arguments = {}, .records = {}, .owners = {1}};
-    record call{.outputs = {true}, .steps = 1, .evaluations = {}};
+    record call{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}};
 
     static std::unique_ptr<evaluation> make_owned() {
         return std::make_unique<evaluation>(evaluation{.expression = nullptr, .arguments = {}, .records = {},
                                                        .owners = {}});
     }
     void SetUp() override {
-        record owner{.outputs = {false}, .steps = 1, .evaluations = {}};
+        record owner{.outputs = bit_column::pack({false}), .steps = 1, .evaluations = {}};
         owner.evaluations.push_back(make_owned());
         replaced.records.emplace(1, std::move(owner));
         std::unique_ptr<evaluation> body = make_owned();
-        body->records.emplace(11, record{.outputs = {false}, .steps = 1, .evaluations = {}});
-        record inner{.outputs = {true}, .steps = 1, .evaluations = {}};
+        body->records.emplace(11, record{.outputs = bit_column::pack({false}), .steps = 1, .evaluations = {}});
+        record inner{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}};
         inner.evaluations.push_back(make_owned());
         body->records.emplace(12, std::move(inner));
         body->owners.insert(12);
@@ -46,7 +46,7 @@ TEST_F(DagRecordReplacerTest, TheFreedNodesRecordsAreDroppedAndReturned) {
     EXPECT_CALL(drop_records, drop_records(::testing::Ref(replaced), std::vector<node_id>{3, 2}))
         .WillOnce(Invoke([](evaluation&, const std::vector<node_id>&) {
             std::vector<record> dropped;
-            dropped.push_back(record{.outputs = {true}, .steps = 4, .evaluations = {}});
+            dropped.push_back(record{.outputs = bit_column::pack({true}), .steps = 4, .evaluations = {}});
             return dropped;
         }));
     const std::vector<record> taken = sut.replace_records(replaced, {3, 2}, {}, std::move(call));
@@ -56,7 +56,7 @@ TEST_F(DagRecordReplacerTest, TheFreedNodesRecordsAreDroppedAndReturned) {
 
 TEST_F(DagRecordReplacerTest, CreatedNodesTakeTheirBodyNodesRecordsAndOwnersFollow) {
     sut.replace_records(replaced, {}, {{11, 21}, {12, 22}}, std::move(call));
-    EXPECT_EQ(replaced.records.at(21).outputs, (std::vector<bool>{false}));
+    EXPECT_EQ(replaced.records.at(21).outputs, bit_column::pack({false}));
     EXPECT_EQ(replaced.records.at(22).evaluations.size(), 1u);
     EXPECT_EQ(replaced.owners, (std::set<node_id>{1, 22}));
 }

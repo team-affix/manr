@@ -6,6 +6,7 @@
 #include <variant>
 #include <vector>
 #include <gtest/gtest.h>
+#include "infrastructure/bit_reader.hpp"
 #include "infrastructure/candidate_fitter.hpp"
 #include "infrastructure/column_fitter.hpp"
 #include "infrastructure/cut_reader.hpp"
@@ -70,6 +71,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     primitive_maker primitives;
+    bit_reader bit_reading;
     sample_transposer transposer;
     sample_fitter sample_fitting;
     column_fitter column_fitting;
@@ -89,14 +91,18 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     cut_replacer_t sut{syntax_replacing, record_replacing, steps, kept, kept};
 
     definition_t one = primitives.make_primitive(
-        "one", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, true); });
+        "one", 0, [](record&, size_t&, const columns& arguments) {
+            return bit_column::fill(arguments.row_count, true);
+        });
     definition_t zero = primitives.make_primitive(
-        "zero", 0, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, false); });
-    definition_t exclusive_or = primitives.make_primitive("xor", 2, [](record&, size_t&, const columns& arguments) {
+        "zero", 0, [](record&, size_t&, const columns& arguments) {
+            return bit_column::fill(arguments.row_count, false);
+        });
+    definition_t exclusive_or = primitives.make_primitive("xor", 2, [this](record&, size_t&, const columns& arguments) {
         bits_t outputs(arguments.row_count);
         for (size_t row = 0; row < arguments.row_count; ++row)
-            outputs[row] = arguments.bits[0][row] != arguments.bits[1][row];
-        return outputs;
+            outputs[row] = bit_reading.read_bit(arguments.bits[0], row) != bit_reading.read_bit(arguments.bits[1], row);
+        return bit_column::pack(outputs);
     });
     definition_t first = primitives.make_primitive(
         "first", 2, [](record&, size_t&, const columns& arguments) { return arguments.bits[0]; });
@@ -110,7 +116,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
         });
     definition_t apply_twice = primitives.make_primitive(
         "apply_twice", 2, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
-            const bits_t once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
+            const bit_column once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
             return apply_function(arguments.bits[0], owner, remaining_steps, once);
         });
 
@@ -122,24 +128,25 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
     // Splits the rows by their selector: `on_true` is called on the values of the rows where it holds, then
     // `on_false` on the others, each on its own rows alone and not at all if it has none (so its evaluation has fewer
     // rows than the caller's), and each row's bit goes back to its place. Both calls spend from the one counter.
-    bits_t apply_function(const bits_t& selectors, record& owner, size_t& remaining_steps, const bits_t& values) {
-        bits_t outputs(values.size());
+    bit_column apply_function(const bit_column& selectors, record& owner, size_t& remaining_steps,
+                              const bit_column& values) {
+        bits_t outputs(values.row_count);
         for (const bool selected : {true, false}) {
             std::vector<size_t> places;
-            columns chosen{.row_count = 0, .bits = {bits_t{}}};
-            for (size_t row = 0; row < values.size(); ++row) {
-                if (selectors[row] != selected) continue;
+            bits_t chosen_values;
+            for (size_t row = 0; row < values.row_count; ++row) {
+                if (bit_reading.read_bit(selectors, row) != selected) continue;
                 places.push_back(row);
-                chosen.bits.front().push_back(values[row]);
+                chosen_values.push_back(bit_reading.read_bit(values, row));
             }
             if (places.empty()) continue;
-            chosen.row_count = places.size();
+            const columns chosen{.row_count = places.size(), .bits = {bit_column::pack(chosen_values)}};
             const definition_t& applied = selected ? on_true : on_false;
-            const bits_t applied_outputs = applied->callable(owner, remaining_steps, chosen);
+            const bit_column applied_outputs = applied->callable(owner, remaining_steps, chosen);
             for (size_t index = 0; index < places.size(); ++index)
-                outputs[places[index]] = applied_outputs[index];
+                outputs[places[index]] = bit_reading.read_bit(applied_outputs, index);
         }
-        return outputs;
+        return bit_column::pack(outputs);
     }
     expression_t make_expression(size_t parameter_count) {
         return std::make_shared<expression>(
@@ -236,7 +243,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
         ASSERT_EQ(kept.get_records().size(), fresh.get_records().size());
         for (size_t index = 0; index < fresh.get_records().size(); ++index) {
             const record& kept_root = kept.get_records()[index];
-            EXPECT_EQ(kept_root.outputs.size(), samples.size());
+            EXPECT_EQ(kept_root.outputs.row_count, samples.size());
             EXPECT_EQ(kept.get_steps(kept_root), steps.count_steps(kept_root));
             EXPECT_EQ(kept.get_steps(kept_root), fresh.get_steps(fresh.get_records()[index]));
         }
@@ -259,7 +266,7 @@ struct CutReplacerIntegrationTest : public ::testing::Test {
                 auto kept_node = kept_evaluation.records.begin();
                 for (const auto& [id, fresh_node] : fresh_evaluation.records) {
                     ASSERT_EQ(kept_node->first, id);
-                    EXPECT_EQ(kept_node->second.outputs.size(), kept_evaluation.arguments.row_count);
+                    EXPECT_EQ(kept_node->second.outputs.row_count, kept_evaluation.arguments.row_count);
                     pending.emplace_back(&kept_node->second, &fresh_node);
                     ++kept_node;
                 }
@@ -301,12 +308,13 @@ TEST_F(CutReplacerIntegrationTest, ACutIsReplacedByACallToACandidateThatAgrees) 
     ASSERT_EQ(traced.rows.size(), 1u);
     EXPECT_EQ(traced.rows[0].interior_steps, 4u);
     EXPECT_EQ(traced.rows[0].seen.inputs,
-              (columns{.row_count = 3, .bits = {{true, false, true}, {true, false, true}}}));
-    EXPECT_EQ(traced.rows[0].seen.output, (bits_t{true, false, true}));
+              (columns{.row_count = 3, .bits = {bit_column::pack({true, false, true}),
+                                                bit_column::pack({true, false, true})}}));
+    EXPECT_EQ(traced.rows[0].seen.output, bit_column::pack({true, false, true}));
     std::optional<replacement> fitted = candidate_fitting.fit_candidate(traced, candidate);
     ASSERT_TRUE(fitted.has_value());
     ASSERT_EQ(fitted.value().rows.size(), 1u);
-    EXPECT_EQ(fitted.value().rows[0].call.outputs, (bits_t{true, false, true}));
+    EXPECT_EQ(fitted.value().rows[0].call.outputs, bit_column::pack({true, false, true}));
     const size_t slack_before = slack_sum();
     sut.replace_cut(std::move(fitted.value()));
 
@@ -334,7 +342,9 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatDisagreesOnOneRowIsRefusedAndNo
 
     // Always true: agrees on the two rows where x holds, not on the row where it does not.
     const definition_t candidate = primitives.make_primitive(
-        "candidate", 2, [](record&, size_t&, const columns& arguments) { return bits_t(arguments.row_count, true); });
+        "candidate", 2, [](record&, size_t&, const columns& arguments) {
+            return bit_column::fill(arguments.row_count, true);
+        });
     const traced_cut traced = reader.read_cut(cut{.expression = e.get(), .root = root, .frontier = {x}});
     EXPECT_FALSE(candidate_fitting.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(e->nodes.size(), 5u);
@@ -379,8 +389,8 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatAgreesOnOneSeenRowButNotTheOthe
     const definition_t candidate = definitions.make_definition("candidate", candidate_expression);
     const traced_cut traced = reader.read_cut(cut{.expression = e.get(), .root = flipped, .frontier = {}});
     ASSERT_EQ(traced.rows.size(), 1u);
-    EXPECT_EQ(traced.rows[0].seen.inputs, (columns{.row_count = 2, .bits = {{true, false}}}));
-    EXPECT_EQ(traced.rows[0].seen.output, (bits_t{false, true}));
+    EXPECT_EQ(traced.rows[0].seen.inputs, (columns{.row_count = 2, .bits = {bit_column::pack({true, false})}}));
+    EXPECT_EQ(traced.rows[0].seen.output, bit_column::pack({false, true}));
     EXPECT_FALSE(candidate_fitting.fit_candidate(traced, candidate).has_value());
     EXPECT_EQ(e->nodes.size(), 3u);
     expect_trace_is_fresh();
@@ -648,11 +658,11 @@ TEST_F(CutReplacerIntegrationTest, ACandidateThatFitsOnlyOnceTheEvaluationsItRan
     // The padding is paid once for all the rows, if any of them applies bump.
     const definition_t padded = primitives.make_primitive(
         "padded", 2, [this](record& owner, size_t& remaining_steps, const columns& arguments) {
-            const bits_t once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
-            const bits_t output = apply_function(arguments.bits[0], owner, remaining_steps, once);
+            const bit_column once = apply_function(arguments.bits[0], owner, remaining_steps, arguments.bits[1]);
+            const bit_column output = apply_function(arguments.bits[0], owner, remaining_steps, once);
             bool applies_bump = false;
-            for (const bool selector : arguments.bits[0])
-                applies_bump = applies_bump || selector;
+            for (size_t row = 0; row < arguments.row_count; ++row)
+                applies_bump = applies_bump || bit_reading.read_bit(arguments.bits[0], row);
             const size_t padding = applies_bump ? 3 : 0;
             for (size_t count = 0; count < padding; ++count)
                 one->callable(owner, remaining_steps, columns{.row_count = arguments.row_count, .bits = {}});
@@ -889,10 +899,12 @@ TEST_F(CutReplacerIntegrationTest, ACutInAHelperRunOnSomeRowsOfEachCallIsReplace
     const traced_cut traced =
         reader.read_cut(cut{.expression = increment_expression.get(), .root = flipped, .frontier = {y}});
     ASSERT_EQ(traced.rows.size(), 2u);
-    EXPECT_EQ(traced.rows[0].seen.inputs, (columns{.row_count = 2, .bits = {{true, true}, {true, true}}}));
-    EXPECT_EQ(traced.rows[0].seen.output, (bits_t{false, false}));
-    EXPECT_EQ(traced.rows[1].seen.inputs, (columns{.row_count = 1, .bits = {{false}, {false}}}));
-    EXPECT_EQ(traced.rows[1].seen.output, (bits_t{true}));
+    EXPECT_EQ(traced.rows[0].seen.inputs, (columns{.row_count = 2, .bits = {bit_column::pack({true, true}),
+                                                                            bit_column::pack({true, true})}}));
+    EXPECT_EQ(traced.rows[0].seen.output, bit_column::pack({false, false}));
+    EXPECT_EQ(traced.rows[1].seen.inputs, (columns{.row_count = 1, .bits = {bit_column::pack({false}),
+                                                                            bit_column::pack({false})}}));
+    EXPECT_EQ(traced.rows[1].seen.output, bit_column::pack({true}));
     std::optional<replacement> fitted = candidate_fitting.fit_candidate(traced, candidate);
     ASSERT_TRUE(fitted.has_value());
     const size_t slack_before = slack_sum();
