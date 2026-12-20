@@ -28,31 +28,45 @@ double read_setting(const char* name, double fallback) {
     return value == nullptr ? fallback : std::atof(value);
 }
 
-// How many bits are drawn for a row of the problem: four numbers to sort, six road lengths for "paths", else two
-// numbers.
-size_t count_drawn_bits(const std::string& problem, size_t width) {
-    return problem == "sort" ? 4 * width : problem == "paths" ? 6 * width : 2 * width;
+// How many cities a shortest-paths problem has: "paths" four, "paths5" five, and so on; 0 for any other problem.
+size_t count_cities(const std::string& problem) {
+    if (problem.rfind("paths", 0) != 0) return 0;
+    return problem == "paths" ? 4 : static_cast<size_t>(std::stoul(problem.substr(5)));
 }
 
-// The roads of "paths" in the order a row lists their lengths: (0,1), (0,2), (0,3), (1,2), (1,3), (2,3).
-constexpr std::array<std::array<size_t, 2>, 6> k_roads{{{0, 1}, {0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 3}}};
+// The roads between `cities` cities in the order a row lists their lengths: (0,1), (0,2), ..., (1,2), ...
+std::vector<std::array<size_t, 2>> list_roads(size_t cities) {
+    std::vector<std::array<size_t, 2>> roads;
+    for (size_t from = 0; from < cities; ++from)
+        for (size_t to = from + 1; to < cities; ++to) roads.push_back({from, to});
+    return roads;
+}
 
-// The shortest distances between every pair of the four cities of a "paths" row (Floyd-Warshall), in the order of
-// `k_roads`: every road is there, so none is longer than its road.
-std::vector<uint64_t> find_shortest_distances(uint64_t number, size_t width) {
+// How many bits are drawn for a row of the problem: four numbers to sort, one length per road for a shortest-paths
+// problem, else two numbers.
+size_t count_drawn_bits(const std::string& problem, size_t width) {
+    const size_t cities = count_cities(problem);
+    if (cities != 0) return list_roads(cities).size() * width;
+    return problem == "sort" ? 4 * width : 2 * width;
+}
+
+// The shortest distances between every pair of the `cities` cities of a shortest-paths row (Floyd-Warshall), in the
+// order of `list_roads`: every road is there, so none is longer than its road.
+std::vector<uint64_t> find_shortest_distances(uint64_t number, size_t width, size_t cities) {
     const uint64_t mask = (uint64_t{1} << width) - 1;
-    std::array<std::array<uint64_t, 4>, 4> distances{};
-    for (size_t road = 0; road < k_roads.size(); ++road) {
+    const std::vector<std::array<size_t, 2>> roads = list_roads(cities);
+    std::vector<std::vector<uint64_t>> distances(cities, std::vector<uint64_t>(cities, 0));
+    for (size_t road = 0; road < roads.size(); ++road) {
         const uint64_t length = (number >> (road * width)) & mask;
-        distances[k_roads[road][0]][k_roads[road][1]] = length;
-        distances[k_roads[road][1]][k_roads[road][0]] = length;
+        distances[roads[road][0]][roads[road][1]] = length;
+        distances[roads[road][1]][roads[road][0]] = length;
     }
-    for (size_t via = 0; via < 4; ++via)
-        for (size_t from = 0; from < 4; ++from)
-            for (size_t to = 0; to < 4; ++to)
+    for (size_t via = 0; via < cities; ++via)
+        for (size_t from = 0; from < cities; ++from)
+            for (size_t to = 0; to < cities; ++to)
                 distances[from][to] = std::min(distances[from][to], distances[from][via] + distances[via][to]);
     std::vector<uint64_t> shortest;
-    for (const std::array<size_t, 2>& road : k_roads) shortest.push_back(distances[road[0]][road[1]]);
+    for (const std::array<size_t, 2>& road : roads) shortest.push_back(distances[road[0]][road[1]]);
     return shortest;
 }
 
@@ -146,8 +160,8 @@ std::array<uint64_t, 3> make_perturbed_triple(uint64_t left, uint64_t right, siz
 
 // One row of the problem, least significant bit first. "add": the sum of two `width`-bit numbers, as `width + 1`
 // bits; "mul": their product, as `2 * width` bits; "absdiff": their distance |left - right|, as `width` bits;
-// "paths": six `width`-bit road lengths between four cities (`k_roads`), and the six shortest distances
-// (`find_shortest_distances`), `width` bits each; "sort": four `width`-bit numbers, the first in the lowest bits, and
+// "paths" (four cities), "paths5" (five), ...: one `width`-bit length per road between every two cities
+// (`list_roads`), and every shortest distance (`find_shortest_distances`), `width` bits each; "sort": four `width`-bit numbers, the first in the lowest bits, and
 // the same four sorted, smallest first, as `4 * width` bits; "mulrel": two `width`-bit numbers and a third of `2 *
 // width` bits (`make_triple`), and one bit, whether the first two multiply to the third; "mulflip": the same, with
 // the three numbers from `make_flipped_triple`; "mulmany": the same, from `make_perturbed_triple`.
@@ -173,12 +187,13 @@ sample make_row(uint64_t number, size_t width, const std::string& problem) {
         inputs.push_back(((number >> index) & 1) == 1);
     std::vector<uint64_t> results;
     size_t result_width = width;
-    if (problem == "paths") results = find_shortest_distances(number, width);
+    const size_t cities = count_cities(problem);
+    if (cities != 0) results = find_shortest_distances(number, width, cities);
     if (problem == "sort") {
         for (size_t place = 0; place < 4; ++place) results.push_back((number >> (place * width)) & mask);
         std::sort(results.begin(), results.end());
     }
-    if (problem != "sort" && problem != "paths") {
+    if (problem != "sort" && cities == 0) {
         const uint64_t left = number & mask;
         const uint64_t right = (number >> width) & mask;
         const bool multiplying = problem == "mul";
@@ -278,7 +293,7 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
     std::fflush(stdout);
 }
 
-// One search of the problem MANR_PROBLEM names ("add", the default, "mul", "absdiff", "paths", "sort", "mulrel",
+// One search of the problem MANR_PROBLEM names ("add", the default, "mul", "absdiff", "paths", "paths5", "sort", "mulrel",
 // "mulflip" or "mulmany"),
 // MANR_WIDTH bits a number, by the solver MANR_SOLVER names ("tree", "dag", "gutenberg": shared syntax whose cuts may
 // be rewired, MANR_WIRE_TEMPERATURE, MANR_MAX_DRAWN_WIRES and MANR_ADDED_WIRES, or "mercalli": shared syntax that also
@@ -405,6 +420,24 @@ TEST_F(RichterDagComparison, APathsRowIsEveryShortestDistanceThroughTheOtherCiti
     std::vector<bool> outputs;
     for (const uint64_t distance : expected)
         for (size_t bit = 0; bit < 3; ++bit) outputs.push_back(((distance >> bit) & 1) == 1);
+    EXPECT_EQ(shortest.outputs, outputs);
+}
+
+TEST_F(RichterDagComparison, AFiveCityPathsRowFindsRoutesThroughSeveralCities) {
+    // Roads on four bits, every one 15 but (0,1)=1, (1,2)=1, (2,3)=1, (3,4)=1: a chain, so 0 to 4 is 4 through 1, 2
+    // and 3, and any two cities are as far apart as they are along the chain.
+    const std::vector<std::array<size_t, 2>> roads{{0, 1}, {0, 2}, {0, 3}, {0, 4}, {1, 2},
+                                                   {1, 3}, {1, 4}, {2, 3}, {2, 4}, {3, 4}};
+    uint64_t number = 0;
+    for (size_t road = 0; road < roads.size(); ++road) {
+        const bool chained = roads[road][1] == roads[road][0] + 1;
+        number |= uint64_t{chained ? 1u : 15u} << (4 * road);
+    }
+    const sample shortest = make_row(number, 4, "paths5");
+    ASSERT_EQ(shortest.inputs.size(), 40u);
+    std::vector<bool> outputs;
+    for (const std::array<size_t, 2>& road : roads)
+        for (size_t bit = 0; bit < 4; ++bit) outputs.push_back((((road[1] - road[0]) >> bit) & 1) == 1);
     EXPECT_EQ(shortest.outputs, outputs);
 }
 
