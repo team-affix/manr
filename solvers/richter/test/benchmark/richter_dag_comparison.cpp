@@ -122,7 +122,7 @@ std::array<uint64_t, 3> make_perturbed_triple(uint64_t left, uint64_t right, siz
 }
 
 // One row of the problem, least significant bit first. "add": the sum of two `width`-bit numbers, as `width + 1`
-// bits; "mul": their product, as `2 * width` bits; "sort": four `width`-bit numbers, the first in the lowest bits, and
+// bits; "mul": their product, as `2 * width` bits; "absdiff": their distance |left - right|, as `width` bits; "sort": four `width`-bit numbers, the first in the lowest bits, and
 // the same four sorted, smallest first, as `4 * width` bits; "mulrel": two `width`-bit numbers and a third of `2 *
 // width` bits (`make_triple`), and one bit, whether the first two multiply to the third; "mulflip": the same, with
 // the three numbers from `make_flipped_triple`; "mulmany": the same, from `make_perturbed_triple`.
@@ -156,8 +156,10 @@ sample make_row(uint64_t number, size_t width, const std::string& problem) {
         const uint64_t left = number & mask;
         const uint64_t right = (number >> width) & mask;
         const bool multiplying = problem == "mul";
-        results.push_back(multiplying ? left * right : left + right);
-        result_width = multiplying ? 2 * width : width + 1;
+        const bool differencing = problem == "absdiff";
+        const uint64_t difference = left >= right ? left - right : right - left;
+        results.push_back(differencing ? difference : multiplying ? left * right : left + right);
+        result_width = differencing ? width : multiplying ? 2 * width : width + 1;
     }
     std::vector<bool> outputs;
     for (const uint64_t result : results)
@@ -250,7 +252,8 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
     std::fflush(stdout);
 }
 
-// One search of the problem MANR_PROBLEM names ("add", the default, "mul", "sort", "mulrel", "mulflip" or "mulmany"),
+// One search of the problem MANR_PROBLEM names ("add", the default, "mul", "absdiff", "sort", "mulrel", "mulflip" or
+// "mulmany"),
 // MANR_WIDTH bits a number, by the solver MANR_SOLVER names ("tree", "dag", "gutenberg": shared syntax whose cuts may
 // be rewired, MANR_WIRE_TEMPERATURE, MANR_MAX_DRAWN_WIRES and MANR_ADDED_WIRES, or "mercalli": shared syntax that also
 // decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep): MANR_ROWS training rows and MANR_HELD
@@ -362,6 +365,13 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     }
     richter_dag_runtime runtime(shown, dag_settings);
     run(runtime, held, "dag", rows, seed, seconds);
+}
+
+TEST_F(RichterDagComparison, AnAbsdiffRowIsTheDistanceBetweenTheTwoNumbers) {
+    // 3 and 5 on three bits: |3 - 5| = 2, as three bits.
+    const sample distance = make_row(3 + 5 * 8, 3, "absdiff");
+    EXPECT_EQ(distance.inputs, (std::vector<bool>{true, true, false, true, false, true}));
+    EXPECT_EQ(distance.outputs, (std::vector<bool>{false, true, false}));
 }
 
 TEST_F(RichterDagComparison, ARowIsTheSumOrTheProductLeastSignificantBitFirst) {
