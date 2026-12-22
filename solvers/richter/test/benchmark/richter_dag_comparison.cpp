@@ -20,6 +20,7 @@
 #include "runtime/richter_lehmann_runtime.hpp"
 #include "runtime/richter_milne_runtime.hpp"
 #include "runtime/richter_omori_runtime.hpp"
+#include "runtime/richter_wiechert_runtime.hpp"
 #include "runtime/richter_runtime.hpp"
 #include "value_objects/richter_dag_settings.hpp"
 #include "value_objects/richter_settings.hpp"
@@ -365,6 +366,24 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
             .added_wires = static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))};
         richter_omori_runtime runtime(shown, omori_settings);
         run(runtime, held, "omori", rows, seed, seconds);
+        std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
+        return;
+    }
+    if (solver == "wiechert") {
+        const richter_wiechert_settings wiechert_settings{
+            .gutenberg = {.dag = dag_settings,
+                          .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
+                          .max_drawn_wires =
+                              static_cast<size_t>(read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
+                          .added_wires =
+                              static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))},
+            .hot_temperature = read_setting("MANR_HOT_TEMPERATURE", 2.0),
+            .hot_growing_law_permille = static_cast<size_t>(read_setting("MANR_HOT_GROWING_PERMILLE", 200)),
+            .hot_moves = static_cast<size_t>(read_setting("MANR_HOT_MOVES", 20000)),
+            .cooling_moves = static_cast<size_t>(read_setting("MANR_COOLING_MOVES", 30000)),
+            .decay_permille = static_cast<size_t>(read_setting("MANR_DECAY_PERMILLE", 800))};
+        richter_wiechert_runtime runtime(shown, wiechert_settings);
+        run(runtime, held, "wiechert", rows, seed, seconds);
         std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
         return;
     }
