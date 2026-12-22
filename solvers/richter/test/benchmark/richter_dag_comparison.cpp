@@ -18,6 +18,7 @@
 #include "runtime/richter_gutenberg_runtime.hpp"
 #include "runtime/richter_kanamori_runtime.hpp"
 #include "runtime/richter_lehmann_runtime.hpp"
+#include "runtime/richter_mallet_runtime.hpp"
 #include "runtime/richter_milne_runtime.hpp"
 #include "runtime/richter_omori_runtime.hpp"
 #include "runtime/richter_wiechert_runtime.hpp"
@@ -384,6 +385,21 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
             .decay_permille = static_cast<size_t>(read_setting("MANR_DECAY_PERMILLE", 800))};
         richter_wiechert_runtime runtime(shown, wiechert_settings);
         run(runtime, held, "wiechert", rows, seed, seconds);
+        std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
+        return;
+    }
+    if (solver == "mallet") {
+        const richter_mallet_settings mallet_settings{
+            .gutenberg = {.dag = dag_settings,
+                          .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
+                          .max_drawn_wires =
+                              static_cast<size_t>(read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
+                          .added_wires =
+                              static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))},
+            .deliberate_cuts =
+                static_cast<size_t>(read_setting("MANR_DELIBERATE_CUTS", k_core_default_deliberate_cuts))};
+        richter_mallet_runtime runtime(shown, mallet_settings);
+        run(runtime, held, "mallet", rows, seed, seconds);
         std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
         return;
     }
