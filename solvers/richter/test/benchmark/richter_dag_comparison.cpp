@@ -173,7 +173,8 @@ sample make_row(uint64_t number, size_t width, const std::string& problem) {
     return sample{.inputs = std::move(inputs), .outputs = std::move(outputs)};
 }
 
-// The settings both searches run with.
+// The settings both searches run with. A cut's root is drawn as likely as the nodes below it, up to
+// MANR_CUT_MAX_ROOT_WEIGHT (16 unless set).
 richter_settings make_settings(size_t seed) {
     return richter_settings{.seed = seed,
                             .law_permille = k_core_default_law_permille,
@@ -186,7 +187,7 @@ richter_settings make_settings(size_t seed) {
                             .max_wirings = k_boolean_default_max_wirings,
                             .random_terms = k_boolean_default_random_terms,
                             .random_term_children_permille = 500,
-                            .cut_max_root_weight = 16,
+                            .cut_max_root_weight = static_cast<size_t>(read_setting("MANR_CUT_MAX_ROOT_WEIGHT", 16)),
                             .cut_whole_subtree_permille = 50,
                             .cut_stop_permille = 500,
                             .cut_child_mean_permille = 1500,
