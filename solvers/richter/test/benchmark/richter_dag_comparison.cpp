@@ -18,6 +18,7 @@
 #include "runtime/richter_gutenberg_runtime.hpp"
 #include "runtime/richter_kanamori_runtime.hpp"
 #include "runtime/richter_lehmann_runtime.hpp"
+#include "runtime/richter_milne_runtime.hpp"
 #include "runtime/richter_omori_runtime.hpp"
 #include "runtime/richter_runtime.hpp"
 #include "value_objects/richter_dag_settings.hpp"
@@ -256,16 +257,16 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
 // One search of the problem MANR_PROBLEM names ("add", the default, "mul", "sort", "mulrel", "mulflip" or "mulmany"),
 // MANR_WIDTH bits a number, by the solver MANR_SOLVER names ("tree", "dag", "gutenberg": shared syntax whose cuts may
 // be rewired, MANR_WIRE_TEMPERATURE, MANR_MAX_DRAWN_WIRES and MANR_ADDED_WIRES, "kanamori": the same with `maj`, `xor3`
-// and `mux` among the primitives, "lehmann": Kanamori that also proposes the smallest wire sets, "omori": Kanamori
-// from a start model built one output at a time on minimum reducts, or "mercalli": shared syntax that also
-// decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep): MANR_ROWS training rows and MANR_HELD held-out rows (2,000 unless set), drawn apart
-// from them by MANR_SEED, searched for MANR_SECONDS of search time under MANR_BUDGET steps a row. A snapshot is printed
-// (and the models saved) at the start and after every minute of search, the time it takes left out. Last comes one
-// line: the solver, rows, seed, iterations, seconds, peak memory in KiB, start and final size, held-out bit and row
-// accuracy, and a string with one character per held-out row, 1 where the whole row is right, for a paired test. When
-// MANR_ITERATIONS is set (and not 0), the search instead stops after that many iterations, however long they take, and
-// a line SIZES lists the model's size after each one: two builds that must make the same moves are compared by it, and
-// by the models saved.
+// and `mux` among the primitives, "lehmann": Kanamori that also proposes the smallest wire sets, "milne": the same
+// among the most informative wires, "omori": Kanamori from a start model built one output at a time on minimum reducts,
+// or "mercalli": shared syntax that also decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep):
+// MANR_ROWS training rows and MANR_HELD held-out rows (2,000 unless set), drawn apart from them by MANR_SEED, searched
+// for MANR_SECONDS of search time under MANR_BUDGET steps a row. A snapshot is printed (and the models saved) at the
+// start and after every minute of search, the time it takes left out. Last comes one line: the solver, rows, seed,
+// iterations, seconds, peak memory in KiB, start and final size, held-out bit and row accuracy, and a string with one
+// character per held-out row, 1 where the whole row is right, for a paired test. When MANR_ITERATIONS is set (and not
+// 0), the search instead stops after that many iterations, however long they take, and a line SIZES lists the model's
+// size after each one: two builds that must make the same moves are compared by it, and by the models saved.
 template<typename IRuntime>
 void run(IRuntime& runtime, const std::vector<sample>& held, const char* solver,
          size_t rows, size_t seed, double seconds) {
@@ -388,6 +389,18 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
             .added_wires = static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))};
         richter_lehmann_runtime runtime(shown, lehmann_settings);
         run(runtime, held, "lehmann", rows, seed, seconds);
+        std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
+        return;
+    }
+    if (solver == "milne") {
+        const richter_gutenberg_settings milne_settings{
+            .dag = dag_settings,
+            .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
+            .max_drawn_wires =
+                static_cast<size_t>(read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
+            .added_wires = static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))};
+        richter_milne_runtime runtime(shown, milne_settings);
+        run(runtime, held, "milne", rows, seed, seconds);
         std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
         return;
     }

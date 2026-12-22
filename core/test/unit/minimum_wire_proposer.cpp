@@ -18,6 +18,11 @@ using wires_t = std::vector<node_id>;
 using proposals_t = std::vector<wires_t>;
 using reduct_t = std::optional<std::vector<size_t>>;
 
+struct MockRankWires {
+    MOCK_METHOD(std::vector<size_t>, rank_wires,
+                (const std::vector<const bit_column*>&, const std::vector<const bit_column*>&, const bit_column&, size_t),
+                (const));
+};
 struct MockFindReduct {
     MOCK_METHOD(reduct_t, find_reduct, (const std::vector<const bit_column*>&, const bit_column&, size_t, size_t),
                 (const));
@@ -25,10 +30,11 @@ struct MockFindReduct {
 
 // One evaluation of three rows with nodes 10 to 40 and one argument; the cut gave `output` there. Candidates 10 to 40,
 // the current wire 20. Sets have at most two wires, the pool holds three, and a search tries at most 7 wires. By
-// default no set is found.
+// default no set is found, and the ranker ranks the others newest first.
 struct MinimumWireProposerTest : public ::testing::Test {
+    NiceMock<MockRankWires> rank_wires;
     NiceMock<MockFindReduct> find_reduct;
-    minimum_wire_proposer<NiceMock<MockFindReduct>> sut{find_reduct, 2, 3, 7};
+    minimum_wire_proposer<NiceMock<MockRankWires>, NiceMock<MockFindReduct>> sut{rank_wires, find_reduct, 2, 3, 7};
 
     const bit_column output = bit_column::pack({true, false, true});
     evaluation evaluated;
@@ -45,6 +51,14 @@ struct MinimumWireProposerTest : public ::testing::Test {
         rows.push_back(cut_row{.evaluation = &evaluated, .trace_record = nullptr,
                                .seen = example_columns{.inputs = {}, .output = output}, .interior_steps = 0});
         ON_CALL(find_reduct, find_reduct(_, _, _, _)).WillByDefault(Return(reduct_t()));
+        ON_CALL(rank_wires, rank_wires(_, _, _, _))
+            .WillByDefault([](const std::vector<const bit_column*>&, const std::vector<const bit_column*>& ranked,
+                              const bit_column&, size_t count) {
+                std::vector<size_t> order;
+                for (size_t index = ranked.size(); index > 0 && order.size() < count; --index)
+                    order.push_back(index - 1);
+                return order;
+            });
     }
     // The columns a search is handed, by value.
     static std::vector<bit_column> read_pool(const std::vector<const bit_column*>& pool) {
@@ -65,11 +79,11 @@ TEST_F(MinimumWireProposerTest, ProposesTheFirstSetFoundTryingSmallerSetsFirst) 
         EXPECT_CALL(find_reduct, find_reduct(_, Eq(output), 2, 7))
             .WillOnce(Return(reduct_t(std::vector<size_t>{0, 2})));
     }
-    // The pool: the current wire, then the newest other candidates.
+    // The pool: the current wire, then the other candidates as ranked.
     EXPECT_EQ(sut.propose_wires(request), (proposals_t{{20, 30}}));
 }
 
-TEST_F(MinimumWireProposerTest, PoolsTheCurrentWiresThenTheNewestCandidatesUpToThePoolSize) {
+TEST_F(MinimumWireProposerTest, PoolsTheCurrentWiresThenTheRankedCandidatesUpToThePoolSize) {
     std::vector<bit_column> pooled;
     ON_CALL(find_reduct, find_reduct(_, _, 0, _))
         .WillByDefault([&](const std::vector<const bit_column*>& pool, const bit_column&, size_t, size_t) {
@@ -92,6 +106,29 @@ TEST_F(MinimumWireProposerTest, ReadsTheArgumentsLastWhenTheCutDoesAndLeavesThem
     EXPECT_EQ(sut.propose_wires(request), (proposals_t{{40}}));
     ASSERT_EQ(pooled.size(), 4u);
     EXPECT_EQ(pooled.back(), evaluated.arguments.bits.front());
+}
+
+TEST_F(MinimumWireProposerTest, RanksTheOtherCandidatesGivenTheCurrentWiresAndArgumentsToFillThePool) {
+    request.reads_arguments = true;
+    const std::vector<bit_column> given{evaluated.records.at(20).outputs, evaluated.arguments.bits.front()};
+    const std::vector<bit_column> others{evaluated.records.at(10).outputs, evaluated.records.at(30).outputs,
+                                         evaluated.records.at(40).outputs};
+    EXPECT_CALL(rank_wires, rank_wires(_, _, Eq(output), 2))
+        .WillOnce([&](const std::vector<const bit_column*>& known, const std::vector<const bit_column*>& ranked,
+                      const bit_column&, size_t) {
+            EXPECT_EQ(read_pool(known), given);
+            EXPECT_EQ(read_pool(ranked), others);
+            return std::vector<size_t>{0, 2};
+        });
+    std::vector<bit_column> pooled;
+    ON_CALL(find_reduct, find_reduct(_, _, 0, _))
+        .WillByDefault([&](const std::vector<const bit_column*>& pool, const bit_column&, size_t, size_t) {
+            pooled = read_pool(pool);
+            return reduct_t();
+        });
+    sut.propose_wires(request);
+    EXPECT_EQ(pooled, (std::vector<bit_column>{evaluated.records.at(20).outputs, evaluated.records.at(10).outputs,
+                                               evaluated.records.at(40).outputs, evaluated.arguments.bits.front()}));
 }
 
 TEST_F(MinimumWireProposerTest, ProposesTheEmptySetForAConstantOutput) {
