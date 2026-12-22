@@ -1,0 +1,27 @@
+#ifndef RICHTER_LEHMANN_MANIFEST_HPP
+#define RICHTER_LEHMANN_MANIFEST_HPP
+
+#include "infrastructure/minimum_reduct_finder.hpp"
+#include "infrastructure/wire_proposer_eraser.hpp"
+#include "proposers/minimum_wire_proposer.hpp"
+#include "value_objects/richter_gutenberg_settings.hpp"
+#include "value_objects/richter_kanamori_manifest.hpp"
+
+// Lehmann: Kanamori, unchanged, with one more wire proposer for its search: the smallest set of wires that determines
+// a cut's output, searched by size among the cut's current wires and the newest candidates, where the random and
+// extending proposers trim a large set one wire at a time and so may keep wires that only tell the rows apart. The
+// start model is Kanamori's own. Constituents are declared in dependency order.
+struct richter_lehmann_manifest {
+    struct minimum_wire_proposer_t : minimum_wire_proposer<minimum_reduct_finder> {
+        using minimum_wire_proposer<minimum_reduct_finder>::minimum_wire_proposer;
+    };
+
+    richter_lehmann_manifest(const richter_gutenberg_settings& settings);
+
+    richter_kanamori_manifest kanamori_;
+    minimum_reduct_finder minimum_reduct_finder_;
+    minimum_wire_proposer_t minimum_wire_proposer_;
+    wire_proposer_eraser<minimum_wire_proposer_t> minimum_eraser_;
+};
+
+#endif
