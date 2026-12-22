@@ -17,6 +17,7 @@
 #include "runtime/richter_mercalli_runtime.hpp"
 #include "runtime/richter_gutenberg_runtime.hpp"
 #include "runtime/richter_kanamori_runtime.hpp"
+#include "runtime/richter_omori_runtime.hpp"
 #include "runtime/richter_runtime.hpp"
 #include "value_objects/richter_dag_settings.hpp"
 #include "value_objects/richter_settings.hpp"
@@ -349,6 +350,18 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
             .added_wires = static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))};
         richter_gutenberg_runtime runtime(shown, gutenberg_settings);
         run(runtime, held, "gutenberg", rows, seed, seconds);
+        std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
+        return;
+    }
+    if (solver == "omori") {
+        const richter_gutenberg_settings omori_settings{
+            .dag = dag_settings,
+            .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
+            .max_drawn_wires =
+                static_cast<size_t>(read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
+            .added_wires = static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))};
+        richter_omori_runtime runtime(shown, omori_settings);
+        run(runtime, held, "omori", rows, seed, seconds);
         std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
         return;
     }
