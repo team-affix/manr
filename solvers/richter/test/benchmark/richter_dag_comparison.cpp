@@ -405,7 +405,7 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
         return;
     }
     if (solver == "oldham") {
-        const richter_oldham_settings oldham_settings{
+        const richter_mallet_settings oldham_settings{
             .gutenberg = {.dag = dag_settings,
                           .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
                           .max_drawn_wires =
