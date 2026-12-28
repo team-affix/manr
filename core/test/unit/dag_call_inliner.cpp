@@ -94,10 +94,10 @@ struct DagCallInlinerTest : public ::testing::Test {
         model.nodes.emplace(1, node{.content = node::param{.index = 0}});
         model.nodes.emplace(5, node{.content = node::param{.index = 1}});
         model.nodes.emplace(2, node{.content = node::call{.definition = h, .children = {1, 5}}});
-        record call{.outputs = {true}, .steps = 1, .evaluations = {}};
+        record call{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}};
         call.evaluations.push_back(std::make_unique<evaluation>(
             evaluation{.expression = body, .arguments = {}, .records = {}, .owners = {}}));
-        call.evaluations.front()->records.emplace(12, record{.outputs = {true}, .steps = 1, .evaluations = {}});
+        call.evaluations.front()->records.emplace(12, record{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}});
         evaluated.records.emplace(2, std::move(call));
         ON_CALL(list_evaluations, list_evaluations(_))
             .WillByDefault(Return(std::vector<std::pair<evaluation*, record*>>{{&evaluated, &root}}));

@@ -79,10 +79,10 @@ struct DagCutReplacerTest : public ::testing::Test {
     std::vector<dag_input> inputs{dag_input{.source = node::param{.index = 0}}};
 
     replacement make_replacement() {
-        record call{.outputs = {true}, .steps = 1, .evaluations = {}};
+        record call{.outputs = bit_column::pack({true}), .steps = 1, .evaluations = {}};
         call.evaluations.push_back(std::make_unique<evaluation>(
             evaluation{.expression = body, .arguments = {}, .records = {}, .owners = {}}));
-        call.evaluations.front()->records.emplace(3, record{.outputs = {true}, .steps = 4, .evaluations = {}});
+        call.evaluations.front()->records.emplace(3, record{.outputs = bit_column::pack({true}), .steps = 4, .evaluations = {}});
         replacement made{.cut = cut{.expression = &model, .root = 7, .frontier = {}},
                          .region = cut_region{.interior = {7, 6}, .edges = {}, .reads_arguments = true},
                          .candidate = candidate,

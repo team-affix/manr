@@ -7,3 +7,6 @@
 [submodule "boost_config"]
 	path = boost_config
 	url = https://github.com/boostorg/config.git
+[submodule "mcts"]
+	path = mcts
+	url = https://github.com/team-affix/mcts
