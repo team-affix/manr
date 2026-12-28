@@ -1,22 +1,21 @@
 #ifndef EPISODE_RUNNER_HPP
 #define EPISODE_RUNNER_HPP
 
-#include <algorithm>
 #include <cstddef>
 #include "value_objects/function_definition.hpp"
 #include "debug_assert.hpp"
 
 // Runs one episode of a search on a model: the model is put back as it was at the root, then moved on one move at a
 // time, as many moves as the episode allows, and the episode is ended. Its size is told, and the model recorded, once
-// it is restored and after every move. The first episode allows `first_moves` moves, and every `episodes_per_move`
-// episodes one more, up to `most_moves`: the episodes grow deeper as the search goes on. Whatever chooses the moves is
-// not this runner's to know.
+// it is restored and after every move. The first `episodes_per_increment` episodes allow `move_increment` moves, the
+// next as many twice that, and so on: the episodes grow deeper as the search goes on, by the same number of moves
+// every so many episodes. Whatever chooses the moves is not this runner's to know.
 template<typename IRestoreModel, typename IRefreshVocabulary, typename IPerturbModel, typename IGetNodeCount,
          typename IAddSize, typename IRecordModel, typename IEndEpisode>
 struct episode_runner {
     episode_runner(IRestoreModel& restore_model, IRefreshVocabulary& refresh_vocabulary, IPerturbModel& perturb_model,
                    IGetNodeCount& get_node_count, IAddSize& add_size, IRecordModel& record_model,
-                   IEndEpisode& end_episode, size_t first_moves, size_t episodes_per_move, size_t most_moves);
+                   IEndEpisode& end_episode, size_t move_increment, size_t episodes_per_increment);
     void run_episode(const function_definition& model);
 private:
     void tell_size(const function_definition& model);
@@ -27,9 +26,8 @@ private:
     IAddSize& add_size_;
     IRecordModel& record_model_;
     IEndEpisode& end_episode_;
-    size_t first_moves_;
-    size_t episodes_per_move_;
-    size_t most_moves_;
+    size_t move_increment_;
+    size_t episodes_per_increment_;
     size_t episodes_;
 };
 
@@ -43,8 +41,8 @@ private:
 EPISODE_RUNNER_TEMPLATE
 EPISODE_RUNNER::episode_runner(IRestoreModel& restore_model, IRefreshVocabulary& refresh_vocabulary,
                                IPerturbModel& perturb_model, IGetNodeCount& get_node_count, IAddSize& add_size,
-                               IRecordModel& record_model, IEndEpisode& end_episode, size_t first_moves,
-                               size_t episodes_per_move, size_t most_moves)
+                               IRecordModel& record_model, IEndEpisode& end_episode, size_t move_increment,
+                               size_t episodes_per_increment)
     : restore_model_(restore_model)
     , refresh_vocabulary_(refresh_vocabulary)
     , perturb_model_(perturb_model)
@@ -52,15 +50,14 @@ EPISODE_RUNNER::episode_runner(IRestoreModel& restore_model, IRefreshVocabulary&
     , add_size_(add_size)
     , record_model_(record_model)
     , end_episode_(end_episode)
-    , first_moves_(first_moves)
-    , episodes_per_move_(episodes_per_move)
-    , most_moves_(most_moves)
+    , move_increment_(move_increment)
+    , episodes_per_increment_(episodes_per_increment)
     , episodes_(0) {}
 
 EPISODE_RUNNER_TEMPLATE
 void EPISODE_RUNNER::run_episode(const function_definition& model) {
-    DEBUG_ASSERT(episodes_per_move_ > 0);
-    const size_t moves = std::min(most_moves_, first_moves_ + episodes_ / episodes_per_move_);
+    DEBUG_ASSERT(episodes_per_increment_ > 0);
+    const size_t moves = move_increment_ * (1 + episodes_ / episodes_per_increment_);
     ++episodes_;
     restore_model_.restore_model(model);
     tell_size(model);

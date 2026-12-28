@@ -39,7 +39,7 @@ using runner_t = episode_runner<NiceMock<MockRestoreModel>, NiceMock<MockRefresh
                                 NiceMock<MockPerturbModel>, NiceMock<MockGetNodeCount>, NiceMock<MockAddSize>,
                                 NiceMock<MockRecordModel>, NiceMock<MockEndEpisode>>;
 
-// The first episode allows 2 moves, one more every 3 episodes, up to 3.
+// Episodes allow 2 moves more every 3 episodes, 2 at first.
 struct EpisodeRunnerTest : public ::testing::Test {
     NiceMock<MockRestoreModel> restore_model;
     NiceMock<MockRefreshVocabulary> refresh_vocabulary;
@@ -49,7 +49,7 @@ struct EpisodeRunnerTest : public ::testing::Test {
     NiceMock<MockRecordModel> record_model;
     NiceMock<MockEndEpisode> end_episode;
     runner_t sut{restore_model, refresh_vocabulary, perturb_model, get_node_count, add_size, record_model,
-                 end_episode,   2,                  3,             3};
+                 end_episode,   2,                  3};
     function_definition model{.name = "model", .parameter_count = 1, .callable = {},
                               .expression = std::make_shared<expression>(
                                   expression{.parameter_count = 1, .roots = {}, .nodes = {}})};
@@ -75,8 +75,8 @@ TEST_F(EpisodeRunnerTest, TheModelIsRestoredThenMovedTheMovesAllowedThenTheEpiso
     sut.run_episode(model);
 }
 
-TEST_F(EpisodeRunnerTest, EpisodesGrowOneMoveDeeperEveryFewEpisodesUpToTheMost) {
-    EXPECT_CALL(perturb_model, perturb_model(_)).Times(2 + 2 + 2 + 3 + 3 + 3 + 3);
+TEST_F(EpisodeRunnerTest, EpisodesGrowByTheIncrementEveryFewEpisodes) {
+    EXPECT_CALL(perturb_model, perturb_model(_)).Times(2 + 2 + 2 + 4 + 4 + 4 + 6);
     for (size_t episode = 0; episode < 7; ++episode)
         sut.run_episode(model);
 }

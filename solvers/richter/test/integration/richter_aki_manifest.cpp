@@ -57,9 +57,8 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
                                                                                 .widening_constant = 1.0,
                                                                                 .widening_exponent = 0.5,
                                                                                 .commit_visits = 8},
-                                    .first_moves = first_moves,
-                                    .episodes_per_move = 4,
-                                    .most_moves = first_moves + 3};
+                                    .move_increment = first_moves,
+                                    .episodes_per_increment = 8};
     }
 
     // Registers the minimum, random and extending proposers, as the runtime does.

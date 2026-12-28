@@ -52,5 +52,5 @@ richter_aki_manifest::richter_aki_manifest(const richter_aki_settings& settings,
                            oldham_.mallet_.kanamori_.gutenberg_.dag_.model_printer_, model_copier_, best_model_)
     , episode_runner_(model_restorer_, vocabulary_refresher_, model_perturber_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_, monte_carlo_.sizes_,
-                      best_model_recorder_, monte_carlo_.ender_, settings.first_moves, settings.episodes_per_move,
-                      settings.most_moves) {}
+                      best_model_recorder_, monte_carlo_.ender_, settings.move_increment,
+                      settings.episodes_per_increment) {}
