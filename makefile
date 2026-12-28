@@ -14,7 +14,7 @@ PACKAGE_INCLUDES = $(addprefix -I,$(sort $(wildcard modules/*/hpp solvers/*/hpp)
 # A braced list of bits put where a bit_column goes, `.output = {true}`, would quietly fill its row count and leave its
 # words empty: a missing field initializer is an error.
 CXXFLAGS = -std=c++20 -Wall -Wextra -Werror=missing-field-initializers -I. -Icore/hpp $(PACKAGE_INCLUDES) \
-           -Imultiprecision/include -Iboost_config/include $(DEPFLAGS)
+           -Imultiprecision/include -Iboost_config/include -Imcts/core/hpp $(DEPFLAGS)
 
 DEBUG_CXXFLAGS      = -DDEBUG -g
 DEBUG_FAST_CXXFLAGS = -DDEBUG -g -O3
