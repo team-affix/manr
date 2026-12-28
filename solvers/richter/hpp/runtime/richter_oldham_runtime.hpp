@@ -10,7 +10,7 @@
 #include "value_objects/registered_synthesizer.hpp"
 #include "value_objects/registered_wire_proposer.hpp"
 #include "value_objects/richter_oldham_manifest.hpp"
-#include "value_objects/richter_mallet_settings.hpp"
+#include "value_objects/richter_oldham_settings.hpp"
 #include "value_objects/sample.hpp"
 
 // Oldham, Mallet with the minimum wire proposer drawing on the most informative candidates, as a caller drives it:
@@ -20,7 +20,7 @@
 // limit of 0). A synthesizer or a wire proposer registered before starting is tried with the solver's own; it must stay
 // alive while the runtime does.
 struct richter_oldham_runtime {
-    richter_oldham_runtime(std::vector<sample> samples, const richter_mallet_settings& settings);
+    richter_oldham_runtime(std::vector<sample> samples, const richter_oldham_settings& settings);
     void add_synthesizer(registered_synthesizer added);
     void add_wire_proposer(registered_wire_proposer added);
     bool start();

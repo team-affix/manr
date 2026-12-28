@@ -4,18 +4,18 @@
 #include "debug_assert.hpp"
 
 richter_oldham_runtime::richter_oldham_runtime(std::vector<sample> samples,
-                                                 const richter_mallet_settings& settings)
+                                                 const richter_oldham_settings& settings)
     : samples_(std::move(samples))
     , manifest_(settings)
     , model_(nullptr)
-    , budget_(settings.gutenberg.dag.richter.budget) {
+    , budget_(settings.mallet.gutenberg.dag.richter.budget) {
     manifest_.mallet_.kanamori_.gutenberg_.wire_proposer_registry_.add_proposer(
         manifest_.minimum_eraser_.erase_proposer(manifest_.minimum_wire_proposer_));
-    if (settings.gutenberg.max_drawn_wires > 0)
+    if (settings.mallet.gutenberg.max_drawn_wires > 0)
         manifest_.mallet_.kanamori_.gutenberg_.wire_proposer_registry_.add_proposer(
             manifest_.mallet_.kanamori_.gutenberg_.random_eraser_.erase_proposer(
                 manifest_.mallet_.kanamori_.gutenberg_.random_wire_proposer_));
-    if (settings.gutenberg.added_wires > 0)
+    if (settings.mallet.gutenberg.added_wires > 0)
         manifest_.mallet_.kanamori_.gutenberg_.wire_proposer_registry_.add_proposer(
             manifest_.mallet_.kanamori_.gutenberg_.extending_eraser_.erase_proposer(
                 manifest_.mallet_.kanamori_.gutenberg_.extending_wire_proposer_));

@@ -454,15 +454,19 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
         return;
     }
     if (solver == "oldham") {
-        const richter_mallet_settings oldham_settings{
-            .gutenberg = {.dag = dag_settings,
+        const richter_oldham_settings oldham_settings{
+            .mallet = {.gutenberg = {.dag = dag_settings,
                           .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
                           .max_drawn_wires =
                               static_cast<size_t>(read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
                           .added_wires =
                               static_cast<size_t>(read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))},
             .deliberate_cuts =
-                static_cast<size_t>(read_setting("MANR_DELIBERATE_CUTS", k_core_default_deliberate_cuts))};
+                static_cast<size_t>(read_setting("MANR_DELIBERATE_CUTS", k_core_default_deliberate_cuts))},
+            .max_wire_set_size = static_cast<size_t>(read_setting("MANR_MAX_WIRE_SET_SIZE", k_core_default_max_wire_set_size)),
+            .wire_pool_size = static_cast<size_t>(read_setting("MANR_WIRE_POOL_SIZE", k_core_default_wire_pool_size)),
+            .max_wire_set_tries =
+                static_cast<size_t>(read_setting("MANR_MAX_WIRE_SET_TRIES", k_core_default_max_wire_set_tries))};
         richter_oldham_runtime runtime(shown, oldham_settings);
         run(runtime, held, "oldham", rows, seed, seconds);
         std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
@@ -470,7 +474,7 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     }
     if (solver == "aki") {
         const richter_aki_settings aki_settings{
-            .mallet = {.gutenberg = {.dag = dag_settings,
+            .oldham = {.mallet = {.gutenberg = {.dag = dag_settings,
                                      .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
                                      .max_drawn_wires = static_cast<size_t>(
                                          read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
@@ -478,6 +482,12 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
                                          read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))},
                        .deliberate_cuts = static_cast<size_t>(
                            read_setting("MANR_DELIBERATE_CUTS", k_core_default_deliberate_cuts))},
+                       .max_wire_set_size =
+                           static_cast<size_t>(read_setting("MANR_MAX_WIRE_SET_SIZE", k_core_default_max_wire_set_size)),
+                       .wire_pool_size =
+                           static_cast<size_t>(read_setting("MANR_WIRE_POOL_SIZE", k_core_default_wire_pool_size)),
+                       .max_wire_set_tries = static_cast<size_t>(
+                           read_setting("MANR_MAX_WIRE_SET_TRIES", k_core_default_max_wire_set_tries))},
             .monte_carlo = {.seed = seed + 1000003,
                             .exploration_constant = read_setting("MANR_EXPLORATION", 1.0),
                             .best_weight = read_setting("MANR_BEST_WEIGHT", 0.5),

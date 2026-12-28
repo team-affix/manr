@@ -257,7 +257,11 @@ struct RichterOldhamManifestIntegrationTest : public ::testing::Test {
     // after each iteration.
     static search_record check_search(const std::vector<sample>& samples, const richter_mallet_settings& settings,
                                       size_t iterations) {
-        richter_oldham_manifest manifest(settings);
+        richter_oldham_manifest manifest(richter_oldham_settings{
+            .mallet = settings,
+            .max_wire_set_size = k_core_default_max_wire_set_size,
+            .wire_pool_size = k_core_default_wire_pool_size,
+            .max_wire_set_tries = k_core_default_max_wire_set_tries});
         register_proposers(manifest);
         richter_dag_manifest& dag = manifest.mallet_.kanamori_.gutenberg_.dag_;
         search_record record{.new_primitive_calls = 0, .best_size = 0, .start_size = 0};

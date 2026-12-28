@@ -1,7 +1,7 @@
 #include "value_objects/richter_aki_manifest.hpp"
 
 richter_aki_manifest::richter_aki_manifest(const richter_aki_settings& settings, const std::vector<sample>& samples)
-    : oldham_(settings.mallet)
+    : oldham_(settings.oldham)
     , monte_carlo_(settings.monte_carlo)
     , chooser_(monte_carlo_.chooser_, monte_carlo_.cursor_, oldham_.mallet_.kanamori_.gutenberg_.dag_.random_source_)
     , inlining_perturber_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
@@ -31,16 +31,16 @@ richter_aki_manifest::richter_aki_manifest(const richter_aki_settings& settings,
                        oldham_.mallet_.kanamori_.gutenberg_.dag_.move_acceptor_,
                        oldham_.mallet_.kanamori_.gutenberg_.dag_.node_merger_, chooser_)
     , model_perturber_(chooser_, law_perturber_, helper_perturber_, merge_perturber_,
-                       oldham_.mallet_.deliberate_synthesis_perturber_, settings.mallet.gutenberg.dag.richter.law_permille,
-                       settings.mallet.gutenberg.dag.richter.helper_permille,
-                       settings.mallet.gutenberg.dag.merge_permille)
+                       oldham_.mallet_.deliberate_synthesis_perturber_, settings.oldham.mallet.gutenberg.dag.richter.law_permille,
+                       settings.oldham.mallet.gutenberg.dag.richter.helper_permille,
+                       settings.oldham.mallet.gutenberg.dag.merge_permille)
     , root_model_store_()
     , model_restorer_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.column_store_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_index_, root_model_store_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.model_tracer_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.model_indexer_, samples,
-                      settings.mallet.gutenberg.dag.richter.budget)
+                      settings.oldham.mallet.gutenberg.dag.richter.budget)
     , vocabulary_refresher_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
                             oldham_.mallet_.kanamori_.gutenberg_.dag_.vocabulary_store_,
                             oldham_.mallet_.kanamori_.primitives_)

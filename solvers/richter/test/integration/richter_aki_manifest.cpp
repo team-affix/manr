@@ -50,7 +50,10 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
         mallet.gutenberg.dag.richter.law_permille = 150;
         mallet.gutenberg.dag.richter.helper_permille = 100;
         mallet.gutenberg.dag.merge_permille = 100;
-        return richter_aki_settings{.mallet = mallet,
+        return richter_aki_settings{.oldham = {.mallet = mallet,
+                                               .max_wire_set_size = k_core_default_max_wire_set_size,
+                                               .wire_pool_size = k_core_default_wire_pool_size,
+                                               .max_wire_set_tries = k_core_default_max_wire_set_tries},
                                     .monte_carlo = richter_monte_carlo_settings{.seed = seed + 1,
                                                                                 .exploration_constant = 1.0,
                                                                                 .best_weight = 0.5,

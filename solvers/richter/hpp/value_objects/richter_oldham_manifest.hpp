@@ -6,7 +6,7 @@
 #include "infrastructure/wire_proposer_eraser.hpp"
 #include "proposers/minimum_wire_proposer.hpp"
 #include "value_objects/richter_mallet_manifest.hpp"
-#include "value_objects/richter_mallet_settings.hpp"
+#include "value_objects/richter_oldham_settings.hpp"
 
 // Oldham: Mallet, whose synthesis moves weigh many cuts and write the best, with Milne's wire proposer besides: the
 // smallest set of wires that determines a cut's output, among its own wires and the candidates that tell most of the
@@ -17,7 +17,7 @@ struct richter_oldham_manifest {
         using minimum_wire_proposer<informative_wire_ranker, minimum_reduct_finder>::minimum_wire_proposer;
     };
 
-    richter_oldham_manifest(const richter_mallet_settings& settings);
+    richter_oldham_manifest(const richter_oldham_settings& settings);
 
     richter_mallet_manifest mallet_;
     informative_wire_ranker informative_wire_ranker_;
