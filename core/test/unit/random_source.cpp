@@ -47,6 +47,14 @@ TEST_F(RandomSourceTest, AnotherSeedDrawsOtherNumbers) {
     EXPECT_NE(seeded, other_seeded);
 }
 
+TEST_F(RandomSourceTest, SeededAgainItDrawsAsANewSourceOfThatSeed) {
+    random_source fresh{9};
+    sut.draw(1000000);
+    sut.seed(9);
+    for (size_t draw = 0; draw < 20; ++draw)
+        EXPECT_EQ(sut.draw(1000000), fresh.draw(1000000));
+}
+
 TEST_F(RandomSourceTest, ABoundOfZeroIsRefused) {
     EXPECT_THROW(sut.draw(0), std::logic_error);
 }
