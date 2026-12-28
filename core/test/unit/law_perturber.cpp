@@ -21,21 +21,22 @@ struct MockPerturbInlining {
 struct MockGetGrowingPermille {
     MOCK_METHOD(size_t, get_growing_permille, (), (const));
 };
-struct MockDraw {
-    MOCK_METHOD(size_t, draw, (size_t));
+struct MockChoose {
+    MOCK_METHOD(size_t, choose, (const choice_options&));
 };
 
 using perturber_t = law_perturber<NiceMock<MockApplyLaw>, NiceMock<MockPerturbInlining>,
-                                  NiceMock<MockGetGrowingPermille>, NiceMock<MockDraw>>;
+                                  NiceMock<MockGetGrowingPermille>, NiceMock<MockChoose>>;
 
 // Two nongrowing laws, told apart by their pattern's param (0 and 1), and one growing law, whose pattern is a call
-// of `grow`. Draws are scripted in `draws`, in order: the kind out of a thousand, then the law out of the kind's
-// laws, plus one for inlining when the kind is growing. The growing permille is 200 unless a test sets it.
+// of `grow`. Choices are scripted in `choices`, in order: the kind, growing first, weighed by the growing permille, then
+// the law among the kind's laws, plus one for inlining when the kind is growing. The growing permille is 200 unless a
+// test sets it.
 struct LawPerturberTest : public ::testing::Test {
     NiceMock<MockApplyLaw> apply_law;
     NiceMock<MockPerturbInlining> perturb_inlining;
     NiceMock<MockGetGrowingPermille> get_growing_permille;
-    NiceMock<MockDraw> draw;
+    NiceMock<MockChoose> choose;
 
     std::shared_ptr<const function_definition> grow_definition = std::make_shared<const function_definition>(
         function_definition{.name = "grow", .parameter_count = 0, .callable = {}, .expression = nullptr});
@@ -46,10 +47,10 @@ struct LawPerturberTest : public ::testing::Test {
                                   .rewrite = variable(0)}}};
     expression model{.parameter_count = 1, .roots = {}, .nodes = {}};
 
-    std::vector<size_t> draws;
-    size_t next_draw;
+    std::vector<size_t> choices;
+    size_t next_choice;
 
-    perturber_t sut{apply_law, perturb_inlining, get_growing_permille, draw, laws};
+    perturber_t sut{apply_law, perturb_inlining, get_growing_permille, choose, laws};
 
     static term variable(size_t index) {
         return term{.content = term::param{.index = index}};
@@ -59,8 +60,8 @@ struct LawPerturberTest : public ::testing::Test {
     }
 
     void SetUp() override {
-        next_draw = 0;
-        ON_CALL(draw, draw(_)).WillByDefault([this](size_t) { return draws.at(next_draw++); });
+        next_choice = 0;
+        ON_CALL(choose, choose(_)).WillByDefault([this](const choice_options&) { return choices.at(next_choice++); });
         ON_CALL(get_growing_permille, get_growing_permille()).WillByDefault(Return(200));
         ON_CALL(apply_law, try_apply_law(_, _)).WillByDefault(Return(true));
         ON_CALL(perturb_inlining, perturb_inlining(_)).WillByDefault(Return(true));
@@ -69,24 +70,24 @@ struct LawPerturberTest : public ::testing::Test {
 
 }
 
-TEST_F(LawPerturberTest, ANongrowingDrawIsOutOfAThousandThenOutOfTheNongrowingLawsAlone) {
-    draws = {999, 0};
+TEST_F(LawPerturberTest, TheKindIsChosenWeighedByTheGrowingPermilleThenANongrowingLawAmongThemAlone) {
+    choices = {1, 0};
     InSequence order;
-    EXPECT_CALL(draw, draw(1000));
-    EXPECT_CALL(draw, draw(2));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {200, 800}}));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {}}));
     sut.perturb_law(model);
 }
 
-TEST_F(LawPerturberTest, AGrowingDrawDrawsAmongTheGrowingLawsPlusOne) {
-    draws = {199, 0};
+TEST_F(LawPerturberTest, AGrowingKindChoosesAmongTheGrowingLawsPlusOne) {
+    choices = {0, 0};
     InSequence order;
-    EXPECT_CALL(draw, draw(1000));
-    EXPECT_CALL(draw, draw(2));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {200, 800}}));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {}}));
     sut.perturb_law(model);
 }
 
-TEST_F(LawPerturberTest, ADrawAtTheGrowingPermilleIsNongrowing) {
-    draws = {200, 1};
+TEST_F(LawPerturberTest, TheChosenNongrowingLawIsApplied) {
+    choices = {1, 1};
     EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([](expression&, const law& applied) {
         EXPECT_EQ(pattern_param(applied), 1u);
         return true;
@@ -94,8 +95,8 @@ TEST_F(LawPerturberTest, ADrawAtTheGrowingPermilleIsNongrowing) {
     EXPECT_TRUE(sut.perturb_law(model));
 }
 
-TEST_F(LawPerturberTest, TheFirstNongrowingLawIsAppliedWhenDrawn) {
-    draws = {999, 0};
+TEST_F(LawPerturberTest, TheFirstNongrowingLawIsAppliedWhenChosen) {
+    choices = {1, 0};
     EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([](expression&, const law& applied) {
         EXPECT_EQ(pattern_param(applied), 0u);
         return true;
@@ -104,7 +105,7 @@ TEST_F(LawPerturberTest, TheFirstNongrowingLawIsAppliedWhenDrawn) {
 }
 
 TEST_F(LawPerturberTest, TheLastNongrowingLawIsAppliedAndNeverInlines) {
-    draws = {999, 1};
+    choices = {1, 1};
     EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([](expression&, const law& applied) {
         EXPECT_EQ(pattern_param(applied), 1u);
         return true;
@@ -113,8 +114,8 @@ TEST_F(LawPerturberTest, TheLastNongrowingLawIsAppliedAndNeverInlines) {
     EXPECT_TRUE(sut.perturb_law(model));
 }
 
-TEST_F(LawPerturberTest, TheGrowingLawIsAppliedWhenDrawn) {
-    draws = {0, 0};
+TEST_F(LawPerturberTest, TheGrowingLawIsAppliedWhenChosen) {
+    choices = {0, 0};
     EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([this](expression&, const law& applied) {
         EXPECT_EQ(std::get<term::call>(applied.pattern.content).definition, grow_definition);
         return true;
@@ -124,63 +125,59 @@ TEST_F(LawPerturberTest, TheGrowingLawIsAppliedWhenDrawn) {
 }
 
 TEST_F(LawPerturberTest, TheLastGrowingPlaceInlinesACall) {
-    draws = {199, 1};
+    choices = {0, 1};
     EXPECT_CALL(perturb_inlining, perturb_inlining(Ref(model))).WillOnce(Return(true));
     EXPECT_CALL(apply_law, try_apply_law(_, _)).Times(0);
     EXPECT_TRUE(sut.perturb_law(model));
 }
 
 TEST_F(LawPerturberTest, WhetherTheLawChangedTheModelIsReturned) {
-    draws = {999, 0};
+    choices = {1, 0};
     ON_CALL(apply_law, try_apply_law(_, _)).WillByDefault(Return(false));
     EXPECT_FALSE(sut.perturb_law(model));
 }
 
 TEST_F(LawPerturberTest, WhetherTheInliningChangedTheModelIsReturned) {
-    draws = {0, 1};
+    choices = {0, 1};
     ON_CALL(perturb_inlining, perturb_inlining(_)).WillByDefault(Return(false));
     EXPECT_FALSE(sut.perturb_law(model));
 }
 
 TEST_F(LawPerturberTest, AGrowingKindWithNoLawsAlwaysInlines) {
     laws.growing.clear();
-    perturber_t chosen{apply_law, perturb_inlining, get_growing_permille, draw, laws};
+    perturber_t chosen{apply_law, perturb_inlining, get_growing_permille, choose, laws};
     ON_CALL(get_growing_permille, get_growing_permille()).WillByDefault(Return(1000));
-    draws = {999, 0};
-    EXPECT_CALL(draw, draw(1000));
-    EXPECT_CALL(draw, draw(1));
+    choices = {0, 0};
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {1000, 0}}));
+    EXPECT_CALL(choose, choose(choice_options{.count = 1, .weights = {}}));
     EXPECT_CALL(perturb_inlining, perturb_inlining(Ref(model))).WillOnce(Return(true));
     EXPECT_TRUE(chosen.perturb_law(model));
 }
 
-TEST_F(LawPerturberTest, AGrowingPermilleOfZeroNeverGrows) {
+TEST_F(LawPerturberTest, AGrowingPermilleOfZeroLeavesTheGrowingKindNoWeight) {
     ON_CALL(get_growing_permille, get_growing_permille()).WillByDefault(Return(0));
-    draws = {0, 1};
-    EXPECT_CALL(perturb_inlining, perturb_inlining(_)).Times(0);
-    EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([](expression&, const law& applied) {
-        EXPECT_EQ(pattern_param(applied), 1u);
-        return true;
-    });
+    choices = {1, 1};
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {0, 1000}}));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {}}));
     sut.perturb_law(model);
 }
 
-TEST_F(LawPerturberTest, TheGrowingPermilleIsReadOncePerMove) {
-    draws = {999, 0, 999, 0};
-    EXPECT_CALL(get_growing_permille, get_growing_permille()).Times(2).WillRepeatedly(Return(200));
-    sut.perturb_law(model);
+TEST_F(LawPerturberTest, AGrowingPermilleOverAThousandWeighsAThousand) {
+    ON_CALL(get_growing_permille, get_growing_permille()).WillByDefault(Return(1500));
+    choices = {0, 0};
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {1000, 0}}));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {}}));
     sut.perturb_law(model);
 }
 
 TEST_F(LawPerturberTest, TheGrowingPermilleIsReadAfreshForEveryMove) {
-    // The same kind draw, 500, is growing under 1000 and nongrowing under 0.
-    draws = {500, 1, 500, 1};
+    choices = {1, 0, 1, 0};
     EXPECT_CALL(get_growing_permille, get_growing_permille()).WillOnce(Return(1000)).WillOnce(Return(0));
     InSequence order;
-    EXPECT_CALL(perturb_inlining, perturb_inlining(Ref(model))).WillOnce(Return(true));
-    EXPECT_CALL(apply_law, try_apply_law(Ref(model), _)).WillOnce([](expression&, const law& applied) {
-        EXPECT_EQ(pattern_param(applied), 1u);
-        return true;
-    });
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {1000, 0}}));
+    EXPECT_CALL(choose, choose(_));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {0, 1000}}));
+    EXPECT_CALL(choose, choose(_));
     sut.perturb_law(model);
     sut.perturb_law(model);
 }

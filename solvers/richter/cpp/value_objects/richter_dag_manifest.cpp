@@ -16,6 +16,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , primitives_{and_definition_, or_definition_, xor_definition_, not_definition_, true_definition_,
                   false_definition_}
     , random_source_(settings.richter.seed)
+    , weighted_chooser_(random_source_)
     , trace_()
     , step_counter_()
     , slack_finder_(trace_, trace_, step_counter_)
@@ -92,12 +93,12 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                          size_counter_, term_reader_, term_writer_, definition_maker_)
     , annealing_store_(settings.richter.temperature, settings.richter.growing_law_permille)
     , candidate_chooser_(gain_finder_, annealing_store_, random_source_)
-    , random_cut_maker_(syntax_store_, syntax_store_, syntax_store_, syntax_store_, node_walker_, random_source_,
+    , random_cut_maker_(syntax_store_, syntax_store_, syntax_store_, syntax_store_, node_walker_, weighted_chooser_, random_source_,
                         settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
                         settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
                         settings.richter.cut_max_depth)
     , flat_heat_store_()
-    , uniform_cut_maker_(syntax_store_, syntax_store_, flat_heat_store_, syntax_store_, node_walker_, random_source_,
+    , uniform_cut_maker_(syntax_store_, syntax_store_, flat_heat_store_, syntax_store_, node_walker_, weighted_chooser_, random_source_,
                          settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
                          settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
                          settings.richter.cut_max_depth)
@@ -116,21 +117,21 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                       wired_call_maker_, candidate_writer_, name_maker_)
     , helper_reuser_(syntax_store_, uniform_cut_maker_, cut_reader_, cut_row_deduplicator_, helper_synthesizer_,
                      gain_finder_, candidate_writer_)
-    , helper_perturber_(helper_reuser_, helper_creator_, random_source_)
+    , helper_perturber_(helper_reuser_, helper_creator_, weighted_chooser_)
     , call_inliner_(body_writer_, syntax_store_, usage_redirector_, neighbourhood_warmer_, evaluation_lister_,
                     record_replacer_, step_counter_, trace_, trace_, column_unindexer_, column_indexer_)
-    , inlining_perturber_(syntax_store_, syntax_store_, call_inliner_, random_source_)
+    , inlining_perturber_(syntax_store_, syntax_store_, call_inliner_, weighted_chooser_)
     , law_matcher_()
     , law_applier_(syntax_store_, syntax_store_, law_matcher_, cut_reader_, term_writer_, definition_maker_,
-                   name_maker_, syntax_store_, gain_finder_, candidate_writer_, random_source_)
+                   name_maker_, syntax_store_, gain_finder_, candidate_writer_, weighted_chooser_)
     , law_maker_(and_definition_, or_definition_, xor_definition_, not_definition_, true_definition_, false_definition_)
-    , law_perturber_(law_applier_, inlining_perturber_, annealing_store_, random_source_, law_maker_.make_laws())
+    , law_perturber_(law_applier_, inlining_perturber_, annealing_store_, weighted_chooser_, law_maker_.make_laws())
     , merge_partner_finder_(column_store_, column_hasher_, column_store_)
-    , move_acceptor_(annealing_store_, random_source_)
+    , move_acceptor_(annealing_store_, weighted_chooser_)
     , node_merger_(usage_redirector_, neighbourhood_warmer_, column_unindexer_, record_dropper_, step_counter_, trace_,
                    trace_)
     , merge_perturber_(syntax_store_, syntax_store_, evaluation_lister_, merge_partner_finder_, syntax_store_,
-                       node_walker_, cascade_planner_, move_acceptor_, node_merger_, random_source_)
+                       node_walker_, cascade_planner_, move_acceptor_, node_merger_, weighted_chooser_)
     , model_printer_()
     , best_model_store_()
     , model_searcher_(model_indexer_, vocabulary_store_, syntax_store_, synthesis_perturber_, law_perturber_,

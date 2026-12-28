@@ -36,14 +36,18 @@ struct MockWalkNodes {
     MOCK_METHOD(dag_walk, walk_nodes, (const expression&, node_id, const std::unordered_set<node_id>&, size_t),
                 (const));
 };
+struct MockChoose {
+    MOCK_METHOD(size_t, choose, (const choice_options&));
+};
 struct MockDraw {
     MOCK_METHOD(size_t, draw, (size_t));
 };
 
 // Shared syntax 1 = f(2, 3) and 2 = g(3, 4), where 3 and 4 are params: 3 is read by 1 and by 2. The store lists 1,
-// 2, 3 and 4, and 1 is read by two roots. A node is drawn out of 4 and kept if a draw out of the cap times the most
-// heat, 4 * 64 = 256, falls under the distinct nodes the walk finds below it, capped at 4, times its heat. By default
-// the first node is drawn and kept, every node has the most heat, and the walk finds 4 nodes. A whole subtree is
+// 2, 3 and 4, and 1 is read by two roots. A node is chosen among 4, then whether it is kept: keeping weighs the
+// distinct nodes the walk finds below it, capped at 4, times its heat, and redrawing the rest of the cap times the most
+// heat, 4 * 64 = 256. By default the first node is chosen and kept, every node has the most heat, and the walk finds 4
+// nodes. The cut grows by draws: a whole subtree is
 // taken below 100 thousandths and a node stops below 200; otherwise each child is taken with mean 800 over the child
 // count, out of 2000 for two children. The draws out of 1000 and 2000 come from `thousands` and `two_thousands` in
 // turn, 999 and 1999 (neither, and sever) once those run out. Every usage of the root is taken.
@@ -53,10 +57,11 @@ struct DagRandomCutMakerTest : public ::testing::Test {
     NiceMock<MockGetHeat> get_heat;
     NiceMock<MockGetUsages> get_usages;
     NiceMock<MockWalkNodes> walk_nodes;
+    NiceMock<MockChoose> choose;
     NiceMock<MockDraw> draw;
     dag_random_cut_maker<NiceMock<MockGetNodeCount>, NiceMock<MockGetNode>, NiceMock<MockGetHeat>,
-                         NiceMock<MockGetUsages>, NiceMock<MockWalkNodes>, NiceMock<MockDraw>>
-        sut{get_node_count, get_node, get_heat, get_usages, walk_nodes, draw, 4, 100, 200, 800, 6};
+                         NiceMock<MockGetUsages>, NiceMock<MockWalkNodes>, NiceMock<MockChoose>, NiceMock<MockDraw>>
+        sut{get_node_count, get_node, get_heat, get_usages, walk_nodes, choose, draw, 4, 100, 200, 800, 6};
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
     expression model{.parameter_count = 2,
@@ -87,8 +92,8 @@ struct DagRandomCutMakerTest : public ::testing::Test {
         });
         ON_CALL(walk_nodes, walk_nodes(_, _, _, _)).WillByDefault(Return(dag_walk{.inside = {1, 2, 3, 4},
                                                                                   .stopped = {}}));
-        ON_CALL(draw, draw(4)).WillByDefault(Return(0));
-        ON_CALL(draw, draw(256)).WillByDefault(Return(0));
+        ON_CALL(choose, choose(_)).WillByDefault(Return(0));
+        EXPECT_CALL(choose, choose(_)).Times(AnyNumber());
         ON_CALL(draw, draw(1000)).WillByDefault([this](size_t) { return take_next(thousands, 999); });
         ON_CALL(draw, draw(2000)).WillByDefault([this](size_t) { return take_next(two_thousands, 1999); });
         EXPECT_CALL(draw, draw(_)).Times(AnyNumber());
@@ -102,12 +107,19 @@ TEST_F(DagRandomCutMakerTest, AnEmptyStoreGivesNoCut) {
     EXPECT_FALSE(sut.make_cut(model).has_value());
 }
 
-TEST_F(DagRandomCutMakerTest, ARootIsKeptWithChanceTheDistinctNodesBelowItTimesItsHeat) {
+TEST_F(DagRandomCutMakerTest, KeepingARootWeighsTheDistinctNodesBelowItTimesItsHeat) {
     EXPECT_CALL(walk_nodes, walk_nodes(_, 1, Eq(std::unordered_set<node_id>{}), 4))
         .WillOnce(Return(dag_walk{.inside = {1, 2, 3}, .stopped = {}}))
         .WillOnce(Return(dag_walk{.inside = {1, 2, 3}, .stopped = {}}));
-    EXPECT_CALL(draw, draw(256)).WillOnce(Return(192)).WillOnce(Return(191));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {192, 64}}))
+        .WillOnce(Return(1))
+        .WillOnce(Return(0));
     EXPECT_EQ(sut.make_cut(model).value().cut.root, 1u);
+}
+
+TEST_F(DagRandomCutMakerTest, TheRootIsChosenAmongEveryListedNode) {
+    EXPECT_CALL(choose, choose(choice_options{.count = 4, .weights = {}})).WillOnce(Return(1));
+    EXPECT_EQ(sut.make_cut(model).value().cut.root, 2u);
 }
 
 TEST_F(DagRandomCutMakerTest, ANodeReachedByTwoPathsIsDecidedOnceTheFirstTimeItIsMet) {
@@ -116,8 +128,8 @@ TEST_F(DagRandomCutMakerTest, ANodeReachedByTwoPathsIsDecidedOnceTheFirstTimeItI
     EXPECT_EQ(made.cut, (cut{.expression = &model, .root = 1, .frontier = {3, 4}}));
 }
 
-TEST_F(DagRandomCutMakerTest, EveryUsageOfTheRootIsTakenWithoutADraw) {
-    EXPECT_CALL(draw, draw(2)).Times(0);
+TEST_F(DagRandomCutMakerTest, EveryUsageOfTheRootIsTakenWithoutAChoice) {
+    EXPECT_CALL(choose, choose(_)).Times(2);
     EXPECT_EQ(sut.make_cut(model).value().usages,
               (std::vector<dag_usage>{dag_usage{.parent = std::nullopt, .slot = 0},
                                       dag_usage{.parent = std::nullopt, .slot = 1}}));
@@ -125,6 +137,6 @@ TEST_F(DagRandomCutMakerTest, EveryUsageOfTheRootIsTakenWithoutADraw) {
 
 TEST_F(DagRandomCutMakerTest, ARootWithOneUsageTakesIt) {
     listed = {{&model, 2}};
-    EXPECT_CALL(draw, draw(1)).WillOnce(Return(0));
+    EXPECT_CALL(choose, choose(choice_options{.count = 1, .weights = {}})).WillOnce(Return(0));
     EXPECT_EQ(sut.make_cut(model).value().usages, (std::vector<dag_usage>{dag_usage{.parent = 1, .slot = 0}}));
 }

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include "infrastructure/dag_node_walker.hpp"
+#include "value_objects/choice_options.hpp"
 #include "value_objects/dag_simulation.hpp"
 #include "value_objects/dag_usage.hpp"
 #include "value_objects/dag_walk.hpp"
@@ -17,19 +18,19 @@
 #include "value_objects/expression.hpp"
 #include "value_objects/node_id.hpp"
 
-// Merges two nodes of shared syntax that compute the same bits: a node of what the model reaches is drawn, every one
-// as likely, and one of the other nodes of its expression whose bits equal it in every evaluation is drawn as its
+// Merges two nodes of shared syntax that compute the same bits: a node of what the model reaches is chosen, every one
+// as likely, and one of the other nodes of its expression whose bits equal it in every evaluation is chosen as its
 // partner. All of the node's usages are pointed at the partner, leaving out any whose parent
 // the partner reaches, which would make a cycle. The move saves the nodes it frees, as its plan counts them, and is
 // accepted by its gain, as a candidate is; it never adds a node or a step. Returns whether the model changed.
 template<typename IGetNodeCount, typename IGetNode, typename IListEvaluations, typename IFindPartners,
          typename IGetUsages, typename IWalkNodes, typename IPlanCascade, typename IAcceptMove, typename IMergeNodes,
-         typename IDraw>
+         typename IChoose>
 struct dag_merge_perturber {
     dag_merge_perturber(IGetNodeCount& get_node_count, IGetNode& get_node, IListEvaluations& list_evaluations,
                         IFindPartners& find_partners, IGetUsages& get_usages, IWalkNodes& walk_nodes,
                         IPlanCascade& plan_cascade, IAcceptMove& accept_move, IMergeNodes& merge_nodes,
-                        IDraw& draw);
+                        IChoose& choose);
     bool perturb_merge(expression& model);
 private:
     IGetNodeCount& get_node_count_;
@@ -41,22 +42,22 @@ private:
     IPlanCascade& plan_cascade_;
     IAcceptMove& accept_move_;
     IMergeNodes& merge_nodes_;
-    IDraw& draw_;
+    IChoose& choose_;
 };
 
 #define DAG_MERGE_PERTURBER_TEMPLATE                                                                                 \
     template<typename IGetNodeCount, typename IGetNode, typename IListEvaluations, typename IFindPartners,           \
              typename IGetUsages, typename IWalkNodes, typename IPlanCascade, typename IAcceptMove,                  \
-             typename IMergeNodes, typename IDraw>
+             typename IMergeNodes, typename IChoose>
 #define DAG_MERGE_PERTURBER                                                                                          \
     dag_merge_perturber<IGetNodeCount, IGetNode, IListEvaluations, IFindPartners, IGetUsages, IWalkNodes,            \
-                        IPlanCascade, IAcceptMove, IMergeNodes, IDraw>
+                        IPlanCascade, IAcceptMove, IMergeNodes, IChoose>
 
 DAG_MERGE_PERTURBER_TEMPLATE
 DAG_MERGE_PERTURBER::dag_merge_perturber(IGetNodeCount& get_node_count, IGetNode& get_node,
                                          IListEvaluations& list_evaluations, IFindPartners& find_partners,
                                          IGetUsages& get_usages, IWalkNodes& walk_nodes, IPlanCascade& plan_cascade,
-                                         IAcceptMove& accept_move, IMergeNodes& merge_nodes, IDraw& draw)
+                                         IAcceptMove& accept_move, IMergeNodes& merge_nodes, IChoose& choose)
     : get_node_count_(get_node_count)
     , get_node_(get_node)
     , list_evaluations_(list_evaluations)
@@ -66,13 +67,14 @@ DAG_MERGE_PERTURBER::dag_merge_perturber(IGetNodeCount& get_node_count, IGetNode
     , plan_cascade_(plan_cascade)
     , accept_move_(accept_move)
     , merge_nodes_(merge_nodes)
-    , draw_(draw) {}
+    , choose_(choose) {}
 
 DAG_MERGE_PERTURBER_TEMPLATE
 bool DAG_MERGE_PERTURBER::perturb_merge(expression&) {
     const size_t node_count = get_node_count_.get_node_count();
     if (node_count == 0) return false;
-    const auto [e, id] = get_node_.get_node(draw_.draw(node_count));
+    const size_t chosen = choose_.choose(choice_options{.count = node_count, .weights = {}});
+    const auto [e, id] = get_node_.get_node(chosen);
     const std::vector<std::pair<evaluation*, record*>> listed = list_evaluations_.list_evaluations(e);
     std::vector<evaluation*> evaluations;
     for (const auto& [found, root] : listed)
@@ -80,7 +82,7 @@ bool DAG_MERGE_PERTURBER::perturb_merge(expression&) {
     if (evaluations.empty()) return false;
     const std::vector<node_id> partners = find_partners_.find_partners(*e, id, evaluations);
     if (partners.empty()) return false;
-    const node_id partner = partners[draw_.draw(partners.size())];
+    const node_id partner = partners[choose_.choose(choice_options{.count = partners.size(), .weights = {}})];
     const std::set<dag_usage>& all = get_usages_.get_usages(id);
     const std::vector<dag_usage> drawn(all.begin(), all.end());
     const std::vector<node_id> below = walk_nodes_.walk_nodes(*e, partner, {}, k_core_default_walk_limit).inside;

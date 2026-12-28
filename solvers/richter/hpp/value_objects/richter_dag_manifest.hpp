@@ -96,6 +96,7 @@
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/trace.hpp"
 #include "infrastructure/vocabulary_store.hpp"
+#include "infrastructure/weighted_chooser.hpp"
 #include "infrastructure/wired_call_maker.hpp"
 #include "infrastructure/wiring_drawer.hpp"
 #include "rules/boolean_law_maker.hpp"
@@ -219,17 +220,20 @@ struct richter_dag_manifest {
     struct candidate_chooser_t : dag_candidate_chooser<gain_finder_t, annealing_store, random_source> {
         using dag_candidate_chooser<gain_finder_t, annealing_store, random_source>::dag_candidate_chooser;
     };
+    struct weighted_chooser_t : weighted_chooser<random_source> {
+        using weighted_chooser<random_source>::weighted_chooser;
+    };
     struct random_cut_maker_t
         : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker,
-                               random_source> {
+                               weighted_chooser_t, random_source> {
         using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                                   dag_node_walker, random_source>::dag_random_cut_maker;
+                                   dag_node_walker, weighted_chooser_t, random_source>::dag_random_cut_maker;
     };
     struct uniform_cut_maker_t
         : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store, dag_node_walker,
-                               random_source> {
+                               weighted_chooser_t, random_source> {
         using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store,
-                                   dag_node_walker, random_source>::dag_random_cut_maker;
+                                   dag_node_walker, weighted_chooser_t, random_source>::dag_random_cut_maker;
     };
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
@@ -319,8 +323,8 @@ struct richter_dag_manifest {
         using dag_helper_reuser<dag_syntax_store, uniform_cut_maker_t, cut_reader_t, cut_row_deduplicator_t,
                                 helper_synthesizer_t, gain_finder_t, candidate_writer_t>::dag_helper_reuser;
     };
-    struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, random_source> {
-        using helper_perturber<helper_reuser_t, helper_creator_t, random_source>::helper_perturber;
+    struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, weighted_chooser_t> {
+        using helper_perturber<helper_reuser_t, helper_creator_t, weighted_chooser_t>::helper_perturber;
     };
     struct call_inliner_t
         : dag_call_inliner<body_writer_t, dag_syntax_store, usage_redirector_t, neighbourhood_warmer_t,
@@ -331,25 +335,25 @@ struct richter_dag_manifest {
                                column_indexer_t>::dag_call_inliner;
     };
     struct inlining_perturber_t
-        : inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, random_source> {
-        using inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, random_source>::inlining_perturber;
+        : inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, weighted_chooser_t> {
+        using inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, weighted_chooser_t>::inlining_perturber;
     };
     struct law_applier_t
         : dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, cut_reader_t, term_writer_t,
                           definition_maker_t, name_maker, dag_syntax_store, gain_finder_t, candidate_writer_t,
-                          random_source> {
+                          weighted_chooser_t> {
         using dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, cut_reader_t, term_writer_t,
                               definition_maker_t, name_maker, dag_syntax_store, gain_finder_t, candidate_writer_t,
-                              random_source>::dag_law_applier;
+                              weighted_chooser_t>::dag_law_applier;
     };
-    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source> {
-        using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source>::law_perturber;
+    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, weighted_chooser_t> {
+        using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, weighted_chooser_t>::law_perturber;
     };
     struct merge_partner_finder_t : dag_merge_partner_finder<dag_column_store, dag_column_hasher, dag_column_store> {
         using dag_merge_partner_finder<dag_column_store, dag_column_hasher, dag_column_store>::dag_merge_partner_finder;
     };
-    struct move_acceptor_t : dag_move_acceptor<annealing_store, random_source> {
-        using dag_move_acceptor<annealing_store, random_source>::dag_move_acceptor;
+    struct move_acceptor_t : dag_move_acceptor<annealing_store, weighted_chooser_t> {
+        using dag_move_acceptor<annealing_store, weighted_chooser_t>::dag_move_acceptor;
     };
     struct node_merger_t
         : dag_node_merger<usage_redirector_t, neighbourhood_warmer_t, column_unindexer_t, dag_record_dropper,
@@ -360,10 +364,10 @@ struct richter_dag_manifest {
     struct merge_perturber_t
         : dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_partner_finder_t,
                               dag_syntax_store, dag_node_walker, cascade_planner_t, move_acceptor_t, node_merger_t,
-                              random_source> {
+                              weighted_chooser_t> {
         using dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_partner_finder_t,
                                   dag_syntax_store, dag_node_walker, cascade_planner_t, move_acceptor_t, node_merger_t,
-                                  random_source>::dag_merge_perturber;
+                                  weighted_chooser_t>::dag_merge_perturber;
     };
     struct model_searcher_t
         : dag_model_searcher<model_indexer_t, vocabulary_store, dag_syntax_store, synthesis_perturber_t,
@@ -391,6 +395,7 @@ struct richter_dag_manifest {
     definition_t false_definition_;
     std::vector<definition_t> primitives_;
     random_source random_source_;
+    weighted_chooser_t weighted_chooser_;
     trace trace_;
     step_counter step_counter_;
     slack_finder_t slack_finder_;

@@ -83,6 +83,7 @@
 #include "infrastructure/trace.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/vocabulary_store.hpp"
+#include "infrastructure/weighted_chooser.hpp"
 #include "infrastructure/wired_call_maker.hpp"
 #include "infrastructure/wiring_drawer.hpp"
 #include "rules/boolean_law_maker.hpp"
@@ -266,11 +267,14 @@ struct richter_manifest {
         using helper_reuser<reach_store, uniform_cut_maker_t, cut_reader_t, column_transposer_t, example_deduplicator,
                             helper_synthesizer_t, gain_finder_t, candidate_writer_t>::helper_reuser;
     };
-    struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, random_source> {
-        using helper_perturber<helper_reuser_t, helper_creator_t, random_source>::helper_perturber;
+    struct weighted_chooser_t : weighted_chooser<random_source> {
+        using weighted_chooser<random_source>::weighted_chooser;
     };
-    struct inlining_perturber_t : inlining_perturber<reach_store, reach_store, call_inliner_t, random_source> {
-        using inlining_perturber<reach_store, reach_store, call_inliner_t, random_source>::inlining_perturber;
+    struct helper_perturber_t : helper_perturber<helper_reuser_t, helper_creator_t, weighted_chooser_t> {
+        using helper_perturber<helper_reuser_t, helper_creator_t, weighted_chooser_t>::helper_perturber;
+    };
+    struct inlining_perturber_t : inlining_perturber<reach_store, reach_store, call_inliner_t, weighted_chooser_t> {
+        using inlining_perturber<reach_store, reach_store, call_inliner_t, weighted_chooser_t>::inlining_perturber;
     };
     struct law_matcher_t : law_matcher<subtree_reader> {
         using law_matcher<subtree_reader>::law_matcher;
@@ -281,8 +285,8 @@ struct richter_manifest {
         using law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t, definition_maker_t,
                           name_maker, gain_finder_t, candidate_writer_t, random_source>::law_applier;
     };
-    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source> {
-        using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, random_source>::law_perturber;
+    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, weighted_chooser_t> {
+        using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, weighted_chooser_t>::law_perturber;
     };
     struct model_searcher_t
         : model_searcher<model_indexer_t, vocabulary_store, reach_store, synthesis_perturber_t, law_perturber_t,
@@ -309,6 +313,7 @@ struct richter_manifest {
     definition_t false_definition_;
     std::vector<definition_t> primitives_;
     random_source random_source_;
+    weighted_chooser_t weighted_chooser_;
     trace trace_;
     step_counter step_counter_;
     slack_finder_t slack_finder_;

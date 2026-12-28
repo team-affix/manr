@@ -11,7 +11,6 @@
 namespace {
 
 using ::testing::_;
-using ::testing::AnyNumber;
 using ::testing::InSequence;
 using ::testing::NiceMock;
 using ::testing::Ref;
@@ -49,8 +48,8 @@ struct MockMergeNodes {
                 (expression&, const std::vector<dag_usage>&, node_id,
                  (const std::vector<std::pair<evaluation*, record*>>&)));
 };
-struct MockDraw {
-    MOCK_METHOD(size_t, draw, (size_t));
+struct MockChoose {
+    MOCK_METHOD(size_t, choose, (const choice_options&));
 };
 
 // Ten nodes are listed; the draw of 4 gives node 5 of the model, whose partners are 3 and 8. Node 5 is read by 9 and
@@ -67,13 +66,13 @@ struct DagMergePerturberTest : public ::testing::Test {
     NiceMock<MockPlanCascade> plan_cascade;
     NiceMock<MockAcceptMove> accept_move;
     NiceMock<MockMergeNodes> merge_nodes;
-    NiceMock<MockDraw> draw;
+    NiceMock<MockChoose> choose;
     dag_merge_perturber<NiceMock<MockGetNodeCount>, NiceMock<MockGetNode>, NiceMock<MockListEvaluations>,
                         NiceMock<MockFindPartners>, NiceMock<MockGetUsages>, NiceMock<MockWalkNodes>,
                         NiceMock<MockPlanCascade>, NiceMock<MockAcceptMove>, NiceMock<MockMergeNodes>,
-                        NiceMock<MockDraw>>
+                        NiceMock<MockChoose>>
         sut{get_node_count, get_node,     list_evaluations, find_partners, get_usages,
-            walk_nodes,     plan_cascade, accept_move,      merge_nodes,   draw};
+            walk_nodes,     plan_cascade, accept_move,      merge_nodes,   choose};
     expression model{.parameter_count = 1, .roots = {9}, .nodes = {}};
     evaluation evaluated{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     record root{.outputs = {}, .steps = 0, .evaluations = {}};
@@ -96,7 +95,7 @@ struct DagMergePerturberTest : public ::testing::Test {
                 planned.freed = {5, 6};
             });
         ON_CALL(accept_move, accept_move(_)).WillByDefault(Return(true));
-        ON_CALL(draw, draw(_)).WillByDefault(Return(0));
+        ON_CALL(choose, choose(_)).WillByDefault(Return(0));
     }
 };
 
@@ -104,24 +103,23 @@ struct DagMergePerturberTest : public ::testing::Test {
 
 TEST_F(DagMergePerturberTest, ANodeIsDrawnThenAPartnerAndEveryUsageGoes) {
     InSequence ordered;
-    EXPECT_CALL(draw, draw(10u)).WillOnce(Return(4));
+    EXPECT_CALL(choose, choose(choice_options{.count = 10, .weights = {}})).WillOnce(Return(4));
     EXPECT_CALL(get_node, get_node(4)).WillOnce(Return(std::make_pair(&model, node_id{5})));
     EXPECT_CALL(find_partners, find_partners(Ref(model), 5, std::vector<evaluation*>{&evaluated}))
         .WillOnce(Return(std::vector<node_id>{3, 8}));
-    EXPECT_CALL(draw, draw(2u)).WillOnce(Return(0));
+    EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {}})).WillOnce(Return(0));
     EXPECT_CALL(merge_nodes, merge_nodes(Ref(model), std::vector<dag_usage>{under_four, under_nine}, 3, _));
     EXPECT_TRUE(sut.perturb_merge(model));
 }
 
-TEST_F(DagMergePerturberTest, NoDrawChoosesWhichUsagesGo) {
-    EXPECT_CALL(draw, draw(_)).Times(AnyNumber());
-    EXPECT_CALL(draw, draw(1000u)).Times(0);
+TEST_F(DagMergePerturberTest, NoChoiceIsMadeOfWhichUsagesGo) {
+    EXPECT_CALL(choose, choose(_)).Times(2);
     EXPECT_CALL(merge_nodes, merge_nodes(_, std::vector<dag_usage>{under_four, under_nine}, 3, _));
     sut.perturb_merge(model);
 }
 
 TEST_F(DagMergePerturberTest, AUsageWhoseParentThePartnerReachesIsLeftOut) {
-    ON_CALL(draw, draw(2u)).WillByDefault(Return(1));
+    ON_CALL(choose, choose(choice_options{.count = 2, .weights = {}})).WillByDefault(Return(1));
     EXPECT_CALL(merge_nodes, merge_nodes(_, std::vector<dag_usage>{under_nine}, 8, _));
     sut.perturb_merge(model);
 }

@@ -17,6 +17,7 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , primitives_{and_definition_, or_definition_, xor_definition_, not_definition_, true_definition_,
                   false_definition_}
     , random_source_(settings.seed)
+    , weighted_chooser_(random_source_)
     , trace_()
     , step_counter_()
     , slack_finder_(trace_, trace_, step_counter_)
@@ -102,13 +103,13 @@ richter_manifest::richter_manifest(const richter_settings& settings)
                       wired_call_maker_, candidate_writer_, name_maker_)
     , helper_reuser_(reach_store_, uniform_cut_maker_, cut_reader_, column_transposer_, example_deduplicator_,
                      helper_synthesizer_, gain_finder_, candidate_writer_)
-    , helper_perturber_(helper_reuser_, helper_creator_, random_source_)
-    , inlining_perturber_(reach_store_, reach_store_, call_inliner_, random_source_)
+    , helper_perturber_(helper_reuser_, helper_creator_, weighted_chooser_)
+    , inlining_perturber_(reach_store_, reach_store_, call_inliner_, weighted_chooser_)
     , law_matcher_(subtree_reader_)
     , law_applier_(reach_store_, reach_store_, law_matcher_, cut_reader_, term_writer_, definition_maker_, name_maker_,
                    gain_finder_, candidate_writer_, random_source_)
     , law_maker_(and_definition_, or_definition_, xor_definition_, not_definition_, true_definition_, false_definition_)
-    , law_perturber_(law_applier_, inlining_perturber_, annealing_store_, random_source_, law_maker_.make_laws())
+    , law_perturber_(law_applier_, inlining_perturber_, annealing_store_, weighted_chooser_, law_maker_.make_laws())
     , model_printer_()
     , best_model_store_()
     , model_searcher_(model_indexer_, vocabulary_store_, reach_store_, synthesis_perturber_, law_perturber_,
