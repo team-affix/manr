@@ -101,6 +101,29 @@ TEST_F(DagSyntaxStoreTest, AHelperIsListedWhileItHasCallersAndTheModelNever) {
     EXPECT_EQ(sut.get_helpers(), (std::vector<std::shared_ptr<const function_definition>>{second_helper}));
 }
 
+TEST_F(DagSyntaxStoreTest, AClearedStoreListsNothingAndTakesTheSameNodesAgain) {
+    const std::shared_ptr<const function_definition> helper = std::make_shared<const function_definition>(
+        function_definition{.name = "h", .parameter_count = 1, .callable = {},
+                            .expression = std::shared_ptr<expression>(std::shared_ptr<expression>(), &second)});
+    sut.insert_node(&first, 1);
+    sut.set_heat(1, k_core_max_heat);
+    sut.insert_usage(1, dag_usage{.parent = std::nullopt, .slot = 0});
+    sut.insert_call(&first, 1);
+    sut.set_callers(&first, 1, nullptr);
+    sut.set_callers(&second, 1, helper);
+    sut.clear();
+    EXPECT_EQ(sut.get_node_count(), 0u);
+    EXPECT_FALSE(sut.has_node(1));
+    EXPECT_EQ(sut.get_call_count(), 0u);
+    EXPECT_EQ(sut.get_callers(&first), 0u);
+    EXPECT_TRUE(sut.get_helpers().empty());
+    sut.insert_node(&first, 1);
+    sut.insert_call(&first, 1);
+    EXPECT_EQ(sut.get_heat(1), k_core_min_heat);
+    EXPECT_TRUE(sut.get_usages(1).empty());
+    EXPECT_EQ(sut.get_call(0), std::make_pair(&first, node_id{1}));
+}
+
 #ifdef DEBUG
 TEST_F(DagSyntaxStoreTest, ANodeStillUsedCannotBeErased) {
     sut.insert_node(&first, 1);

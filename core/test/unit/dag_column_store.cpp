@@ -47,3 +47,14 @@ TEST_F(DagColumnStoreTest, ANodeInsertedTwiceIsRejected) {
     EXPECT_THROW(sut.insert_column(1, 8), std::logic_error);
 }
 #endif
+
+TEST_F(DagColumnStoreTest, AClearedStoreKeysNothingAndHasNoColumn) {
+    sut.set_keyed(&model);
+    sut.insert_column(1, 7);
+    sut.clear();
+    EXPECT_EQ(sut.get_keyed(), nullptr);
+    EXPECT_TRUE(sut.get_nodes(7).empty());
+    EXPECT_EQ(sut.get_column_count(), 0u);
+    sut.insert_column(1, 8);
+    EXPECT_EQ(sut.get_nodes(8), (std::unordered_set<node_id>{1}));
+}

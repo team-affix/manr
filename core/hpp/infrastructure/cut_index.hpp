@@ -13,6 +13,7 @@ struct cut_index {
     cut_index();
     const std::deque<wired_cut>& get_cuts(size_t input_count) const;
     void set_cuts(size_t input_count, std::deque<wired_cut> cuts);
+    void clear();
 private:
     using map_t = std::unordered_map<size_t, std::deque<wired_cut>>;
 

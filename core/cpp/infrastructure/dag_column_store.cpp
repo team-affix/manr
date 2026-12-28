@@ -38,3 +38,9 @@ void dag_column_store::erase_column(node_id id) {
 size_t dag_column_store::get_column_count() const {
     return hashes_.size();
 }
+
+void dag_column_store::clear() {
+    keyed_ = nullptr;
+    nodes_.clear();
+    hashes_.clear();
+}

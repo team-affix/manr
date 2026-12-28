@@ -18,6 +18,7 @@ struct dag_column_store {
     void insert_column(node_id id, size_t hash);
     void erase_column(node_id id);
     size_t get_column_count() const;
+    void clear();
 private:
     const expression* keyed_;
     std::unordered_map<size_t, std::unordered_set<node_id>> nodes_;

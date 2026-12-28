@@ -117,3 +117,15 @@ void dag_syntax_store::set_callers(const expression* e, size_t callers,
 const std::vector<std::shared_ptr<const function_definition>>& dag_syntax_store::get_helpers() const {
     return helpers_;
 }
+
+void dag_syntax_store::clear() {
+    nodes_.clear();
+    heats_.clear();
+    positions_.clear();
+    usages_.clear();
+    calls_.clear();
+    call_positions_.clear();
+    callers_.clear();
+    helpers_.clear();
+    helper_positions_.clear();
+}

@@ -1,0 +1,80 @@
+#ifndef MODEL_RESTORER_HPP
+#define MODEL_RESTORER_HPP
+
+#include <cstddef>
+#include <variant>
+#include <vector>
+#include "value_objects/expression.hpp"
+#include "value_objects/function_definition.hpp"
+#include "value_objects/node.hpp"
+#include "value_objects/sample.hpp"
+#include "debug_assert.hpp"
+
+// Puts a model of shared syntax back as it was at the root of the search: what the model reaches, the keys of its
+// bits and the recent cuts are all forgotten, its expression is the root's again, and it is traced on the samples
+// and listed afresh, as when the search began. The root calls no helper, so its expression is the whole of it, and it
+// traces within the budget, as it did then.
+template<typename IClearReach, typename IClearColumns, typename IClearCuts, typename IGetRoot, typename ITraceModel,
+         typename IIndexModel>
+struct model_restorer {
+    model_restorer(IClearReach& clear_reach, IClearColumns& clear_columns, IClearCuts& clear_cuts, IGetRoot& get_root,
+                   ITraceModel& trace_model, IIndexModel& index_model, const std::vector<sample>& samples,
+                   size_t budget);
+    void restore_model(const function_definition& model);
+private:
+    static bool calls_helper(const expression& e);
+    IClearReach& clear_reach_;
+    IClearColumns& clear_columns_;
+    IClearCuts& clear_cuts_;
+    IGetRoot& get_root_;
+    ITraceModel& trace_model_;
+    IIndexModel& index_model_;
+    const std::vector<sample>& samples_;
+    size_t budget_;
+};
+
+#define MODEL_RESTORER_TEMPLATE                                                                                      \
+    template<typename IClearReach, typename IClearColumns, typename IClearCuts, typename IGetRoot,                  \
+             typename ITraceModel, typename IIndexModel>
+#define MODEL_RESTORER model_restorer<IClearReach, IClearColumns, IClearCuts, IGetRoot, ITraceModel, IIndexModel>
+
+MODEL_RESTORER_TEMPLATE
+MODEL_RESTORER::model_restorer(IClearReach& clear_reach, IClearColumns& clear_columns, IClearCuts& clear_cuts,
+                               IGetRoot& get_root, ITraceModel& trace_model, IIndexModel& index_model,
+                               const std::vector<sample>& samples, size_t budget)
+    : clear_reach_(clear_reach)
+    , clear_columns_(clear_columns)
+    , clear_cuts_(clear_cuts)
+    , get_root_(get_root)
+    , trace_model_(trace_model)
+    , index_model_(index_model)
+    , samples_(samples)
+    , budget_(budget) {}
+
+MODEL_RESTORER_TEMPLATE
+void MODEL_RESTORER::restore_model(const function_definition& model) {
+    const expression& root = get_root_.get_root();
+    DEBUG_ASSERT(!calls_helper(root));
+    clear_reach_.clear();
+    clear_columns_.clear();
+    clear_cuts_.clear();
+    *model.expression = root;
+    const bool traced = trace_model_.trace_model(model, samples_, budget_);
+    DEBUG_ASSERT(traced);
+    index_model_.index_model(*model.expression);
+}
+
+// Whether a call of the expression names a definition with an expression of its own.
+MODEL_RESTORER_TEMPLATE
+bool MODEL_RESTORER::calls_helper(const expression& e) {
+    for (const auto& [id, found] : e.nodes) {
+        const node::call* const call = std::get_if<node::call>(&found.content);
+        if (call != nullptr && call->definition->expression != nullptr) return true;
+    }
+    return false;
+}
+
+#undef MODEL_RESTORER_TEMPLATE
+#undef MODEL_RESTORER
+
+#endif

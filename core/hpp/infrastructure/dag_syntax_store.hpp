@@ -40,6 +40,7 @@ struct dag_syntax_store {
     size_t get_callers(const expression* e) const;
     void set_callers(const expression* e, size_t callers, std::shared_ptr<const function_definition> definition);
     const std::vector<std::shared_ptr<const function_definition>>& get_helpers() const;
+    void clear();
 private:
     using list_t = std::vector<std::pair<expression*, node_id>>;
     using positions_t = std::unordered_map<node_id, size_t>;

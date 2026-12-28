@@ -78,3 +78,11 @@ TEST_F(CutIndexTest, EntriesOfOneCutWithDifferentWiringsAreKeptApartInOrder) {
     sut.set_cuts(2, {swapped, second});
     EXPECT_EQ(sut.get_cuts(2), (cuts_t{swapped, second}));
 }
+
+TEST_F(CutIndexTest, AClearedIndexKeepsNothing) {
+    sut.set_cuts(1, {first});
+    sut.set_cuts(2, {second, third});
+    sut.clear();
+    EXPECT_TRUE(sut.get_cuts(1).empty());
+    EXPECT_TRUE(sut.get_cuts(2).empty());
+}
