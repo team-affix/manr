@@ -19,6 +19,7 @@
 #include "runtime/richter_kanamori_runtime.hpp"
 #include "runtime/richter_lehmann_runtime.hpp"
 #include "runtime/richter_mallet_runtime.hpp"
+#include "runtime/richter_aki_runtime.hpp"
 #include "runtime/richter_oldham_runtime.hpp"
 #include "runtime/richter_milne_runtime.hpp"
 #include "runtime/richter_omori_runtime.hpp"
@@ -307,7 +308,10 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
 // be rewired, MANR_WIRE_TEMPERATURE, MANR_MAX_DRAWN_WIRES and MANR_ADDED_WIRES, "kanamori": the same with `maj`, `xor3`
 // and `mux` among the primitives, "lehmann": Kanamori that also proposes the smallest wire sets, "milne": the same
 // among the most informative wires, "omori": Kanamori from a start model built one output at a time on minimum reducts,
-// or "mercalli": shared syntax that also decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep):
+// "mercalli": shared syntax that also decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep, or
+// "aki": Oldham's moves chosen by a tree search, an iteration an episode, MANR_FIRST_MOVES moves deep at first and one
+// more every MANR_EPISODES_PER_MOVE episodes up to MANR_MOST_MOVES, with MANR_EXPLORATION, MANR_BEST_WEIGHT,
+// MANR_WIDENING_CONSTANT, MANR_WIDENING_EXPONENT and MANR_COMMIT_VISITS; its accuracy is the best model's):
 // MANR_ROWS training rows and MANR_HELD held-out rows (2,000 unless set), drawn apart from them by MANR_SEED, searched
 // for MANR_SECONDS of search time under MANR_BUDGET steps a row. A snapshot is printed (and the models saved) at the
 // start and after every minute of search, the time it takes left out. Last comes one line: the solver, rows, seed,
@@ -462,6 +466,29 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
         richter_oldham_runtime runtime(shown, oldham_settings);
         run(runtime, held, "oldham", rows, seed, seconds);
         std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
+        return;
+    }
+    if (solver == "aki") {
+        const richter_aki_settings aki_settings{
+            .mallet = {.gutenberg = {.dag = dag_settings,
+                                     .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
+                                     .max_drawn_wires = static_cast<size_t>(
+                                         read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
+                                     .added_wires = static_cast<size_t>(
+                                         read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))},
+                       .deliberate_cuts = static_cast<size_t>(
+                           read_setting("MANR_DELIBERATE_CUTS", k_core_default_deliberate_cuts))},
+            .monte_carlo = {.seed = seed + 1000003,
+                            .exploration_constant = read_setting("MANR_EXPLORATION", 1.0),
+                            .best_weight = read_setting("MANR_BEST_WEIGHT", 0.5),
+                            .widening_constant = read_setting("MANR_WIDENING_CONSTANT", 1.0),
+                            .widening_exponent = read_setting("MANR_WIDENING_EXPONENT", 0.5),
+                            .commit_visits = static_cast<size_t>(read_setting("MANR_COMMIT_VISITS", 32))},
+            .first_moves = static_cast<size_t>(read_setting("MANR_FIRST_MOVES", 10)),
+            .episodes_per_move = static_cast<size_t>(read_setting("MANR_EPISODES_PER_MOVE", 5)),
+            .most_moves = static_cast<size_t>(read_setting("MANR_MOST_MOVES", 100))};
+        richter_aki_runtime runtime(shown, aki_settings);
+        run(runtime, held, "aki", rows, seed, seconds);
         return;
     }
     if (solver == "kanamori") {

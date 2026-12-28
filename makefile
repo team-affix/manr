@@ -29,7 +29,7 @@ GTEST_SRC = googletest/googletest/src/gtest-all.cc googletest/googlemock/src/gmo
 # Sources  (discovered, so a new file, domain or solver never needs registering here)
 # ==============================================================================
 
-LIBRARY_SRC      = $(shell find core/cpp modules/*/cpp solvers/*/cpp -name '*.cpp' 2>/dev/null | sort)
+LIBRARY_SRC      = $(shell find core/cpp modules/*/cpp solvers/*/cpp mcts/core/cpp -name '*.cpp' 2>/dev/null | sort)
 CORE_TEST_SRC    = $(shell find core/test -name '*.cpp' 2>/dev/null | sort)
 MODULES_TEST_SRC = $(shell find modules/test modules/*/test -name '*.cpp' 2>/dev/null | sort)
 SOLVERS_TEST_SRC = $(shell find solvers/test solvers/*/test -path '*/benchmark' -prune -o -name '*.cpp' -print 2>/dev/null | sort)
