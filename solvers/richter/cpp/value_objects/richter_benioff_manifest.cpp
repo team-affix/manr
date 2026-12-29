@@ -56,7 +56,7 @@ richter_benioff_manifest::richter_benioff_manifest(const richter_benioff_setting
     , move_lister_(rewrite_lister_, helper_call_finder_, dag_.evaluation_lister_, dag_.evaluation_picker_,
                    dag_.merge_lister_, dag_.syntax_store_)
     , kind_chooser_(dag_.annealing_store_, odds_chooser_, settings.dag.richter.law_permille,
-                    settings.dag.richter.helper_permille, settings.dag.merge_permille, k_core_default_reuse_permille)
+                    settings.dag.richter.helper_permille, settings.dag.merge_permille, settings.reuse_permille)
     , move_maker_(dag_.candidate_writer_, dag_.call_inliner_, dag_.node_merger_, helper_synthesis_perturber_,
                   helper_creator_, synthesis_perturber_, odds_chooser_)
     , model_perturber_(root_chooser_, place_store_, move_lister_, kind_chooser_, move_maker_)

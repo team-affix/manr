@@ -475,8 +475,13 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
         return;
     }
     if (solver == "benioff") {
+        // Helper moves are a quarter of the moves and reuse a fifth of those, so a helper is created in a fifth of
+        // the moves.
+        richter_dag_settings benioff_dag_settings = dag_settings;
+        benioff_dag_settings.richter.helper_permille = static_cast<size_t>(read_setting("MANR_HELPER_PERMILLE", 250));
         const richter_benioff_settings benioff_settings{
-            .dag = dag_settings,
+            .dag = benioff_dag_settings,
+            .reuse_permille = static_cast<size_t>(read_setting("MANR_REUSE_PERMILLE", 200)),
             .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
             .checkpoint_interval = static_cast<size_t>(read_setting("MANR_CHECKPOINT_INTERVAL", 100)),
             .checkpoint_capacity =

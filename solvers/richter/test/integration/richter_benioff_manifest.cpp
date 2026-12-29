@@ -41,6 +41,7 @@ struct RichterBenioffManifestIntegrationTest : public ::testing::Test {
                                 .cut_max_depth = 6,
                                 .budget = k_core_default_budget},
                     .merge_permille = 100},
+            .reuse_permille = k_core_default_reuse_permille,
             .wire_temperature = 2.0,
             .checkpoint_interval = interval,
             .checkpoint_capacity = 3,
