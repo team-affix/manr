@@ -2,7 +2,8 @@
 
 
 richter_manifest::richter_manifest(const richter_settings& settings)
-    : id_maker_()
+    : id_store_()
+    , id_maker_(id_store_, id_store_)
     , name_maker_()
     , bit_reader_()
     , tracing_evaluator_()
@@ -59,7 +60,8 @@ richter_manifest::richter_manifest(const richter_settings& settings)
                        true_definition_, false_definition_)
     , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_,
                                settings.max_enumerated, settings.max_enumerated_size, settings.max_fits)
-    , wiring_drawer_()
+    , rank_spreader_()
+    , wiring_drawer_(rank_spreader_)
     , helper_synthesizer_(example_transposer_, vocabulary_store_, term_writer_, definition_maker_, name_maker_,
                           wiring_drawer_, settings.max_wirings)
     , random_synthesizer_(random_term_maker_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
@@ -95,7 +97,7 @@ richter_manifest::richter_manifest(const richter_settings& settings)
     , cut_extractor_(region_finder_, signature_finder_, trace_, evaluation_finder_, row_reader_, slack_finder_,
                      syntax_extractor_, record_extractor_, trace_, trace_)
     , cut_index_()
-    , cut_indexer_(cut_index_, cut_index_)
+    , cut_indexer_(cut_index_, cut_index_, rank_spreader_)
     , partner_finder_(cut_index_, cut_index_, reach_store_, region_finder_, signature_finder_, cut_copier_,
                       name_maker_)
     , wired_call_maker_(term_writer_, definition_maker_, name_maker_)

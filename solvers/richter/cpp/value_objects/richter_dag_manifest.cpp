@@ -1,7 +1,8 @@
 #include "value_objects/richter_dag_manifest.hpp"
 
 richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
-    : id_maker_()
+    : id_store_()
+    , id_maker_(id_store_, id_store_)
     , name_maker_()
     , bit_reader_()
     , tracing_evaluator_()
@@ -33,6 +34,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , row_reader_(step_counter_)
     , cut_reader_(region_finder_, signature_finder_, trace_, evaluation_finder_, row_reader_)
     , evaluation_lister_(trace_, evaluation_finder_)
+    , evaluation_picker_()
     , cycle_detector_()
     , syntax_store_()
     , expression_lister_(syntax_store_, syntax_store_)
@@ -50,7 +52,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , neighbourhood_warmer_(syntax_store_, syntax_store_)
     , node_cooler_(syntax_store_, syntax_store_)
     , model_indexer_(syntax_store_, expression_lister_, call_indexer_, column_store_, evaluation_lister_,
-                     column_indexer_)
+                     evaluation_picker_, column_indexer_)
     , input_reader_()
     , cascade_planner_(syntax_store_, syntax_store_)
     , write_planner_(input_reader_, syntax_store_, cascade_planner_)
@@ -74,7 +76,8 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , enumerating_synthesizer_(vocabulary_store_, term_writer_, definition_maker_, name_maker_,
                                settings.richter.max_enumerated, settings.richter.max_enumerated_size,
                                settings.richter.max_fits)
-    , wiring_drawer_()
+    , rank_spreader_()
+    , wiring_drawer_(rank_spreader_)
     , helper_synthesizer_(vocabulary_store_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
                           wiring_drawer_, bit_reader_, settings.richter.max_wirings)
     , random_synthesizer_(random_term_maker_, term_writer_, plain_evaluator_, definition_maker_, name_maker_,
@@ -111,7 +114,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                      slack_finder_, cut_copier_, input_reader_, node_writer_, usage_redirector_, neighbourhood_warmer_,
                      column_unindexer_, trace_, trace_, column_indexer_)
     , cut_index_()
-    , cut_indexer_(cut_index_, cut_index_)
+    , cut_indexer_(cut_index_, cut_index_, rank_spreader_)
     , partner_finder_(cut_index_, cut_index_, syntax_store_, node_walker_, region_finder_, signature_finder_,
                       cut_copier_, name_maker_, plain_evaluator_, bit_reader_)
     , wired_call_maker_(term_writer_, definition_maker_, name_maker_)
@@ -134,8 +137,8 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , node_merger_(usage_redirector_, neighbourhood_warmer_, column_unindexer_, record_dropper_, step_counter_, trace_,
                    trace_)
     , merge_lister_(merge_partner_finder_, syntax_store_, node_walker_)
-    , merge_perturber_(syntax_store_, syntax_store_, evaluation_lister_, merge_lister_, cascade_planner_,
-                       move_acceptor_, node_merger_, weighted_chooser_)
+    , merge_perturber_(syntax_store_, syntax_store_, evaluation_lister_, evaluation_picker_, merge_lister_,
+                       cascade_planner_, move_acceptor_, node_merger_, weighted_chooser_)
     , model_printer_()
     , best_model_store_()
     , model_searcher_(model_indexer_, vocabulary_store_, syntax_store_, synthesis_perturber_, law_perturber_,

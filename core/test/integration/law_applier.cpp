@@ -18,6 +18,7 @@
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/gain_finder.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/law_applier.hpp"
 #include "infrastructure/law_matcher.hpp"
 #include "infrastructure/model_indexer.hpp"
@@ -55,6 +56,7 @@ struct MockDraw {
     MOCK_METHOD(size_t, draw, (size_t));
 };
 
+using id_maker_t = id_maker<id_store, id_store>;
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using bits_t = std::vector<bool>;
@@ -70,15 +72,15 @@ using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
 using neighbourhood_warmer_t = neighbourhood_warmer<reach_store, reach_store, reach_store>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+using syntax_replacer_t = syntax_replacer<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t,
                                           neighbourhood_warmer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
-using syntax_inliner_t = syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+using syntax_inliner_t = syntax_inliner<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t,
                                         neighbourhood_warmer_t>;
 using call_inliner_t = call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter,
                                     trace, trace>;
 using gain_finder_t = gain_finder<reach_store>;
-using term_writer_t = term_writer<id_maker>;
+using term_writer_t = term_writer<id_maker_t>;
 using candidate_writer_t = candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t>;
 using law_matcher_t = law_matcher<subtree_reader>;
 using law_applier_t = law_applier<reach_store, reach_store, law_matcher_t, cut_reader_t, term_writer_t,
@@ -94,7 +96,8 @@ struct LawApplierIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
     NiceMock<MockDraw> draw;
-    id_maker ids;
+    id_store next_id;
+    id_maker_t ids{next_id, next_id};
     name_maker names;
     reach_store reach;
     node_replacer_t nodes{reach, reach, reach};

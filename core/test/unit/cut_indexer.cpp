@@ -26,15 +26,19 @@ struct MockGetCuts {
 struct MockSetCuts {
     MOCK_METHOD(void, set_cuts, (size_t, cuts_t));
 };
+struct MockSpreadRanks {
+    MOCK_METHOD(std::vector<size_t>, spread_ranks, (size_t, size_t, size_t), (const));
+};
 
-using indexer_t = cut_indexer<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>>;
+using indexer_t = cut_indexer<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>, NiceMock<MockSpreadRanks>>;
 
 // An index of capacity 10 entries, keeping at most 6 wirings of one cut, that keeps `kept` under every input count: by
-// default one entry of `older`. The cut indexed is `indexed`.
+// default one entry of `older`. The cut indexed is `indexed`. The ranks spread are 0, 3, 6, 9, 12 and 15 by default.
 struct CutIndexerTest : public ::testing::Test {
     NiceMock<MockGetCuts> get_cuts;
     NiceMock<MockSetCuts> set_cuts;
-    indexer_t sut{get_cuts, set_cuts, 10, 6};
+    NiceMock<MockSpreadRanks> spread_ranks;
+    indexer_t sut{get_cuts, set_cuts, spread_ranks, 10, 6};
 
     expression model{.parameter_count = 1, .roots = {}, .nodes = {}};
     cut older{.expression = &model, .root = 1, .frontier = {}};
@@ -44,6 +48,7 @@ struct CutIndexerTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(get_cuts, get_cuts(_)).WillByDefault(ReturnRef(kept));
+        ON_CALL(spread_ranks, spread_ranks(_, _, _)).WillByDefault(Return(std::vector<size_t>{0, 3, 6, 9, 12, 15}));
     }
 
     wired_cut entry(const wiring_t& wiring) {
@@ -109,8 +114,18 @@ TEST_F(CutIndexerTest, WhenEveryWiringFitsEachIsKeptInLexicographicOrder) {
     sut.index_cut(3, indexed);
 }
 
-TEST_F(CutIndexerTest, WhenTooManyWiringsTheyAreSpreadEvenlyByRankTheInputsInOrderFirst) {
-    // 24 wirings, 6 kept: the stride 4 shares 2 with the 4 inputs, so it is 3, and the ranks are 0, 3, 6, 9, 12, 15.
+TEST_F(CutIndexerTest, WhenEveryWiringFitsNoRanksAreSpread) {
+    EXPECT_CALL(spread_ranks, spread_ranks(_, _, _)).Times(0);
+    sut.index_cut(3, indexed);
+}
+
+TEST_F(CutIndexerTest, WhenTooManyWiringsTheRanksAreSpreadThroughTheirCountUpToTheMostWithTheInputCountAsFirstRadix) {
+    EXPECT_CALL(spread_ranks, spread_ranks(24, 6, 4)).WillOnce(Return(std::vector<size_t>{0, 3, 6, 9, 12, 15}));
+    sut.index_cut(4, indexed);
+}
+
+TEST_F(CutIndexerTest, WhenTooManyWiringsTheWiringsOfTheRanksSpreadAreKeptInTheirOrder) {
+    // 24 wirings, 6 kept, of the ranks 0, 3, 6, 9, 12 and 15: a rank is read with the first place fastest.
     EXPECT_CALL(set_cuts, set_cuts(4u, (cuts_t{entry({0, 1, 2, 3}), entry({3, 0, 1, 2}), entry({2, 1, 0, 3}),
                                                entry({1, 3, 0, 2}), entry({0, 1, 3, 2}), entry({3, 0, 2, 1}),
                                                older_entry})));
@@ -118,13 +133,14 @@ TEST_F(CutIndexerTest, WhenTooManyWiringsTheyAreSpreadEvenlyByRankTheInputsInOrd
 }
 
 TEST_F(CutIndexerTest, EveryWiringIsKeptWhenThereAreExactlyTheMost) {
-    indexer_t exact{get_cuts, set_cuts, 10, 2};
+    indexer_t exact{get_cuts, set_cuts, spread_ranks, 10, 2};
     EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{entry({0, 1}), entry({1, 0}), older_entry})));
     exact.index_cut(2, indexed);
 }
 
 TEST_F(CutIndexerTest, AMostOfOneWiringKeepsOnlyTheInputsInOrder) {
-    indexer_t single{get_cuts, set_cuts, 10, 1};
+    indexer_t single{get_cuts, set_cuts, spread_ranks, 10, 1};
+    EXPECT_CALL(spread_ranks, spread_ranks(6, 1, 3)).WillOnce(Return(std::vector<size_t>{0}));
     EXPECT_CALL(set_cuts, set_cuts(3u, (cuts_t{entry({0, 1, 2}), older_entry})));
     single.index_cut(3, indexed);
 }
@@ -163,7 +179,7 @@ TEST_F(CutIndexerTest, AnIndexFilledToCapacityKeepsEveryEntry) {
 }
 
 TEST_F(CutIndexerTest, ACutWithMoreWiringsThanTheCapacityKeepsOnlyItsFrontmostOnes) {
-    indexer_t small{get_cuts, set_cuts, 4, 6};
+    indexer_t small{get_cuts, set_cuts, spread_ranks, 4, 6};
     EXPECT_CALL(set_cuts, set_cuts(3u, (cuts_t{entry({0, 1, 2}), entry({0, 2, 1}), entry({1, 0, 2}),
                                                entry({1, 2, 0})})));
     small.index_cut(3, indexed);
@@ -190,7 +206,7 @@ TEST_F(CutIndexerTest, ACutKeptAlreadyInAFullIndexDropsNothingElse) {
 }
 
 TEST_F(CutIndexerTest, TheDefaultCapacityIsUsedUnlessTheCallerSaysOtherwise) {
-    indexer_t defaulted{get_cuts, set_cuts};
+    indexer_t defaulted{get_cuts, set_cuts, spread_ranks};
     kept = others(k_core_default_index_capacity, 1);
     cuts_t expected = kept;
     expected.push_front(entry({0}));
@@ -200,7 +216,7 @@ TEST_F(CutIndexerTest, TheDefaultCapacityIsUsedUnlessTheCallerSaysOtherwise) {
 }
 
 TEST_F(CutIndexerTest, BelowTheDefaultCapacityNothingIsDropped) {
-    indexer_t defaulted{get_cuts, set_cuts};
+    indexer_t defaulted{get_cuts, set_cuts, spread_ranks};
     kept = others(k_core_default_index_capacity - 1, 1);
     cuts_t expected = kept;
     expected.push_front(entry({0}));
@@ -209,7 +225,7 @@ TEST_F(CutIndexerTest, BelowTheDefaultCapacityNothingIsDropped) {
 }
 
 TEST_F(CutIndexerTest, UnderTheDefaultMostEveryWiringOfFourInputsIsKept) {
-    indexer_t defaulted{get_cuts, set_cuts};
+    indexer_t defaulted{get_cuts, set_cuts, spread_ranks};
     kept.clear();
     cuts_t written;
     EXPECT_CALL(set_cuts, set_cuts(4u, _)).WillOnce(SaveArg<1>(&written));
@@ -223,9 +239,13 @@ TEST_F(CutIndexerTest, UnderTheDefaultMostEveryWiringOfFourInputsIsKept) {
 }
 
 TEST_F(CutIndexerTest, PastTheDefaultMostAHundredDistinctWiringsOfFiveInputsAreKeptTheInputsInOrderFirst) {
-    indexer_t defaulted{get_cuts, set_cuts};
+    indexer_t defaulted{get_cuts, set_cuts, spread_ranks};
     kept.clear();
     cuts_t written;
+    std::vector<size_t> ranks(k_core_default_max_kept_wirings);
+    for (size_t index = 0; index < ranks.size(); ++index)
+        ranks[index] = index;
+    EXPECT_CALL(spread_ranks, spread_ranks(120, k_core_default_max_kept_wirings, 5)).WillOnce(Return(ranks));
     EXPECT_CALL(set_cuts, set_cuts(5u, _)).WillOnce(SaveArg<1>(&written));
     defaulted.index_cut(5, indexed);
     ASSERT_EQ(written.size(), k_core_default_max_kept_wirings);

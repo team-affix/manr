@@ -55,23 +55,26 @@ richter_aki_manifest::richter_aki_manifest(const richter_aki_settings& settings,
                            oldham_.mallet_.kanamori_.gutenberg_.dag_.node_cooler_,
                            oldham_.mallet_.kanamori_.gutenberg_.rewiring_store_,
                            oldham_.mallet_.kanamori_.gutenberg_.rewiring_store_)
-    , model_perturber_(root_chooser_, place_store_, rewrite_lister_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.annealing_store_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.call_inliner_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.evaluation_lister_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.merge_lister_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.node_merger_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_, helper_synthesis_perturber_,
-                       helper_creator_, synthesis_perturber_, odds_chooser_,
-                       settings.oldham.mallet.gutenberg.dag.richter.law_permille,
-                       settings.oldham.mallet.gutenberg.dag.richter.helper_permille,
-                       settings.oldham.mallet.gutenberg.dag.merge_permille, k_core_default_reuse_permille)
+    , helper_call_finder_()
+    , move_lister_(rewrite_lister_, helper_call_finder_,
+                   oldham_.mallet_.kanamori_.gutenberg_.dag_.evaluation_lister_,
+                   oldham_.mallet_.kanamori_.gutenberg_.dag_.evaluation_picker_,
+                   oldham_.mallet_.kanamori_.gutenberg_.dag_.merge_lister_,
+                   oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_)
+    , kind_chooser_(oldham_.mallet_.kanamori_.gutenberg_.dag_.annealing_store_, odds_chooser_,
+                    settings.oldham.mallet.gutenberg.dag.richter.law_permille,
+                    settings.oldham.mallet.gutenberg.dag.richter.helper_permille,
+                    settings.oldham.mallet.gutenberg.dag.merge_permille, k_core_default_reuse_permille)
+    , move_maker_(oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_,
+                  oldham_.mallet_.kanamori_.gutenberg_.dag_.call_inliner_,
+                  oldham_.mallet_.kanamori_.gutenberg_.dag_.node_merger_, helper_synthesis_perturber_,
+                  helper_creator_, synthesis_perturber_, odds_chooser_)
+    , model_perturber_(root_chooser_, place_store_, move_lister_, kind_chooser_, move_maker_)
     , root_model_store_()
     , model_restorer_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.column_store_,
-                      oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_index_, root_model_store_, root_model_store_,
-                      oldham_.mallet_.kanamori_.gutenberg_.dag_.id_maker_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_index_, root_model_store_, helper_call_finder_,
+                      root_model_store_, oldham_.mallet_.kanamori_.gutenberg_.dag_.id_store_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.model_tracer_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.model_indexer_, samples,
                       settings.oldham.mallet.gutenberg.dag.richter.budget)

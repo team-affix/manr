@@ -24,6 +24,8 @@
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/helper_creator.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
+#include "infrastructure/rank_spreader.hpp"
 #include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/name_maker.hpp"
@@ -62,6 +64,7 @@ using ::testing::Return;
 struct MockMakeCut {
     MOCK_METHOD(std::optional<cut>, make_cut, (expression&));
 };
+using id_maker_t = id_maker<id_store, id_store>;
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using bits_t = std::vector<bool>;
@@ -77,22 +80,22 @@ using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
 using neighbourhood_warmer_t = neighbourhood_warmer<reach_store, reach_store, reach_store>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+using syntax_replacer_t = syntax_replacer<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t,
                                           neighbourhood_warmer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
-using cut_copier_t = cut_copier<id_maker, definition_maker_t>;
+using cut_copier_t = cut_copier<id_maker_t, definition_maker_t>;
 using syntax_extractor_t = syntax_extractor<cut_copier_t, syntax_replacer_t>;
 using record_extractor_t = record_extractor<record_replacer>;
 using cut_extractor_t = cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t,
                                       slack_finder_t, syntax_extractor_t, record_extractor_t, trace, trace>;
 using syntax_inliner_t =
-    syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t>;
+    syntax_inliner<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t>;
 using call_inliner_t =
     call_inliner<syntax_inliner_t, trace, evaluation_finder, record_inliner, step_counter, trace, trace>;
 using candidate_writer_t = candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t>;
-using term_writer_t = term_writer<id_maker>;
+using term_writer_t = term_writer<id_maker_t>;
 using wired_call_maker_t = wired_call_maker<term_writer_t, definition_maker_t, name_maker>;
-using cut_indexer_t = cut_indexer<cut_index, cut_index>;
+using cut_indexer_t = cut_indexer<cut_index, cut_index, rank_spreader>;
 using partner_finder_t = partner_finder<cut_index, cut_index, reach_store, region_finder, signature_finder,
                                         cut_copier_t, name_maker>;
 using helper_creator_t = helper_creator<NiceMock<MockMakeCut>, cut_reader_t, partner_finder_t, cut_indexer_t,
@@ -106,7 +109,8 @@ using cuts_t = std::deque<wired_cut>;
 struct HelperCreatorIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
-    id_maker ids;
+    id_store next_id;
+    id_maker_t ids{next_id, next_id};
     reach_store reach;
     node_replacer_t nodes{reach, reach, reach};
     neighbourhood_warmer_t warming{reach, reach, reach};
@@ -147,7 +151,8 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
     name_maker names;
     wired_call_maker_t wired_calls{term_writing, definitions, names};
     cut_index index;
-    cut_indexer_t indexer{index, index};
+    rank_spreader spreader;
+    cut_indexer_t indexer{index, index, spreader};
     partner_finder_t partners{index, index, reach, regions, signatures, cut_copying, names};
     NiceMock<MockMakeCut> make_cut;
     helper_creator_t sut{make_cut, reader, partners, indexer, extractor, wired_calls, writer, names};

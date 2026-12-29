@@ -14,6 +14,7 @@
 #include "infrastructure/boolean_or_callable.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/plain_evaluator.hpp"
 #include "infrastructure/primitive_maker.hpp"
@@ -27,9 +28,10 @@
 
 namespace {
 
+using id_maker_t = id_maker<id_store, id_store>;
 using definition_t = std::shared_ptr<const function_definition>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
-using term_writer_t = term_writer<id_maker>;
+using term_writer_t = term_writer<id_maker_t>;
 using term_reader_t = term_reader<subtree_reader>;
 using bdd_synthesizer_t = boolean_bdd_synthesizer<term_writer_t, definition_maker_t, name_maker>;
 using decomposing_synthesizer_t = boolean_decomposing_synthesizer<bdd_synthesizer_t, term_reader_t, term_writer_t,
@@ -39,7 +41,8 @@ using decomposing_synthesizer_t = boolean_decomposing_synthesizer<bdd_synthesize
 // The decomposing synthesizer over the real decision-diagram synthesizer for its parts, with the real primitives,
 // writer and reader; every proposal is checked by evaluating it plainly on every row.
 struct BooleanDecomposingSynthesizerIntegrationTest : public ::testing::Test {
-    id_maker ids;
+    id_store next_id;
+    id_maker_t ids{next_id, next_id};
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     term_writer_t writer{ids};

@@ -38,6 +38,7 @@
 #include "infrastructure/helper_perturber.hpp"
 #include "infrastructure/helper_reuser.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/inlining_perturber.hpp"
 #include "infrastructure/law_applier.hpp"
 #include "infrastructure/law_matcher.hpp"
@@ -59,6 +60,7 @@
 #include "infrastructure/random_cut_maker.hpp"
 #include "infrastructure/random_source.hpp"
 #include "infrastructure/random_term_maker.hpp"
+#include "infrastructure/rank_spreader.hpp"
 #include "infrastructure/reach_store.hpp"
 #include "infrastructure/record_extractor.hpp"
 #include "infrastructure/record_inliner.hpp"
@@ -101,6 +103,12 @@
 // tie), the enumerator, the tabled helper reuser and the random one, and every cut asks the same ones. Constituents
 // are declared in dependency order.
 struct richter_tabled_manifest {
+    struct id_maker_t : id_maker<id_store, id_store> {
+        using id_maker<id_store, id_store>::id_maker;
+    };
+    struct wiring_drawer_t : wiring_drawer<rank_spreader> {
+        using wiring_drawer<rank_spreader>::wiring_drawer;
+    };
     using definition_t = std::shared_ptr<const function_definition>;
 
     struct definition_maker_t : definition_maker<tracing_evaluator> {
@@ -148,16 +156,16 @@ struct richter_tabled_manifest {
         using model_indexer<reach_store, node_indexer_t>::model_indexer;
     };
     struct syntax_replacer_t
-        : syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t> {
-        using syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+        : syntax_replacer<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t> {
+        using syntax_replacer<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t,
                               neighbourhood_warmer_t>::syntax_replacer;
     };
     struct cut_replacer_t : cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace> {
         using cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>::cut_replacer;
     };
     struct syntax_inliner_t
-        : syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t> {
-        using syntax_inliner<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+        : syntax_inliner<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t, neighbourhood_warmer_t> {
+        using syntax_inliner<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t,
                              neighbourhood_warmer_t>::syntax_inliner;
     };
     struct call_inliner_t
@@ -168,8 +176,8 @@ struct richter_tabled_manifest {
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
     };
-    struct term_writer_t : term_writer<id_maker> {
-        using term_writer<id_maker>::term_writer;
+    struct term_writer_t : term_writer<id_maker_t> {
+        using term_writer<id_maker_t>::term_writer;
     };
     struct term_reader_t : term_reader<subtree_reader> {
         using term_reader<subtree_reader>::term_reader;
@@ -187,9 +195,9 @@ struct richter_tabled_manifest {
     };
     struct helper_synthesizer_t
         : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
-                                            name_maker, wiring_drawer, bit_reader> {
+                                            name_maker, wiring_drawer_t, bit_reader> {
         using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
-                                                name_maker, wiring_drawer,
+                                                name_maker, wiring_drawer_t,
                                                 bit_reader>::boolean_tabled_helper_synthesizer;
     };
     struct random_synthesizer_t
@@ -233,8 +241,8 @@ struct richter_tabled_manifest {
     struct record_extractor_t : record_extractor<record_replacer> {
         using record_extractor<record_replacer>::record_extractor;
     };
-    struct cut_copier_t : cut_copier<id_maker, definition_maker_t> {
-        using cut_copier<id_maker, definition_maker_t>::cut_copier;
+    struct cut_copier_t : cut_copier<id_maker_t, definition_maker_t> {
+        using cut_copier<id_maker_t, definition_maker_t>::cut_copier;
     };
     struct syntax_extractor_t : syntax_extractor<cut_copier_t, syntax_replacer_t> {
         using syntax_extractor<cut_copier_t, syntax_replacer_t>::syntax_extractor;
@@ -244,8 +252,8 @@ struct richter_tabled_manifest {
         using cut_extractor<region_finder, signature_finder, trace, evaluation_finder, row_reader_t, slack_finder_t,
                             syntax_extractor_t, record_extractor_t, trace, trace>::cut_extractor;
     };
-    struct cut_indexer_t : cut_indexer<cut_index, cut_index> {
-        using cut_indexer<cut_index, cut_index>::cut_indexer;
+    struct cut_indexer_t : cut_indexer<cut_index, cut_index, rank_spreader> {
+        using cut_indexer<cut_index, cut_index, rank_spreader>::cut_indexer;
     };
     struct partner_finder_t : partner_finder<cut_index, cut_index, reach_store, region_finder, signature_finder,
                                              cut_copier_t, name_maker> {
@@ -299,7 +307,8 @@ struct richter_tabled_manifest {
 
     richter_tabled_manifest(const richter_settings& settings);
 
-    id_maker id_maker_;
+    id_store id_store_;
+    id_maker_t id_maker_;
     name_maker name_maker_;
     bit_reader bit_reader_;
     tracing_evaluator tracing_evaluator_;
@@ -353,7 +362,8 @@ struct richter_tabled_manifest {
     random_term_maker_t random_term_maker_;
     bdd_synthesizer_t bdd_synthesizer_;
     enumerating_synthesizer_t enumerating_synthesizer_;
-    wiring_drawer wiring_drawer_;
+    rank_spreader rank_spreader_;
+    wiring_drawer_t wiring_drawer_;
     helper_synthesizer_t helper_synthesizer_;
     random_synthesizer_t random_synthesizer_;
     synthesizer_eraser<bdd_synthesizer_t> bdd_eraser_;

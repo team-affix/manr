@@ -11,12 +11,14 @@
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/example_transposer.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/plain_evaluator.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/vocabulary_store.hpp"
+#include "infrastructure/rank_spreader.hpp"
 #include "infrastructure/wiring_drawer.hpp"
 #include "synthesizers/boolean_helper_synthesizer.hpp"
 #include "synthesizers/boolean_tabled_helper_synthesizer.hpp"
@@ -25,10 +27,11 @@
 
 namespace {
 
+using id_maker_t = id_maker<id_store, id_store>;
 using definition_t = std::shared_ptr<const function_definition>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
-using term_writer_t = term_writer<id_maker>;
-using wiring_drawer_t = wiring_drawer;
+using term_writer_t = term_writer<id_maker_t>;
+using wiring_drawer_t = wiring_drawer<rank_spreader>;
 using plain_evaluator_t = plain_evaluator<bit_reader>;
 using helper_synthesizer_t = boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
                                                         definition_maker_t, name_maker, wiring_drawer_t>;
@@ -49,7 +52,8 @@ struct call_t {
 // propose the same calls in the same order, whichever way the tabled one fits each helper, by its table or evaluating
 // it plainly one row at a time.
 struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
-    id_maker ids;
+    id_store next_id;
+    id_maker_t ids{next_id, next_id};
     tracing_evaluator evaluator;
     definition_maker_t definitions{evaluator};
     term_writer_t writer{ids};
@@ -152,8 +156,9 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
     // proposed, after expecting them the same.
     std::vector<call_t> expect_same_calls(const function_signature& signature, const std::vector<example>& rows,
                                           size_t max_wirings, size_t max_tabled_params) {
-        wiring_drawer_t plain_drawer;
-        wiring_drawer_t tabled_drawer;
+        rank_spreader spreader;
+        wiring_drawer_t plain_drawer{spreader};
+        wiring_drawer_t tabled_drawer{spreader};
         helper_synthesizer_t plain{transposer, vocabulary, writer, definitions, plain_names, plain_drawer, max_wirings};
         tabled_helper_synthesizer_t tabled{vocabulary,    writer, row_evaluator, definitions,      tabled_names,
                                            tabled_drawer, reader, max_wirings,   max_tabled_params};

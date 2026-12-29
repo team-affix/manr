@@ -20,6 +20,9 @@ struct MockClear {
 struct MockGetRoot {
     MOCK_METHOD(const expression&, get_root, (), (const));
 };
+struct MockFindHelperCall {
+    MOCK_METHOD(const node::call*, find_helper_call, (const expression&, node_id), (const));
+};
 struct MockGetRootNextId {
     MOCK_METHOD(node_id, get_root_next_id, (), (const));
 };
@@ -34,8 +37,8 @@ struct MockIndexModel {
 };
 
 using restorer_t = model_restorer<NiceMock<MockClear>, NiceMock<MockClear>, NiceMock<MockClear>,
-                                  NiceMock<MockGetRoot>, NiceMock<MockGetRootNextId>, NiceMock<MockSetNextId>,
-                                  NiceMock<MockTraceModel>, NiceMock<MockIndexModel>>;
+                                  NiceMock<MockGetRoot>, NiceMock<MockFindHelperCall>, NiceMock<MockGetRootNextId>,
+                                  NiceMock<MockSetNextId>, NiceMock<MockTraceModel>, NiceMock<MockIndexModel>>;
 
 // The model has searched its way to one param; the root is a call of the primitive `f` on both params, and node IDs
 // were made from 40 on after it. One sample, a budget of 50 steps.
@@ -44,13 +47,15 @@ struct ModelRestorerTest : public ::testing::Test {
     NiceMock<MockClear> clear_columns;
     NiceMock<MockClear> clear_cuts;
     NiceMock<MockGetRoot> get_root;
+    NiceMock<MockFindHelperCall> find_helper_call;
     NiceMock<MockGetRootNextId> get_root_next_id;
     NiceMock<MockSetNextId> set_next_id;
     NiceMock<MockTraceModel> trace_model;
     NiceMock<MockIndexModel> index_model;
     std::vector<sample> samples{sample{.inputs = {true, false}, .outputs = {true}}};
-    restorer_t sut{clear_reach, clear_columns,  clear_cuts,  get_root, get_root_next_id,
-                   set_next_id, trace_model, index_model, samples,  50};
+    restorer_t sut{clear_reach,      clear_columns, clear_cuts,  get_root,    find_helper_call,
+                   get_root_next_id, set_next_id,   trace_model, index_model, samples,
+                   50};
 
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
@@ -98,10 +103,8 @@ TEST_F(ModelRestorerTest, EverythingKeptIsClearedThenIdsAreMadeFromTheRootsNextT
 
 #ifdef DEBUG
 TEST_F(ModelRestorerTest, ARootThatCallsAHelperIsRejected) {
-    const std::shared_ptr<const function_definition> helper = std::make_shared<const function_definition>(
-        function_definition{.name = "h", .parameter_count = 2, .callable = {},
-                            .expression = std::make_shared<expression>(root)});
-    root.nodes.at(3) = node{.content = node::call{.definition = helper, .children = {1, 2}}};
+    ON_CALL(find_helper_call, find_helper_call(Ref(root), 3))
+        .WillByDefault(Return(&std::get<node::call>(root.nodes.at(3).content)));
     EXPECT_THROW(sut.restore_model(model), std::logic_error);
 }
 

@@ -20,17 +20,18 @@
 // Merges two nodes of shared syntax that compute the same bits: a node of what the model reaches is chosen, every one
 // as likely, and one of its merges, every one as likely, as the lister gives them. The move saves the nodes it frees,
 // as its plan counts them, and is accepted by its gain, as a candidate is; it never adds a node or a step. Returns whether the model changed.
-template<typename IGetNodeCount, typename IGetNode, typename IListEvaluations, typename IListMerges,
-         typename IPlanCascade, typename IAcceptMove, typename IMergeNodes, typename IChoose>
+template<typename IGetNodeCount, typename IGetNode, typename IListEvaluations, typename IPickEvaluations,
+         typename IListMerges, typename IPlanCascade, typename IAcceptMove, typename IMergeNodes, typename IChoose>
 struct dag_merge_perturber {
     dag_merge_perturber(IGetNodeCount& get_node_count, IGetNode& get_node, IListEvaluations& list_evaluations,
-                        IListMerges& list_merges, IPlanCascade& plan_cascade, IAcceptMove& accept_move,
-                        IMergeNodes& merge_nodes, IChoose& choose);
+                        IPickEvaluations& pick_evaluations, IListMerges& list_merges, IPlanCascade& plan_cascade,
+                        IAcceptMove& accept_move, IMergeNodes& merge_nodes, IChoose& choose);
     bool perturb_merge(expression& model);
 private:
     IGetNodeCount& get_node_count_;
     IGetNode& get_node_;
     IListEvaluations& list_evaluations_;
+    IPickEvaluations& pick_evaluations_;
     IListMerges& list_merges_;
     IPlanCascade& plan_cascade_;
     IAcceptMove& accept_move_;
@@ -39,20 +40,22 @@ private:
 };
 
 #define DAG_MERGE_PERTURBER_TEMPLATE                                                                                 \
-    template<typename IGetNodeCount, typename IGetNode, typename IListEvaluations, typename IListMerges,            \
-             typename IPlanCascade, typename IAcceptMove, typename IMergeNodes, typename IChoose>
+    template<typename IGetNodeCount, typename IGetNode, typename IListEvaluations, typename IPickEvaluations,       \
+             typename IListMerges, typename IPlanCascade, typename IAcceptMove, typename IMergeNodes,               \
+             typename IChoose>
 #define DAG_MERGE_PERTURBER                                                                                          \
-    dag_merge_perturber<IGetNodeCount, IGetNode, IListEvaluations, IListMerges, IPlanCascade, IAcceptMove,          \
-                        IMergeNodes, IChoose>
+    dag_merge_perturber<IGetNodeCount, IGetNode, IListEvaluations, IPickEvaluations, IListMerges, IPlanCascade,     \
+                        IAcceptMove, IMergeNodes, IChoose>
 
 DAG_MERGE_PERTURBER_TEMPLATE
 DAG_MERGE_PERTURBER::dag_merge_perturber(IGetNodeCount& get_node_count, IGetNode& get_node,
-                                         IListEvaluations& list_evaluations, IListMerges& list_merges,
-                                         IPlanCascade& plan_cascade, IAcceptMove& accept_move,
-                                         IMergeNodes& merge_nodes, IChoose& choose)
+                                         IListEvaluations& list_evaluations, IPickEvaluations& pick_evaluations,
+                                         IListMerges& list_merges, IPlanCascade& plan_cascade,
+                                         IAcceptMove& accept_move, IMergeNodes& merge_nodes, IChoose& choose)
     : get_node_count_(get_node_count)
     , get_node_(get_node)
     , list_evaluations_(list_evaluations)
+    , pick_evaluations_(pick_evaluations)
     , list_merges_(list_merges)
     , plan_cascade_(plan_cascade)
     , accept_move_(accept_move)
@@ -66,10 +69,8 @@ bool DAG_MERGE_PERTURBER::perturb_merge(expression&) {
     const size_t chosen = choose_.choose(choice_options{.count = node_count, .weights = {}});
     const auto [e, id] = get_node_.get_node(chosen);
     const std::vector<std::pair<evaluation*, record*>> listed = list_evaluations_.list_evaluations(e);
-    std::vector<evaluation*> evaluations;
-    for (const auto& [found, root] : listed)
-        evaluations.push_back(found);
-    const std::vector<dag_merge> merges = list_merges_.list_merges(*e, id, evaluations);
+    const std::vector<dag_merge> merges =
+        list_merges_.list_merges(*e, id, pick_evaluations_.pick_evaluations(listed));
     if (merges.empty()) return false;
     const dag_merge& merge = merges[choose_.choose(choice_options{.count = merges.size(), .weights = {}})];
     dag_simulation simulated{.usage_changes = {}, .callers = {}};

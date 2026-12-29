@@ -23,6 +23,8 @@ Branch `feature/branching-search`. Aki = Monte Carlo tree search (single-player 
 
 ## Results
 
+Not remeasured since they were written: treat every number below, and in the open problems, as unverified.
+
 - **6-bit add** (1,000 training rows, 3,096 held out): aki finds the exact ripple-carry adder, 29 nodes, in about 1 minute, and gets every held-out row right. Oldham gets 24 (same adder, using `xor3`).
 - **Temperature** shapes only the rollout odds: 0.25 works, 2.0 wanders.
 - **Episodes:** every one restarts from the start model (1,134 nodes) and spends most of its moves re-descending.
@@ -32,12 +34,13 @@ Branch `feature/branching-search`. Aki = Monte Carlo tree search (single-player 
 1. **10-bit add moves are slow:** about 300 ms each (3,000 rows, 5,579-node start). The profile shows:
    - 96% in `choosing_wire_proposer` → `informative_wire_weigher::weigh_wires`: every candidate wire is re-weighed at every building step.
    - 60% in `__popcountdi2`: popcount is software (no `-mpopcnt`).
-2. **Rule violations to fix:**
-   - `id_maker` now has `get_next_id` and `set_next_id` besides `make_id`, mixing active and passive.
-   - The stride-through-ranks logic is copied in `cut_indexer` and `wiring_drawer`.
-   - The (evaluation, record) → evaluation pointer loop is copied in `dag_merge_perturber` and `placed_model_perturber`.
-   - `placed_model_perturber` checks for a helper call inline.
-   - `placed_model_perturber` is too big (14 capabilities: lists, chooses and dispatches). Split it.
+2. **Rule violations: fixed**, except one left on purpose:
+   - `id_maker` is the doer of `make_id` over `id_store`, which keeps the next ID.
+   - `rank_spreader` spreads the ranks for `cut_indexer` and `wiring_drawer`.
+   - `evaluation_picker` picks the evaluations for `dag_merge_perturber`, `dag_model_indexer` and `placed_move_lister`.
+   - `placed_model_perturber` is split: `placed_move_lister`, `placed_kind_chooser`, `placed_move_maker`.
+   - `helper_call_finder` finds a helper call for `placed_move_lister` and `model_restorer`. About ten older types
+     (`node_unindexer`, `gain_finder`, `dag_call_indexer`, ...) still make the same check inline.
 3. **Composition smell:** aki's manifest builds a whole Oldham manifest to borrow constituents.
 4. **Benchmark reporting:** it reports only between episodes, so there's no minute-by-minute output for long episodes.
 

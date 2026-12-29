@@ -141,7 +141,8 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
         richter_dag_manifest::call_indexer_t call_indexer(fresh, fresh, fresh, lister);
         richter_dag_manifest::column_indexer_t column_indexer(fresh_columns, manifest.column_hasher_, fresh_columns);
         richter_dag_manifest::model_indexer_t indexer(fresh, lister, call_indexer, fresh_columns,
-                                                      manifest.evaluation_lister_, column_indexer);
+                                                      manifest.evaluation_lister_, manifest.evaluation_picker_,
+                                                      column_indexer);
         indexer.index_model(model);
         const dag_syntax_store& kept = manifest.syntax_store_;
         const std::vector<expression*> reached = find_reached(model);
@@ -242,7 +243,7 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
         if (model == nullptr) return model;
         EXPECT_TRUE(dag.model_tracer_.trace_model(*model, samples, k_core_default_budget));
         manifest.root_model_store_.set_root(*model->expression);
-        manifest.root_model_store_.set_root_next_id(dag.id_maker_.get_next_id());
+        manifest.root_model_store_.set_root_next_id(dag.id_store_.get_next_id());
         return model;
     }
 };

@@ -27,7 +27,7 @@ bool richter_aki_runtime::start() {
         return false;
     }
     manifest_.root_model_store_.set_root(*model_->expression);
-    manifest_.root_model_store_.set_root_next_id(manifest_.oldham_.mallet_.kanamori_.gutenberg_.dag_.id_maker_.get_next_id());
+    manifest_.root_model_store_.set_root_next_id(manifest_.oldham_.mallet_.kanamori_.gutenberg_.dag_.id_store_.get_next_id());
     return true;
 }
 

@@ -7,7 +7,6 @@
 #include "infrastructure/example_transposer.hpp"
 #include "infrastructure/column_fitter.hpp"
 #include "infrastructure/expression_column_evaluator.hpp"
-#include "infrastructure/id_maker.hpp"
 #include "infrastructure/wire_graph_writer.hpp"
 #include "value_objects/richter_gutenberg_settings.hpp"
 #include "value_objects/richter_kanamori_manifest.hpp"
@@ -16,8 +15,8 @@
 // from a reduct of the inputs and the nodes built before it, so that later outputs reuse what earlier ones compute.
 // The search is Kanamori's own. Constituents are declared in dependency order.
 struct richter_omori_manifest {
-    struct wire_graph_writer_t : wire_graph_writer<id_maker> {
-        using wire_graph_writer<id_maker>::wire_graph_writer;
+    struct wire_graph_writer_t : wire_graph_writer<richter_dag_manifest::id_maker_t> {
+        using wire_graph_writer<richter_dag_manifest::id_maker_t>::wire_graph_writer;
     };
     struct constructive_model_synthesizer_t
         : constructive_model_synthesizer<example_deduplicator, richter_dag_manifest::candidate_collector_t,

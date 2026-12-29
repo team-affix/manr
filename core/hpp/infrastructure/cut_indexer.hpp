@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <deque>
-#include <numeric>
 #include <utility>
 #include <vector>
 #include "value_objects/cut.hpp"
@@ -18,29 +17,31 @@ inline constexpr size_t k_core_default_index_capacity = 4096;
 inline constexpr size_t k_core_default_max_kept_wirings = 100;
 
 // Keeps a cut in the cut index, in the deque of entries with as many inputs, newest first: one entry per distinct
-// wiring of its inputs, every one of them if there are few enough, else the inputs in order and then distinct ones
-// spread evenly through every wiring's rank, by a stride sharing no factor with the input count, so the first input
-// varies. The same cut always gets the same wirings. Entries of the same cut kept already are dropped first; past the capacity the oldest are.
-template<typename IGetCuts, typename ISetCuts>
+// wiring of its inputs, every one of them if there are few enough, else the wirings of the ranks spread through every
+// wiring's rank, the inputs in order first. The same cut always gets the same wirings. Entries of the same cut kept already are dropped first; past the capacity the oldest are.
+template<typename IGetCuts, typename ISetCuts, typename ISpreadRanks>
 struct cut_indexer {
-    cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts,
+    cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts, ISpreadRanks& spread_ranks,
                 size_t capacity = k_core_default_index_capacity,
                 size_t max_wirings = k_core_default_max_kept_wirings);
     void index_cut(size_t input_count, const cut& indexed);
 private:
     IGetCuts& get_cuts_;
     ISetCuts& set_cuts_;
+    ISpreadRanks& spread_ranks_;
     size_t capacity_;
     size_t max_wirings_;
 };
 
-#define CUT_INDEXER_TEMPLATE template<typename IGetCuts, typename ISetCuts>
-#define CUT_INDEXER cut_indexer<IGetCuts, ISetCuts>
+#define CUT_INDEXER_TEMPLATE template<typename IGetCuts, typename ISetCuts, typename ISpreadRanks>
+#define CUT_INDEXER cut_indexer<IGetCuts, ISetCuts, ISpreadRanks>
 
 CUT_INDEXER_TEMPLATE
-CUT_INDEXER::cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts, size_t capacity, size_t max_wirings)
+CUT_INDEXER::cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts, ISpreadRanks& spread_ranks, size_t capacity,
+                         size_t max_wirings)
     : get_cuts_(get_cuts)
     , set_cuts_(set_cuts)
+    , spread_ranks_(spread_ranks)
     , capacity_(capacity)
     , max_wirings_(max_wirings) {}
 
@@ -62,13 +63,11 @@ void CUT_INDEXER::index_cut(size_t input_count, const cut& indexed) {
     std::vector<size_t> wiring = in_order;
     for (bool more = true; every_wiring && more; more = std::next_permutation(wiring.begin(), wiring.end()))
         wirings.push_back(wiring);
-    size_t stride = every_wiring ? 1 : wiring_count / max_wirings_;
-    while (std::gcd(stride, input_count) != 1)
-        --stride;
-    for (size_t index = 0; !every_wiring && index < max_wirings_; ++index) {
-        // The wiring of rank index * stride: each place in turn takes one of the inputs left, counting in a mixed
-        // radix with the first place fastest.
-        size_t rank = index * stride;
+    const std::vector<size_t> ranks =
+        every_wiring ? std::vector<size_t>{} : spread_ranks_.spread_ranks(wiring_count, max_wirings_, input_count);
+    for (size_t rank : ranks) {
+        // The wiring of the rank: each place in turn takes one of the inputs left, counting in a mixed radix with the
+        // first place fastest.
         std::vector<size_t> left = in_order;
         wiring.clear();
         for (size_t place = 0; place < input_count; ++place) {

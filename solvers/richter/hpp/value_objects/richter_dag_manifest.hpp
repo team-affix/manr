@@ -71,12 +71,14 @@
 #include "infrastructure/dag_write_planner.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
+#include "infrastructure/evaluation_picker.hpp"
 #include "infrastructure/example_deduplicator.hpp"
 #include "infrastructure/example_transposer.hpp"
 #include "infrastructure/expression_finder.hpp"
 #include "infrastructure/flat_heat_store.hpp"
 #include "infrastructure/helper_perturber.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/inlining_perturber.hpp"
 #include "infrastructure/law_perturber.hpp"
 #include "infrastructure/model_synthesizer.hpp"
@@ -87,6 +89,7 @@
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/random_source.hpp"
 #include "infrastructure/random_term_maker.hpp"
+#include "infrastructure/rank_spreader.hpp"
 #include "infrastructure/row_reader.hpp"
 #include "infrastructure/sample_fitter.hpp"
 #include "infrastructure/sample_transposer.hpp"
@@ -120,6 +123,12 @@
 // each; the synthesizers are those of the tabled solver. Constituents are
 // declared in dependency order.
 struct richter_dag_manifest {
+    struct id_maker_t : id_maker<id_store, id_store> {
+        using id_maker<id_store, id_store>::id_maker;
+    };
+    struct wiring_drawer_t : wiring_drawer<rank_spreader> {
+        using wiring_drawer<rank_spreader>::wiring_drawer;
+    };
     using definition_t = std::shared_ptr<const function_definition>;
 
     struct definition_maker_t : definition_maker<dag_tracing_evaluator> {
@@ -171,8 +180,8 @@ struct richter_dag_manifest {
     struct column_unindexer_t : dag_column_unindexer<dag_column_store, dag_column_store> {
         using dag_column_unindexer<dag_column_store, dag_column_store>::dag_column_unindexer;
     };
-    struct node_writer_t : dag_node_writer<id_maker, dag_syntax_store, dag_syntax_store, call_indexer_t> {
-        using dag_node_writer<id_maker, dag_syntax_store, dag_syntax_store, call_indexer_t>::dag_node_writer;
+    struct node_writer_t : dag_node_writer<id_maker_t, dag_syntax_store, dag_syntax_store, call_indexer_t> {
+        using dag_node_writer<id_maker_t, dag_syntax_store, dag_syntax_store, call_indexer_t>::dag_node_writer;
     };
     struct node_freer_t : dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store> {
         using dag_node_freer<dag_syntax_store, call_unindexer_t, dag_syntax_store, dag_syntax_store>::dag_node_freer;
@@ -191,9 +200,9 @@ struct richter_dag_manifest {
     };
     struct model_indexer_t
         : dag_model_indexer<dag_syntax_store, expression_lister_t, call_indexer_t, dag_column_store,
-                            evaluation_lister_t, column_indexer_t> {
+                            evaluation_lister_t, evaluation_picker, column_indexer_t> {
         using dag_model_indexer<dag_syntax_store, expression_lister_t, call_indexer_t, dag_column_store,
-                                evaluation_lister_t, column_indexer_t>::dag_model_indexer;
+                                evaluation_lister_t, evaluation_picker, column_indexer_t>::dag_model_indexer;
     };
     struct cascade_planner_t : dag_cascade_planner<dag_syntax_store, dag_syntax_store> {
         using dag_cascade_planner<dag_syntax_store, dag_syntax_store>::dag_cascade_planner;
@@ -253,8 +262,8 @@ struct richter_dag_manifest {
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
     };
-    struct term_writer_t : term_writer<id_maker> {
-        using term_writer<id_maker>::term_writer;
+    struct term_writer_t : term_writer<id_maker_t> {
+        using term_writer<id_maker_t>::term_writer;
     };
     struct term_reader_t : term_reader<subtree_reader> {
         using term_reader<subtree_reader>::term_reader;
@@ -272,9 +281,9 @@ struct richter_dag_manifest {
     };
     struct helper_synthesizer_t
         : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
-                                            name_maker, wiring_drawer, bit_reader> {
+                                            name_maker, wiring_drawer_t, bit_reader> {
         using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
-                                                name_maker, wiring_drawer,
+                                                name_maker, wiring_drawer_t,
                                                 bit_reader>::boolean_tabled_helper_synthesizer;
     };
     struct random_synthesizer_t
@@ -298,8 +307,8 @@ struct richter_dag_manifest {
         using dag_synthesis_perturber<random_cut_maker_t, cut_reader_t, cut_row_deduplicator_t, candidate_collector_t,
                                       candidate_chooser_t, candidate_writer_t, node_cooler_t>::dag_synthesis_perturber;
     };
-    struct cut_copier_t : cut_copier<id_maker, definition_maker_t> {
-        using cut_copier<id_maker, definition_maker_t>::cut_copier;
+    struct cut_copier_t : cut_copier<id_maker_t, definition_maker_t> {
+        using cut_copier<id_maker_t, definition_maker_t>::cut_copier;
     };
     struct cut_extractor_t
         : dag_cut_extractor<region_finder_t, signature_finder, dag_syntax_store, evaluation_lister_t, step_counter,
@@ -310,8 +319,8 @@ struct richter_dag_manifest {
                                 neighbourhood_warmer_t, column_unindexer_t, trace, trace,
                                 column_indexer_t>::dag_cut_extractor;
     };
-    struct cut_indexer_t : cut_indexer<cut_index, cut_index> {
-        using cut_indexer<cut_index, cut_index>::cut_indexer;
+    struct cut_indexer_t : cut_indexer<cut_index, cut_index, rank_spreader> {
+        using cut_indexer<cut_index, cut_index, rank_spreader>::cut_indexer;
     };
     struct partner_finder_t
         : dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t, signature_finder,
@@ -380,10 +389,11 @@ struct richter_dag_manifest {
         using dag_merge_lister<merge_partner_finder_t, dag_syntax_store, dag_node_walker>::dag_merge_lister;
     };
     struct merge_perturber_t
-        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_lister_t,
-                              cascade_planner_t, move_acceptor_t, node_merger_t, weighted_chooser_t> {
-        using dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_lister_t,
-                                  cascade_planner_t, move_acceptor_t, node_merger_t,
+        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, evaluation_picker,
+                              merge_lister_t, cascade_planner_t, move_acceptor_t, node_merger_t,
+                              weighted_chooser_t> {
+        using dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, evaluation_picker,
+                                  merge_lister_t, cascade_planner_t, move_acceptor_t, node_merger_t,
                                   weighted_chooser_t>::dag_merge_perturber;
     };
     struct model_searcher_t
@@ -398,7 +408,8 @@ struct richter_dag_manifest {
 
     richter_dag_manifest(const richter_dag_settings& settings);
 
-    id_maker id_maker_;
+    id_store id_store_;
+    id_maker_t id_maker_;
     name_maker name_maker_;
     bit_reader bit_reader_;
     dag_tracing_evaluator tracing_evaluator_;
@@ -429,6 +440,7 @@ struct richter_dag_manifest {
     row_reader_t row_reader_;
     cut_reader_t cut_reader_;
     evaluation_lister_t evaluation_lister_;
+    evaluation_picker evaluation_picker_;
     cycle_detector cycle_detector_;
     dag_syntax_store syntax_store_;
     expression_lister_t expression_lister_;
@@ -465,7 +477,8 @@ struct richter_dag_manifest {
     random_term_maker_t random_term_maker_;
     bdd_synthesizer_t bdd_synthesizer_;
     enumerating_synthesizer_t enumerating_synthesizer_;
-    wiring_drawer wiring_drawer_;
+    rank_spreader rank_spreader_;
+    wiring_drawer_t wiring_drawer_;
     helper_synthesizer_t helper_synthesizer_;
     random_synthesizer_t random_synthesizer_;
     synthesizer_eraser<bdd_synthesizer_t> bdd_eraser_;

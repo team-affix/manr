@@ -8,6 +8,7 @@
 #include "infrastructure/bit_reader.hpp"
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/primitive_maker.hpp"
 #include "infrastructure/sample_fitter.hpp"
@@ -20,6 +21,7 @@
 
 namespace {
 
+using id_maker_t = id_maker<id_store, id_store>;
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using bits_t = std::vector<bool>;
@@ -32,7 +34,8 @@ using slack_finder_t = slack_finder<trace, trace, step_counter>;
 struct TracingEvaluatorIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
-    id_maker ids;
+    id_store next_id;
+    id_maker_t ids{next_id, next_id};
     tracing_evaluator sut;
     definition_maker_t definitions{sut};
     primitive_maker primitives;

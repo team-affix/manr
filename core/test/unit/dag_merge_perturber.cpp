@@ -25,6 +25,10 @@ struct MockGetNode {
 struct MockListEvaluations {
     MOCK_METHOD((std::vector<std::pair<evaluation*, record*>>), list_evaluations, (const expression*), (const));
 };
+struct MockPickEvaluations {
+    MOCK_METHOD(std::vector<evaluation*>, pick_evaluations,
+                ((const std::vector<std::pair<evaluation*, record*>>&)), (const));
+};
 struct MockListMerges {
     MOCK_METHOD(std::vector<dag_merge>, list_merges, (const expression&, node_id, const std::vector<evaluation*>&));
 };
@@ -50,15 +54,17 @@ struct DagMergePerturberTest : public ::testing::Test {
     NiceMock<MockGetNodeCount> get_node_count;
     NiceMock<MockGetNode> get_node;
     NiceMock<MockListEvaluations> list_evaluations;
+    NiceMock<MockPickEvaluations> pick_evaluations;
     NiceMock<MockListMerges> list_merges;
     NiceMock<MockPlanCascade> plan_cascade;
     NiceMock<MockAcceptMove> accept_move;
     NiceMock<MockMergeNodes> merge_nodes;
     NiceMock<MockChoose> choose;
     dag_merge_perturber<NiceMock<MockGetNodeCount>, NiceMock<MockGetNode>, NiceMock<MockListEvaluations>,
-                        NiceMock<MockListMerges>, NiceMock<MockPlanCascade>, NiceMock<MockAcceptMove>,
-                        NiceMock<MockMergeNodes>, NiceMock<MockChoose>>
-        sut{get_node_count, get_node, list_evaluations, list_merges, plan_cascade, accept_move, merge_nodes, choose};
+                        NiceMock<MockPickEvaluations>, NiceMock<MockListMerges>, NiceMock<MockPlanCascade>,
+                        NiceMock<MockAcceptMove>, NiceMock<MockMergeNodes>, NiceMock<MockChoose>>
+        sut{get_node_count, get_node,    list_evaluations, pick_evaluations, list_merges,
+            plan_cascade,   accept_move, merge_nodes,      choose};
     expression model{.parameter_count = 1, .roots = {9}, .nodes = {}};
     evaluation evaluated{.expression = nullptr, .arguments = {}, .records = {}, .owners = {}};
     record root{.outputs = {}, .steps = 0, .evaluations = {}};
@@ -72,6 +78,7 @@ struct DagMergePerturberTest : public ::testing::Test {
         ON_CALL(get_node_count, get_node_count()).WillByDefault(Return(10));
         ON_CALL(get_node, get_node(_)).WillByDefault(Return(std::make_pair(&model, node_id{5})));
         ON_CALL(list_evaluations, list_evaluations(_)).WillByDefault(Return(listed));
+        ON_CALL(pick_evaluations, pick_evaluations(_)).WillByDefault(Return(std::vector<evaluation*>{&evaluated}));
         ON_CALL(list_merges, list_merges(_, _, _)).WillByDefault(Return(merges));
         ON_CALL(plan_cascade, plan_cascade(_, _, _, _))
             .WillByDefault([](const expression&, node_id, dag_simulation&, dag_write_plan& planned) {
@@ -87,6 +94,8 @@ TEST_F(DagMergePerturberTest, ANodeIsChosenThenOneOfItsMerges) {
     InSequence ordered;
     EXPECT_CALL(choose, choose(choice_options{.count = 10, .weights = {}})).WillOnce(Return(4));
     EXPECT_CALL(get_node, get_node(4)).WillOnce(Return(std::make_pair(&model, node_id{5})));
+    EXPECT_CALL(pick_evaluations, pick_evaluations(listed))
+        .WillOnce(Return(std::vector<evaluation*>{&evaluated}));
     EXPECT_CALL(list_merges, list_merges(Ref(model), 5, std::vector<evaluation*>{&evaluated}))
         .WillOnce(Return(merges));
     EXPECT_CALL(choose, choose(choice_options{.count = 2, .weights = {}})).WillOnce(Return(1));

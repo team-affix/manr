@@ -15,6 +15,7 @@
 #include "infrastructure/definition_maker.hpp"
 #include "infrastructure/evaluation_finder.hpp"
 #include "infrastructure/id_maker.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/model_indexer.hpp"
 #include "infrastructure/model_tracer.hpp"
 #include "infrastructure/neighbourhood_warmer.hpp"
@@ -37,6 +38,7 @@
 
 namespace {
 
+using id_maker_t = id_maker<id_store, id_store>;
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using bits_t = std::vector<bool>;
@@ -52,7 +54,7 @@ using node_indexer_t = node_indexer<reach_store, reach_store, reach_store, reach
 using node_unindexer_t = node_unindexer<reach_store, reach_store, reach_store, reach_store, reach_store>;
 using model_indexer_t = model_indexer<reach_store, node_indexer_t>;
 using neighbourhood_warmer_t = neighbourhood_warmer<reach_store, reach_store, reach_store>;
-using syntax_replacer_t = syntax_replacer<id_maker, node_replacer_t, node_indexer_t, node_unindexer_t,
+using syntax_replacer_t = syntax_replacer<id_maker_t, node_replacer_t, node_indexer_t, node_unindexer_t,
                                           neighbourhood_warmer_t>;
 using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_counter, trace, trace>;
 
@@ -61,7 +63,8 @@ using cut_replacer_t = cut_replacer<syntax_replacer_t, record_replacer, step_cou
 struct CutReplacerIntegrationTest : public ::testing::Test {
     size_t step_budget = 60;
 
-    id_maker ids;
+    id_store next_id;
+    id_maker_t ids{next_id, next_id};
     reach_store reach;
     node_replacer_t nodes{reach, reach, reach};
     neighbourhood_warmer_t warming{reach, reach, reach};

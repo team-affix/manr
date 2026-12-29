@@ -19,7 +19,8 @@
 #include "infrastructure/dag_node_walker.hpp"
 #include "infrastructure/dag_syntax_store.hpp"
 #include "infrastructure/episode_runner.hpp"
-#include "infrastructure/id_maker.hpp"
+#include "infrastructure/helper_call_finder.hpp"
+#include "infrastructure/id_store.hpp"
 #include "infrastructure/model_copier.hpp"
 #include "infrastructure/model_restorer.hpp"
 #include "infrastructure/model_store.hpp"
@@ -27,7 +28,10 @@
 #include "infrastructure/odds_chooser.hpp"
 #include "infrastructure/place_store.hpp"
 #include "infrastructure/placed_cut_maker.hpp"
+#include "infrastructure/placed_kind_chooser.hpp"
 #include "infrastructure/placed_model_perturber.hpp"
+#include "infrastructure/placed_move_lister.hpp"
+#include "infrastructure/placed_move_maker.hpp"
 #include "infrastructure/root_model_store.hpp"
 #include "infrastructure/size_suffix_store.hpp"
 #include "infrastructure/synthesizer_eraser.hpp"
@@ -121,23 +125,33 @@ struct richter_aki_manifest {
                                             candidate_chooser_t, dag_t::candidate_writer_t, dag_t::node_cooler_t,
                                             rewiring_store, rewiring_store>::dag_wired_synthesis_perturber;
     };
+    struct move_lister_t
+        : placed_move_lister<rewrite_lister_t, helper_call_finder, dag_t::evaluation_lister_t, evaluation_picker,
+                             dag_t::merge_lister_t, dag_syntax_store> {
+        using placed_move_lister<rewrite_lister_t, helper_call_finder, dag_t::evaluation_lister_t, evaluation_picker,
+                                 dag_t::merge_lister_t, dag_syntax_store>::placed_move_lister;
+    };
+    struct kind_chooser_t : placed_kind_chooser<annealing_store, odds_chooser_t> {
+        using placed_kind_chooser<annealing_store, odds_chooser_t>::placed_kind_chooser;
+    };
+    struct move_maker_t
+        : placed_move_maker<dag_t::candidate_writer_t, dag_t::call_inliner_t, dag_t::node_merger_t,
+                            helper_synthesis_perturber_t, helper_creator_t, synthesis_perturber_t, odds_chooser_t> {
+        using placed_move_maker<dag_t::candidate_writer_t, dag_t::call_inliner_t, dag_t::node_merger_t,
+                                helper_synthesis_perturber_t, helper_creator_t, synthesis_perturber_t,
+                                odds_chooser_t>::placed_move_maker;
+    };
     struct model_perturber_t
-        : placed_model_perturber<root_chooser_t, place_store, rewrite_lister_t, annealing_store,
-                                 dag_t::candidate_writer_t, dag_t::call_inliner_t, dag_t::evaluation_lister_t,
-                                 dag_t::merge_lister_t, dag_t::node_merger_t, dag_syntax_store,
-                                 helper_synthesis_perturber_t, helper_creator_t, synthesis_perturber_t,
-                                 odds_chooser_t> {
-        using placed_model_perturber<root_chooser_t, place_store, rewrite_lister_t, annealing_store,
-                                     dag_t::candidate_writer_t, dag_t::call_inliner_t, dag_t::evaluation_lister_t,
-                                     dag_t::merge_lister_t, dag_t::node_merger_t, dag_syntax_store,
-                                     helper_synthesis_perturber_t, helper_creator_t, synthesis_perturber_t,
-                                     odds_chooser_t>::placed_model_perturber;
+        : placed_model_perturber<root_chooser_t, place_store, move_lister_t, kind_chooser_t, move_maker_t> {
+        using placed_model_perturber<root_chooser_t, place_store, move_lister_t, kind_chooser_t,
+                                     move_maker_t>::placed_model_perturber;
     };
     struct model_restorer_t
-        : model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, root_model_store, id_maker,
-                         dag_t::model_tracer_t, dag_t::model_indexer_t> {
-        using model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, root_model_store,
-                             id_maker, dag_t::model_tracer_t, dag_t::model_indexer_t>::model_restorer;
+        : model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, helper_call_finder,
+                         root_model_store, id_store, dag_t::model_tracer_t, dag_t::model_indexer_t> {
+        using model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, helper_call_finder,
+                             root_model_store, id_store, dag_t::model_tracer_t,
+                             dag_t::model_indexer_t>::model_restorer;
     };
     struct vocabulary_refresher_t : vocabulary_refresher<dag_syntax_store, vocabulary_store> {
         using vocabulary_refresher<dag_syntax_store, vocabulary_store>::vocabulary_refresher;
@@ -185,6 +199,10 @@ struct richter_aki_manifest {
     wire_proposal_collector_t wire_proposal_collector_;
     wire_chooser_t wire_chooser_;
     synthesis_perturber_t synthesis_perturber_;
+    helper_call_finder helper_call_finder_;
+    move_lister_t move_lister_;
+    kind_chooser_t kind_chooser_;
+    move_maker_t move_maker_;
     model_perturber_t model_perturber_;
     root_model_store root_model_store_;
     model_restorer_t model_restorer_;
