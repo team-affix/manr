@@ -1,0 +1,52 @@
+# Aki handoff
+
+Branch `feature/branching-search`. Aki = Monte Carlo tree search (single-player UCT, mixmax) over MANR moves.
+
+## User's directives
+
+- Every random draw in a move is a tree-search choice. Rollouts draw by odds; the tree learns.
+- Offer only valid options. Validity depends on the choice.
+- Moves stay microscopic: no eager enumeration (no best-of-N cuts, no wire-set search). The search does that work.
+- Target: a move in 10 ms or less.
+- Episode depth grows at a fixed interval of 100 to 1,000 episodes, never every episode. 10,000 moves is a fine start.
+- The goal is generalization; node count is only the means. A couple of nodes off the optimum doesn't matter.
+- Max-value backtracking ("camping", dbUCT) is deferred.
+- Follow CLAUDE.md and `.claude/rules` strictly: one capability per injected template parameter.
+
+## What aki does now
+
+- **Place:** a move chooses a node, weighted by heat × min(16, nodes below it).
+- **Kind:** then a kind of move valid there: a law that never grows the model, a law that may (or inlining the helper the place calls), a merge, reusing a helper, creating one, or cut replacement.
+- **Cut replacement:** the cut grows from the place by choices. Wires are built one choice at a time (`choosing_wire_proposer`), then a candidate or keeping the cut.
+- **Replay:** node IDs restart at each episode, so the same choices give the same model. A test checks this.
+- **Widening:** opens options heaviest odds first.
+
+## Results
+
+- **6-bit add** (1,000 training rows, 3,096 held out): aki finds the exact ripple-carry adder, 29 nodes, in about 1 minute, and gets every held-out row right. Oldham gets 24 (same adder, using `xor3`).
+- **Temperature** shapes only the rollout odds: 0.25 works, 2.0 wanders.
+- **Episodes:** every one restarts from the start model (1,134 nodes) and spends most of its moves re-descending.
+
+## Open problems
+
+1. **10-bit add moves are slow:** about 300 ms each (3,000 rows, 5,579-node start). The profile shows:
+   - 96% in `choosing_wire_proposer` → `informative_wire_weigher::weigh_wires`: every candidate wire is re-weighed at every building step.
+   - 60% in `__popcountdi2`: popcount is software (no `-mpopcnt`).
+2. **Rule violations to fix:**
+   - `id_maker` now has `get_next_id` and `set_next_id` besides `make_id`, mixing active and passive.
+   - The stride-through-ranks logic is copied in `cut_indexer` and `wiring_drawer`.
+   - The (evaluation, record) → evaluation pointer loop is copied in `dag_merge_perturber` and `placed_model_perturber`.
+   - `placed_model_perturber` checks for a helper call inline.
+   - `placed_model_perturber` is too big (14 capabilities: lists, chooses and dispatches). Split it.
+3. **Composition smell:** aki's manifest builds a whole Oldham manifest to borrow constituents.
+4. **Benchmark reporting:** it reports only between episodes, so there's no minute-by-minute output for long episodes.
+
+## Running it
+
+```
+MANR_SOLVER=aki MANR_PROBLEM=add MANR_WIDTH=6 MANR_ROWS=1000 MANR_HELD=3096 MANR_SEED=1 MANR_SECONDS=600 \
+MANR_TEMPERATURE=0.25 MANR_MOVE_INCREMENT=10000 MANR_EPISODES_PER_INCREMENT=1000 \
+./build/benchmark --gtest_filter='*SearchesTheAdderOnce'
+```
+
+`make build/benchmark` builds it. Oldham: `MANR_SOLVER=oldham MANR_MAX_WIRE_SET_TRIES=200 MANR_DELIBERATE_CUTS=4`.
