@@ -9,13 +9,7 @@ richter_aki_manifest::richter_aki_manifest(const richter_aki_settings& settings,
                           oldham_.mallet_.kanamori_.gutenberg_.dag_.call_inliner_, chooser_)
     , law_applier_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
                    oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.law_matcher_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_reader_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.term_writer_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.definition_maker_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.name_maker_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.gain_finder_,
+                   oldham_.mallet_.kanamori_.gutenberg_.dag_.law_rewriter_,
                    oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_, chooser_)
     , law_perturber_(law_applier_, inlining_perturber_, oldham_.mallet_.kanamori_.gutenberg_.dag_.annealing_store_,
                      chooser_, oldham_.mallet_.kanamori_.gutenberg_.dag_.law_maker_.make_laws())

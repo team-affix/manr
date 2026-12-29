@@ -124,8 +124,9 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                     record_replacer_, step_counter_, trace_, trace_, column_unindexer_, column_indexer_)
     , inlining_perturber_(syntax_store_, syntax_store_, call_inliner_, weighted_chooser_)
     , law_matcher_()
-    , law_applier_(syntax_store_, syntax_store_, law_matcher_, cut_reader_, term_writer_, definition_maker_,
-                   name_maker_, syntax_store_, gain_finder_, candidate_writer_, weighted_chooser_)
+    , law_rewriter_(law_matcher_, cut_reader_, term_writer_, definition_maker_, name_maker_, syntax_store_,
+                    gain_finder_)
+    , law_applier_(syntax_store_, syntax_store_, law_rewriter_, candidate_writer_, weighted_chooser_)
     , law_maker_(and_definition_, or_definition_, xor_definition_, not_definition_, true_definition_, false_definition_)
     , law_perturber_(law_applier_, inlining_perturber_, annealing_store_, weighted_chooser_, law_maker_.make_laws())
     , merge_partner_finder_(column_store_, column_hasher_, column_store_)

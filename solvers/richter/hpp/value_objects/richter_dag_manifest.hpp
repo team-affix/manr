@@ -42,6 +42,7 @@
 #include "infrastructure/dag_helper_reuser.hpp"
 #include "infrastructure/dag_input_reader.hpp"
 #include "infrastructure/dag_law_applier.hpp"
+#include "infrastructure/dag_law_rewriter.hpp"
 #include "infrastructure/dag_law_matcher.hpp"
 #include "infrastructure/dag_merge_partner_finder.hpp"
 #include "infrastructure/dag_merge_perturber.hpp"
@@ -351,12 +352,15 @@ struct richter_dag_manifest {
         : inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, weighted_chooser_t> {
         using inlining_perturber<dag_syntax_store, dag_syntax_store, call_inliner_t, weighted_chooser_t>::inlining_perturber;
     };
+    struct law_rewriter_t
+        : dag_law_rewriter<dag_law_matcher, cut_reader_t, term_writer_t, definition_maker_t, name_maker,
+                           dag_syntax_store, gain_finder_t> {
+        using dag_law_rewriter<dag_law_matcher, cut_reader_t, term_writer_t, definition_maker_t, name_maker,
+                               dag_syntax_store, gain_finder_t>::dag_law_rewriter;
+    };
     struct law_applier_t
-        : dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, cut_reader_t, term_writer_t,
-                          definition_maker_t, name_maker, dag_syntax_store, gain_finder_t, candidate_writer_t,
-                          weighted_chooser_t> {
-        using dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, cut_reader_t, term_writer_t,
-                              definition_maker_t, name_maker, dag_syntax_store, gain_finder_t, candidate_writer_t,
+        : dag_law_applier<dag_syntax_store, dag_syntax_store, law_rewriter_t, candidate_writer_t, weighted_chooser_t> {
+        using dag_law_applier<dag_syntax_store, dag_syntax_store, law_rewriter_t, candidate_writer_t,
                               weighted_chooser_t>::dag_law_applier;
     };
     struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, weighted_chooser_t> {
@@ -494,6 +498,7 @@ struct richter_dag_manifest {
     call_inliner_t call_inliner_;
     inlining_perturber_t inlining_perturber_;
     dag_law_matcher law_matcher_;
+    law_rewriter_t law_rewriter_;
     law_applier_t law_applier_;
     boolean_law_maker law_maker_;
     law_perturber_t law_perturber_;

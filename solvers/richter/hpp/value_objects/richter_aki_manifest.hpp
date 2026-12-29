@@ -54,12 +54,10 @@ struct richter_aki_manifest {
                                  chooser_t>::inlining_perturber;
     };
     struct law_applier_t
-        : dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, dag_t::cut_reader_t,
-                          dag_t::term_writer_t, dag_t::definition_maker_t, name_maker, dag_syntax_store,
-                          dag_t::gain_finder_t, dag_t::candidate_writer_t, chooser_t> {
-        using dag_law_applier<dag_syntax_store, dag_syntax_store, dag_law_matcher, dag_t::cut_reader_t,
-                              dag_t::term_writer_t, dag_t::definition_maker_t, name_maker, dag_syntax_store,
-                              dag_t::gain_finder_t, dag_t::candidate_writer_t, chooser_t>::dag_law_applier;
+        : dag_law_applier<dag_syntax_store, dag_syntax_store, dag_t::law_rewriter_t, dag_t::candidate_writer_t,
+                          chooser_t> {
+        using dag_law_applier<dag_syntax_store, dag_syntax_store, dag_t::law_rewriter_t, dag_t::candidate_writer_t,
+                              chooser_t>::dag_law_applier;
     };
     struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, chooser_t> {
         using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, chooser_t>::law_perturber;
