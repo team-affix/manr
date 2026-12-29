@@ -62,11 +62,6 @@ using ::testing::Return;
 struct MockMakeCut {
     MOCK_METHOD(std::optional<cut>, make_cut, (expression&));
 };
-// Drawing wirings at random is outside the slice too: a cut of two inputs keeps both wirings and draws none.
-struct MockDraw {
-    MOCK_METHOD(size_t, draw, (size_t));
-};
-
 using definition_t = std::shared_ptr<const function_definition>;
 using expression_t = std::shared_ptr<expression>;
 using bits_t = std::vector<bool>;
@@ -97,14 +92,14 @@ using call_inliner_t =
 using candidate_writer_t = candidate_writer<candidate_fitter_t, cut_replacer_t, call_inliner_t>;
 using term_writer_t = term_writer<id_maker>;
 using wired_call_maker_t = wired_call_maker<term_writer_t, definition_maker_t, name_maker>;
-using cut_indexer_t = cut_indexer<cut_index, cut_index, NiceMock<MockDraw>>;
+using cut_indexer_t = cut_indexer<cut_index, cut_index>;
 using partner_finder_t = partner_finder<cut_index, cut_index, reach_store, region_finder, signature_finder,
                                         cut_copier_t, name_maker>;
 using helper_creator_t = helper_creator<NiceMock<MockMakeCut>, cut_reader_t, partner_finder_t, cut_indexer_t,
                                         cut_extractor_t, wired_call_maker_t, candidate_writer_t, name_maker>;
 using cuts_t = std::deque<wired_cut>;
 
-// Creating a helper two places share with every real component but the cut maker and the draw: keeping a cut in the
+// Creating a helper two places share with every real component but the cut maker: keeping a cut in the
 // cut index under each wiring of its inputs, finding it there, so wired, as a later cut's partner by the later cut's
 // seen rows, extracting it and writing a call of the helper, so wired, over the later cut, then inlining the wiring
 // definition's call. Declared in dependency order.
@@ -152,8 +147,7 @@ struct HelperCreatorIntegrationTest : public ::testing::Test {
     name_maker names;
     wired_call_maker_t wired_calls{term_writing, definitions, names};
     cut_index index;
-    NiceMock<MockDraw> draw;
-    cut_indexer_t indexer{index, index, draw};
+    cut_indexer_t indexer{index, index};
     partner_finder_t partners{index, index, reach, regions, signatures, cut_copying, names};
     NiceMock<MockMakeCut> make_cut;
     helper_creator_t sut{make_cut, reader, partners, indexer, extractor, wired_calls, writer, names};
@@ -620,7 +614,6 @@ TEST_F(HelperCreatorIntegrationTest, ACutTakingItsInputsInAnotherOrderSharesOneH
     const cut first_cut{.expression = e.get(), .root = first_root, .frontier = {first_x, first_y}};
     const cut second_cut{.expression = e.get(), .root = second_root, .frontier = {second_y, second_x}};
     EXPECT_CALL(make_cut, make_cut(_)).WillOnce(Return(first_cut)).WillOnce(Return(second_cut));
-    EXPECT_CALL(draw, draw(_)).Times(0);
 
     EXPECT_FALSE(sut.try_create_helper(*e));
     EXPECT_EQ(index.get_cuts(2), entries_of(first_cut));

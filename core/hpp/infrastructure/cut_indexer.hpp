@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <deque>
-#include <set>
+#include <numeric>
 #include <utility>
 #include <vector>
 #include "value_objects/cut.hpp"
@@ -19,29 +19,28 @@ inline constexpr size_t k_core_default_max_kept_wirings = 100;
 
 // Keeps a cut in the cut index, in the deque of entries with as many inputs, newest first: one entry per distinct
 // wiring of its inputs, every one of them if there are few enough, else the inputs in order and then distinct ones
-// drawn at random. Entries of the same cut kept already are dropped first; past the capacity the oldest are.
-template<typename IGetCuts, typename ISetCuts, typename IDraw>
+// spread evenly through every wiring's rank, by a stride sharing no factor with the input count, so the first input
+// varies. The same cut always gets the same wirings. Entries of the same cut kept already are dropped first; past the capacity the oldest are.
+template<typename IGetCuts, typename ISetCuts>
 struct cut_indexer {
-    cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts, IDraw& draw,
+    cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts,
                 size_t capacity = k_core_default_index_capacity,
                 size_t max_wirings = k_core_default_max_kept_wirings);
     void index_cut(size_t input_count, const cut& indexed);
 private:
     IGetCuts& get_cuts_;
     ISetCuts& set_cuts_;
-    IDraw& draw_;
     size_t capacity_;
     size_t max_wirings_;
 };
 
-#define CUT_INDEXER_TEMPLATE template<typename IGetCuts, typename ISetCuts, typename IDraw>
-#define CUT_INDEXER cut_indexer<IGetCuts, ISetCuts, IDraw>
+#define CUT_INDEXER_TEMPLATE template<typename IGetCuts, typename ISetCuts>
+#define CUT_INDEXER cut_indexer<IGetCuts, ISetCuts>
 
 CUT_INDEXER_TEMPLATE
-CUT_INDEXER::cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts, IDraw& draw, size_t capacity, size_t max_wirings)
+CUT_INDEXER::cut_indexer(IGetCuts& get_cuts, ISetCuts& set_cuts, size_t capacity, size_t max_wirings)
     : get_cuts_(get_cuts)
     , set_cuts_(set_cuts)
-    , draw_(draw)
     , capacity_(capacity)
     , max_wirings_(max_wirings) {}
 
@@ -53,22 +52,32 @@ void CUT_INDEXER::index_cut(size_t input_count, const cut& indexed) {
     std::vector<size_t> in_order(input_count);
     for (size_t input = 0; input < input_count; ++input)
         in_order[input] = input;
-    // Whether every wiring fits under the most: input_count! counted until it passes it.
+    // input_count!, the count of every wiring, held at a bound far past any most asked for.
+    const size_t bound = size_t{1} << 62;
     size_t wiring_count = 1;
-    for (size_t factor = 2; factor <= input_count && wiring_count <= max_wirings_; ++factor)
+    for (size_t factor = 2; factor <= input_count && wiring_count <= bound / factor; ++factor)
         wiring_count *= factor;
     const bool every_wiring = wiring_count <= max_wirings_;
     std::vector<std::vector<size_t>> wirings;
     std::vector<size_t> wiring = in_order;
     for (bool more = true; every_wiring && more; more = std::next_permutation(wiring.begin(), wiring.end()))
         wirings.push_back(wiring);
-    std::set<std::vector<size_t>> drawn;
-    for (wiring = in_order; !every_wiring && wirings.size() < max_wirings_;) {
-        if (drawn.insert(wiring).second) wirings.push_back(wiring);
-        if (wirings.size() == max_wirings_) break;
-        wiring = in_order;
-        for (size_t place = input_count; place > 1; --place)
-            std::swap(wiring[place - 1], wiring[draw_.draw(place)]);
+    size_t stride = every_wiring ? 1 : wiring_count / max_wirings_;
+    while (std::gcd(stride, input_count) != 1)
+        --stride;
+    for (size_t index = 0; !every_wiring && index < max_wirings_; ++index) {
+        // The wiring of rank index * stride: each place in turn takes one of the inputs left, counting in a mixed
+        // radix with the first place fastest.
+        size_t rank = index * stride;
+        std::vector<size_t> left = in_order;
+        wiring.clear();
+        for (size_t place = 0; place < input_count; ++place) {
+            const size_t taken = rank % left.size();
+            rank /= left.size();
+            wiring.push_back(left[taken]);
+            left.erase(left.begin() + static_cast<std::ptrdiff_t>(taken));
+        }
+        wirings.push_back(wiring);
     }
     for (size_t index = wirings.size(); index > 0; --index)
         entries.push_front(wired_cut{.cut = indexed, .wiring = wirings[index - 1]});

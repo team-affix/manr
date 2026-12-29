@@ -14,7 +14,6 @@
 #include "infrastructure/name_maker.hpp"
 #include "infrastructure/plain_evaluator.hpp"
 #include "infrastructure/primitive_maker.hpp"
-#include "infrastructure/random_source.hpp"
 #include "infrastructure/term_writer.hpp"
 #include "infrastructure/tracing_evaluator.hpp"
 #include "infrastructure/vocabulary_store.hpp"
@@ -29,7 +28,7 @@ namespace {
 using definition_t = std::shared_ptr<const function_definition>;
 using definition_maker_t = definition_maker<tracing_evaluator>;
 using term_writer_t = term_writer<id_maker>;
-using wiring_drawer_t = wiring_drawer<random_source>;
+using wiring_drawer_t = wiring_drawer;
 using plain_evaluator_t = plain_evaluator<bit_reader>;
 using helper_synthesizer_t = boolean_helper_synthesizer<example_transposer, vocabulary_store, term_writer_t,
                                                         definition_maker_t, name_maker, wiring_drawer_t>;
@@ -148,15 +147,13 @@ struct BooleanTabledHelperSynthesizerIntegrationTest : public ::testing::Test {
         }
         return calls;
     }
-    // Both synthesizers on the same vocabulary and rows, each drawing wirings from its own source of the same seed, so
-    // both try the same wirings; the tabled one tables helpers of at most `max_tabled_params` params. Returns the calls
+    // Both synthesizers on the same vocabulary and rows, each listing wirings with its own drawer, so both try
+    // the same wirings; the tabled one tables helpers of at most `max_tabled_params` params. Returns the calls
     // proposed, after expecting them the same.
     std::vector<call_t> expect_same_calls(const function_signature& signature, const std::vector<example>& rows,
                                           size_t max_wirings, size_t max_tabled_params) {
-        random_source plain_source(7);
-        random_source tabled_source(7);
-        wiring_drawer_t plain_drawer(plain_source);
-        wiring_drawer_t tabled_drawer(tabled_source);
+        wiring_drawer_t plain_drawer;
+        wiring_drawer_t tabled_drawer;
         helper_synthesizer_t plain{transposer, vocabulary, writer, definitions, plain_names, plain_drawer, max_wirings};
         tabled_helper_synthesizer_t tabled{vocabulary,    writer, row_evaluator, definitions,      tabled_names,
                                            tabled_drawer, reader, max_wirings,   max_tabled_params};

@@ -270,14 +270,11 @@ struct richter_dag_manifest {
         using boolean_enumerating_synthesizer<vocabulary_store, term_writer_t, definition_maker_t,
                                               name_maker>::boolean_enumerating_synthesizer;
     };
-    struct wiring_drawer_t : wiring_drawer<random_source> {
-        using wiring_drawer<random_source>::wiring_drawer;
-    };
     struct helper_synthesizer_t
         : boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
-                                            name_maker, wiring_drawer_t, bit_reader> {
+                                            name_maker, wiring_drawer, bit_reader> {
         using boolean_tabled_helper_synthesizer<vocabulary_store, term_writer_t, plain_evaluator_t, definition_maker_t,
-                                                name_maker, wiring_drawer_t,
+                                                name_maker, wiring_drawer,
                                                 bit_reader>::boolean_tabled_helper_synthesizer;
     };
     struct random_synthesizer_t
@@ -313,8 +310,8 @@ struct richter_dag_manifest {
                                 neighbourhood_warmer_t, column_unindexer_t, trace, trace,
                                 column_indexer_t>::dag_cut_extractor;
     };
-    struct cut_indexer_t : cut_indexer<cut_index, cut_index, random_source> {
-        using cut_indexer<cut_index, cut_index, random_source>::cut_indexer;
+    struct cut_indexer_t : cut_indexer<cut_index, cut_index> {
+        using cut_indexer<cut_index, cut_index>::cut_indexer;
     };
     struct partner_finder_t
         : dag_partner_finder<cut_index, cut_index, dag_syntax_store, dag_node_walker, region_finder_t, signature_finder,
@@ -468,7 +465,7 @@ struct richter_dag_manifest {
     random_term_maker_t random_term_maker_;
     bdd_synthesizer_t bdd_synthesizer_;
     enumerating_synthesizer_t enumerating_synthesizer_;
-    wiring_drawer_t wiring_drawer_;
+    wiring_drawer wiring_drawer_;
     helper_synthesizer_t helper_synthesizer_;
     random_synthesizer_t random_synthesizer_;
     synthesizer_eraser<bdd_synthesizer_t> bdd_eraser_;

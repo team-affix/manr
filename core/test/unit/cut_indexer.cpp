@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <deque>
-#include <random>
 #include <set>
 #include <vector>
 #include <gmock/gmock.h>
@@ -12,9 +11,7 @@
 namespace {
 
 using ::testing::_;
-using ::testing::AnyNumber;
 using ::testing::InSequence;
-using ::testing::Invoke;
 using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::ReturnRef;
@@ -29,19 +26,15 @@ struct MockGetCuts {
 struct MockSetCuts {
     MOCK_METHOD(void, set_cuts, (size_t, cuts_t));
 };
-struct MockDraw {
-    MOCK_METHOD(size_t, draw, (size_t));
-};
 
-using indexer_t = cut_indexer<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>, NiceMock<MockDraw>>;
+using indexer_t = cut_indexer<NiceMock<MockGetCuts>, NiceMock<MockSetCuts>>;
 
 // An index of capacity 10 entries, keeping at most 6 wirings of one cut, that keeps `kept` under every input count: by
 // default one entry of `older`. The cut indexed is `indexed`.
 struct CutIndexerTest : public ::testing::Test {
     NiceMock<MockGetCuts> get_cuts;
     NiceMock<MockSetCuts> set_cuts;
-    NiceMock<MockDraw> draw;
-    indexer_t sut{get_cuts, set_cuts, draw, 10, 6};
+    indexer_t sut{get_cuts, set_cuts, 10, 6};
 
     expression model{.parameter_count = 1, .roots = {}, .nodes = {}};
     cut older{.expression = &model, .root = 1, .frontier = {}};
@@ -67,13 +60,6 @@ struct CutIndexerTest : public ::testing::Test {
             made.push_back(wired_cut{.cut = {.expression = &model, .root = 100 + index, .frontier = {}},
                                      .wiring = in_order});
         return made;
-    }
-
-    // One Fisher–Yates shuffle of four inputs: the places drawn for places 4, 3 and 2, in that order.
-    void expect_shuffle(size_t fourth, size_t third, size_t second) {
-        EXPECT_CALL(draw, draw(4u)).WillOnce(Return(fourth)).RetiresOnSaturation();
-        EXPECT_CALL(draw, draw(3u)).WillOnce(Return(third)).RetiresOnSaturation();
-        EXPECT_CALL(draw, draw(2u)).WillOnce(Return(second)).RetiresOnSaturation();
     }
 };
 
@@ -116,50 +102,30 @@ TEST_F(CutIndexerTest, ACutOfTwoInputsIsKeptWiredBothWaysTheInputsInOrderFrontmo
     sut.index_cut(2, indexed);
 }
 
-TEST_F(CutIndexerTest, WhenEveryWiringFitsEachIsKeptInLexicographicOrderWithoutDrawing) {
-    EXPECT_CALL(draw, draw(_)).Times(0);
+TEST_F(CutIndexerTest, WhenEveryWiringFitsEachIsKeptInLexicographicOrder) {
     EXPECT_CALL(set_cuts, set_cuts(3u, (cuts_t{entry({0, 1, 2}), entry({0, 2, 1}), entry({1, 0, 2}),
                                                entry({1, 2, 0}), entry({2, 0, 1}), entry({2, 1, 0}),
                                                older_entry})));
     sut.index_cut(3, indexed);
 }
 
-TEST_F(CutIndexerTest, WhenTooManyWiringsTheInputsInOrderComeFirstThenDistinctDrawnOnesUpToTheMost) {
-    // Whether a shuffle is drawn past the most is left to NoShuffleIsDrawnOnceTheMostIsKept.
-    EXPECT_CALL(draw, draw(_)).Times(AnyNumber());
-    {
-        InSequence order;
-        expect_shuffle(0, 2, 1);   // 3 1 2 0
-        expect_shuffle(3, 2, 1);   // 0 1 2 3, the inputs in order again: skipped
-        expect_shuffle(3, 2, 0);   // 1 0 2 3
-        expect_shuffle(0, 2, 1);   // 3 1 2 0 again: skipped
-        expect_shuffle(3, 0, 1);   // 2 1 0 3
-        expect_shuffle(1, 2, 1);   // 0 3 2 1
-        expect_shuffle(2, 2, 1);   // 0 1 3 2
-    }
-    EXPECT_CALL(set_cuts, set_cuts(4u, (cuts_t{entry({0, 1, 2, 3}), entry({3, 1, 2, 0}), entry({1, 0, 2, 3}),
-                                               entry({2, 1, 0, 3}), entry({0, 3, 2, 1}), entry({0, 1, 3, 2}),
+TEST_F(CutIndexerTest, WhenTooManyWiringsTheyAreSpreadEvenlyByRankTheInputsInOrderFirst) {
+    // 24 wirings, 6 kept: the stride 4 shares 2 with the 4 inputs, so it is 3, and the ranks are 0, 3, 6, 9, 12, 15.
+    EXPECT_CALL(set_cuts, set_cuts(4u, (cuts_t{entry({0, 1, 2, 3}), entry({3, 0, 1, 2}), entry({2, 1, 0, 3}),
+                                               entry({1, 3, 0, 2}), entry({0, 1, 3, 2}), entry({3, 0, 2, 1}),
                                                older_entry})));
     sut.index_cut(4, indexed);
 }
 
 TEST_F(CutIndexerTest, EveryWiringIsKeptWhenThereAreExactlyTheMost) {
-    indexer_t exact{get_cuts, set_cuts, draw, 10, 2};
-    EXPECT_CALL(draw, draw(_)).Times(0);
+    indexer_t exact{get_cuts, set_cuts, 10, 2};
     EXPECT_CALL(set_cuts, set_cuts(2u, (cuts_t{entry({0, 1}), entry({1, 0}), older_entry})));
     exact.index_cut(2, indexed);
 }
 
 TEST_F(CutIndexerTest, AMostOfOneWiringKeepsOnlyTheInputsInOrder) {
-    indexer_t single{get_cuts, set_cuts, draw, 10, 1};
+    indexer_t single{get_cuts, set_cuts, 10, 1};
     EXPECT_CALL(set_cuts, set_cuts(3u, (cuts_t{entry({0, 1, 2}), older_entry})));
-    single.index_cut(3, indexed);
-}
-
-TEST_F(CutIndexerTest, NoShuffleIsDrawnOnceTheMostIsKept) {
-    // With a most of one, the inputs in order are all that is kept: nothing needs drawing.
-    indexer_t single{get_cuts, set_cuts, draw, 10, 1};
-    EXPECT_CALL(draw, draw(_)).Times(0);
     single.index_cut(3, indexed);
 }
 
@@ -197,7 +163,7 @@ TEST_F(CutIndexerTest, AnIndexFilledToCapacityKeepsEveryEntry) {
 }
 
 TEST_F(CutIndexerTest, ACutWithMoreWiringsThanTheCapacityKeepsOnlyItsFrontmostOnes) {
-    indexer_t small{get_cuts, set_cuts, draw, 4, 6};
+    indexer_t small{get_cuts, set_cuts, 4, 6};
     EXPECT_CALL(set_cuts, set_cuts(3u, (cuts_t{entry({0, 1, 2}), entry({0, 2, 1}), entry({1, 0, 2}),
                                                entry({1, 2, 0})})));
     small.index_cut(3, indexed);
@@ -224,7 +190,7 @@ TEST_F(CutIndexerTest, ACutKeptAlreadyInAFullIndexDropsNothingElse) {
 }
 
 TEST_F(CutIndexerTest, TheDefaultCapacityIsUsedUnlessTheCallerSaysOtherwise) {
-    indexer_t defaulted{get_cuts, set_cuts, draw};
+    indexer_t defaulted{get_cuts, set_cuts};
     kept = others(k_core_default_index_capacity, 1);
     cuts_t expected = kept;
     expected.push_front(entry({0}));
@@ -234,7 +200,7 @@ TEST_F(CutIndexerTest, TheDefaultCapacityIsUsedUnlessTheCallerSaysOtherwise) {
 }
 
 TEST_F(CutIndexerTest, BelowTheDefaultCapacityNothingIsDropped) {
-    indexer_t defaulted{get_cuts, set_cuts, draw};
+    indexer_t defaulted{get_cuts, set_cuts};
     kept = others(k_core_default_index_capacity - 1, 1);
     cuts_t expected = kept;
     expected.push_front(entry({0}));
@@ -242,10 +208,9 @@ TEST_F(CutIndexerTest, BelowTheDefaultCapacityNothingIsDropped) {
     defaulted.index_cut(1, indexed);
 }
 
-TEST_F(CutIndexerTest, UnderTheDefaultMostEveryWiringOfFourInputsIsKeptWithoutDrawing) {
-    indexer_t defaulted{get_cuts, set_cuts, draw};
+TEST_F(CutIndexerTest, UnderTheDefaultMostEveryWiringOfFourInputsIsKept) {
+    indexer_t defaulted{get_cuts, set_cuts};
     kept.clear();
-    EXPECT_CALL(draw, draw(_)).Times(0);
     cuts_t written;
     EXPECT_CALL(set_cuts, set_cuts(4u, _)).WillOnce(SaveArg<1>(&written));
     defaulted.index_cut(4, indexed);
@@ -258,12 +223,8 @@ TEST_F(CutIndexerTest, UnderTheDefaultMostEveryWiringOfFourInputsIsKeptWithoutDr
 }
 
 TEST_F(CutIndexerTest, PastTheDefaultMostAHundredDistinctWiringsOfFiveInputsAreKeptTheInputsInOrderFirst) {
-    indexer_t defaulted{get_cuts, set_cuts, draw};
+    indexer_t defaulted{get_cuts, set_cuts};
     kept.clear();
-    std::mt19937_64 engine(7);
-    ON_CALL(draw, draw(_)).WillByDefault(Invoke([&engine](size_t bound) {
-        return std::uniform_int_distribution<size_t>(0, bound - 1)(engine);
-    }));
     cuts_t written;
     EXPECT_CALL(set_cuts, set_cuts(5u, _)).WillOnce(SaveArg<1>(&written));
     defaulted.index_cut(5, indexed);
