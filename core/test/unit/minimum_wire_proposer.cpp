@@ -149,25 +149,21 @@ TEST_F(MinimumWireProposerTest, ProposesNothingWhenNoSetSmallEnoughIsFound) {
     EXPECT_EQ(sut.propose_wires(request), proposals_t{});
 }
 
-TEST_F(MinimumWireProposerTest, JoinsTheColumnsOfEveryRowOfTheCutEndToEnd) {
+TEST_F(MinimumWireProposerTest, JoinsTheColumnsOfEveryRowOfTheCutInTheRowsOrder) {
     evaluation second;
     second.arguments = evaluated.arguments;
     for (const node_id wire : candidates)
         second.records.emplace(wire, record{.outputs = bit_column::pack({wire == 20}), .steps = 0, .evaluations = {}});
+    const bit_column second_output = bit_column::pack({true});
     rows.push_back(cut_row{.evaluation = &second, .trace_record = nullptr,
-                           .seen = example_columns{.inputs = {}, .output = bit_column::pack({true})},
-                           .interior_steps = 0});
-    std::vector<bit_column> pooled;
-    bit_column joined_output;
-    ON_CALL(find_reduct, find_reduct(_, _, 0, _))
-        .WillByDefault([&](const std::vector<const bit_column*>& pool, const bit_column& seen, size_t, size_t) {
-            pooled = read_pool(pool);
-            joined_output = seen;
-            return reduct_t();
-        });
+                           .seen = example_columns{.inputs = {}, .output = second_output}, .interior_steps = 0});
+    EXPECT_CALL(join_columns, join_columns(_)).Times(::testing::AnyNumber());
+    EXPECT_CALL(join_columns, join_columns(std::vector<const bit_column*>{&rows[0].seen.output, &rows[1].seen.output}))
+        .WillOnce(Return(output));
+    EXPECT_CALL(join_columns, join_columns(std::vector<const bit_column*>{&evaluated.records.at(20).outputs,
+                                                                          &second.records.at(20).outputs}))
+        .WillOnce(Return(output));
     sut.propose_wires(request);
-    EXPECT_EQ(joined_output, bit_column::pack({true, false, true, true}));
-    EXPECT_EQ(pooled.front(), bit_column::pack({false, false, false, true}));
 }
 
 TEST_F(MinimumWireProposerTest, ProposesNothingForACutWithNoRows) {
