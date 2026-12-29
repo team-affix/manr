@@ -1,4 +1,5 @@
 #include <memory>
+#include <stdexcept>
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 #include "infrastructure/episode_runner.hpp"
@@ -72,11 +73,59 @@ TEST_F(EpisodeRunnerTest, TheModelIsRestoredThenMovedTheMovesAllowedThenTheEpiso
     EXPECT_CALL(add_size, add_size(8));
     EXPECT_CALL(record_model, record_model(Ref(model)));
     EXPECT_CALL(end_episode, end_episode());
-    sut.run_episode(model);
+    sut.run_moves(model, 2);
+}
+
+TEST_F(EpisodeRunnerTest, NoMovesAskedForDoNothing) {
+    EXPECT_CALL(restore_model, restore_model(_)).Times(0);
+    EXPECT_CALL(perturb_model, perturb_model(_)).Times(0);
+    EXPECT_CALL(end_episode, end_episode()).Times(0);
+    sut.run_moves(model, 0);
+}
+
+TEST_F(EpisodeRunnerTest, MovesThatStopInTheMiddleOfAnEpisodeLeaveItUnderWay) {
+    EXPECT_CALL(restore_model, restore_model(Ref(model))).Times(1);
+    EXPECT_CALL(perturb_model, perturb_model(_)).Times(1);
+    EXPECT_CALL(end_episode, end_episode()).Times(0);
+    sut.run_moves(model, 1);
+}
+
+TEST_F(EpisodeRunnerTest, TheNextMovesGoOnWithTheEpisodeUnderWayAndEndIt) {
+    sut.run_moves(model, 1);
+    InSequence order;
+    EXPECT_CALL(restore_model, restore_model(_)).Times(0);
+    EXPECT_CALL(perturb_model, perturb_model(Ref(*model.expression)));
+    EXPECT_CALL(end_episode, end_episode());
+    sut.run_moves(model, 1);
+}
+
+TEST_F(EpisodeRunnerTest, MovesPastTheEndOfAnEpisodeStartTheNextFromTheRoot) {
+    InSequence order;
+    EXPECT_CALL(restore_model, restore_model(Ref(model)));
+    EXPECT_CALL(perturb_model, perturb_model(_)).Times(2);
+    EXPECT_CALL(end_episode, end_episode());
+    EXPECT_CALL(restore_model, restore_model(Ref(model)));
+    EXPECT_CALL(perturb_model, perturb_model(_)).Times(1);
+    sut.run_moves(model, 3);
 }
 
 TEST_F(EpisodeRunnerTest, EpisodesGrowByTheIncrementEveryFewEpisodes) {
-    EXPECT_CALL(perturb_model, perturb_model(_)).Times(2 + 2 + 2 + 4 + 4 + 4 + 6);
-    for (size_t episode = 0; episode < 7; ++episode)
-        sut.run_episode(model);
+    EXPECT_CALL(restore_model, restore_model(_)).Times(7);
+    EXPECT_CALL(end_episode, end_episode()).Times(7);
+    sut.run_moves(model, 2 + 2 + 2 + 4 + 4 + 4 + 6);
 }
+
+TEST_F(EpisodeRunnerTest, MovesMadeAPieceAtATimeMakeTheSameEpisodesAsAllAtOnce) {
+    EXPECT_CALL(restore_model, restore_model(_)).Times(7);
+    EXPECT_CALL(end_episode, end_episode()).Times(7);
+    for (size_t made = 0; made < 2 + 2 + 2 + 4 + 4 + 4 + 6; ++made)
+        sut.run_moves(model, 1);
+}
+
+#ifdef DEBUG
+TEST_F(EpisodeRunnerTest, AnEpisodeOfNoMovesIsRejected) {
+    runner_t empty{restore_model, refresh_vocabulary, perturb_model, get_node_count, add_size, record_model,
+                   end_episode,   0,                  3};
+    EXPECT_THROW(empty.run_moves(model, 1), std::logic_error);
+}
+#endif

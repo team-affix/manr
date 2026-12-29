@@ -51,6 +51,11 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
             .episodes_per_increment = 8};
     }
 
+    // How many moves the episode of this number, from 0, allows: as many more as the first every 8 episodes.
+    static size_t count_moves(size_t first_moves, size_t episode) {
+        return first_moves * (1 + episode / 8);
+    }
+
     static std::vector<bool> make_inputs(uint64_t bits, size_t input_count) {
         std::vector<bool> inputs;
         for (size_t index = 0; index < input_count; ++index)
@@ -243,7 +248,7 @@ TEST_F(RichterAkiManifestIntegrationTest, KeepsEverythingFreshThroughEveryEpisod
     ASSERT_NE(model, nullptr);
     richter_dag_manifest& dag = manifest.dag_;
     for (size_t episode = 0; episode < 40; ++episode) {
-        manifest.episode_runner_.run_episode(*model);
+        manifest.episode_runner_.run_moves(*model, count_moves(4, episode));
         expect_store_is_fresh(dag, *model->expression);
         expect_trace_is_fresh(dag, *model, samples);
         EXPECT_EQ(dag.size_counter_.count_size(*model->expression), dag.syntax_store_.get_node_count());
@@ -261,7 +266,7 @@ TEST_F(RichterAkiManifestIntegrationTest, EveryEpisodeStartsAgainFromTheStartMod
     ASSERT_NE(model, nullptr);
     const expression root = *model->expression;
     for (size_t episode = 0; episode < 5; ++episode)
-        manifest.episode_runner_.run_episode(*model);
+        manifest.episode_runner_.run_moves(*model, count_moves(3, episode));
     richter_dag_manifest& dag = manifest.dag_;
     manifest.model_restorer_.restore_model(*model);
     EXPECT_EQ(*model->expression, root);
@@ -280,8 +285,8 @@ TEST_F(RichterAkiManifestIntegrationTest, TwoSearchesOfTheSameSettingsSearchAlik
     richter_dag_manifest& first_dag = first.dag_;
     richter_dag_manifest& second_dag = second.dag_;
     for (size_t episode = 0; episode < 20; ++episode) {
-        first.episode_runner_.run_episode(*first_model);
-        second.episode_runner_.run_episode(*second_model);
+        first.episode_runner_.run_moves(*first_model, count_moves(3, episode));
+        second.episode_runner_.run_moves(*second_model, count_moves(3, episode));
         ASSERT_EQ(first_dag.size_counter_.count_size(*first_model->expression),
                   second_dag.size_counter_.count_size(*second_model->expression)) << "episode " << episode;
     }
@@ -296,7 +301,7 @@ TEST_F(RichterAkiManifestIntegrationTest, TheBestModelKeptIsTheSmallestSeenAndFi
     richter_dag_manifest& dag = manifest.dag_;
     const size_t start_size = dag.size_counter_.count_size(*model->expression);
     for (size_t episode = 0; episode < 30; ++episode)
-        manifest.episode_runner_.run_episode(*model);
+        manifest.episode_runner_.run_moves(*model, count_moves(6, episode));
     const std::shared_ptr<const function_definition>& best = manifest.best_model_.get_model();
     ASSERT_NE(best, nullptr);
     EXPECT_LE(dag.best_model_store_.get_size(), start_size);
@@ -320,8 +325,8 @@ TEST_F(RichterAkiManifestIntegrationTest, NothingButTheTreeSearchsChoicesSteersT
     richter_dag_manifest& second_dag = second.dag_;
     ASSERT_EQ(first_dag.model_printer_.print_model(*first_model), second_dag.model_printer_.print_model(*second_model));
     for (size_t episode = 0; episode < 20; ++episode) {
-        first.episode_runner_.run_episode(*first_model);
-        second.episode_runner_.run_episode(*second_model);
+        first.episode_runner_.run_moves(*first_model, count_moves(3, episode));
+        second.episode_runner_.run_moves(*second_model, count_moves(3, episode));
         ASSERT_EQ(first_dag.model_printer_.print_model(*first_model),
                   second_dag.model_printer_.print_model(*second_model)) << "episode " << episode;
     }

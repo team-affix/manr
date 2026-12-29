@@ -310,8 +310,8 @@ void print_snapshot(IRuntime& runtime, const std::vector<sample>& held, const ch
 // and `mux` among the primitives, "lehmann": Kanamori that also proposes the smallest wire sets, "milne": the same
 // among the most informative wires, "omori": Kanamori from a start model built one output at a time on minimum reducts,
 // "mercalli": shared syntax that also decomposes, MANR_MAX_SPLITS pairs a level and MANR_MAX_DECOMPOSITIONS deep, or
-// "aki": Oldham's moves chosen by a tree search, an iteration an episode, MANR_MOVE_INCREMENT moves deep at first and
-// as many more every MANR_EPISODES_PER_INCREMENT episodes, with MANR_EXPLORATION, MANR_BEST_WEIGHT,
+// "aki": the shared syntax solver's moves chosen by a tree search, an iteration a move, in episodes
+// MANR_MOVE_INCREMENT moves deep at first and as many more every MANR_EPISODES_PER_INCREMENT episodes, with MANR_EXPLORATION, MANR_BEST_WEIGHT,
 // MANR_WIDENING_CONSTANT, MANR_WIDENING_EXPONENT and MANR_COMMIT_VISITS; its accuracy is the best model's):
 // MANR_ROWS training rows and MANR_HELD held-out rows (2,000 unless set), drawn apart from them by MANR_SEED, searched
 // for MANR_SECONDS of search time under MANR_BUDGET steps a row. A snapshot is printed (and the models saved) at the

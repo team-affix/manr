@@ -31,10 +31,9 @@ bool richter_aki_runtime::start() {
     return true;
 }
 
-void richter_aki_runtime::search(size_t episodes) {
+void richter_aki_runtime::search(size_t moves) {
     DEBUG_ASSERT(model_ != nullptr);
-    for (size_t episode = 0; episode < episodes; ++episode)
-        manifest_.episode_runner_.run_episode(*model_);
+    manifest_.episode_runner_.run_moves(*model_, moves);
 }
 
 size_t richter_aki_runtime::size() {
