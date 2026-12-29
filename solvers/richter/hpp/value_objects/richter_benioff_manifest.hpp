@@ -17,14 +17,17 @@
 #include "infrastructure/column_grouper.hpp"
 #include "infrastructure/column_joiner.hpp"
 #include "infrastructure/cut_index.hpp"
+#include "infrastructure/cut_overlap_detector.hpp"
 #include "infrastructure/candidate_collector.hpp"
 #include "infrastructure/cut_rewirer.hpp"
 #include "infrastructure/dag_candidate_chooser.hpp"
 #include "infrastructure/dag_column_store.hpp"
 #include "infrastructure/dag_cut_grower.hpp"
-#include "infrastructure/dag_helper_creator.hpp"
+#include "infrastructure/dag_helper_sharer.hpp"
 #include "infrastructure/dag_rewrite_lister.hpp"
 #include "infrastructure/dag_root_chooser.hpp"
+#include "infrastructure/dag_sampling_helper_creator.hpp"
+#include "infrastructure/dag_uniform_cut_maker.hpp"
 #include "infrastructure/dag_synthesis_perturber.hpp"
 #include "infrastructure/dag_wire_candidate_finder.hpp"
 #include "infrastructure/dag_wired_synthesis_perturber.hpp"
@@ -109,13 +112,21 @@ struct richter_benioff_manifest {
                                       candidate_collector_t, candidate_chooser_t, dag_t::candidate_writer_t,
                                       dag_t::node_cooler_t>::dag_synthesis_perturber;
     };
+    struct partner_cut_maker_t : dag_uniform_cut_maker<dag_syntax_store, dag_syntax_store, chooser_t, cut_grower_t> {
+        using dag_uniform_cut_maker<dag_syntax_store, dag_syntax_store, chooser_t,
+                                    cut_grower_t>::dag_uniform_cut_maker;
+    };
+    struct helper_sharer_t
+        : dag_helper_sharer<dag_t::cut_copier_t, name_maker, dag_t::wired_call_maker_t, dag_t::candidate_fitter_t,
+                            dag_t::candidate_writer_t, dag_t::cut_reader_t> {
+        using dag_helper_sharer<dag_t::cut_copier_t, name_maker, dag_t::wired_call_maker_t, dag_t::candidate_fitter_t,
+                                dag_t::candidate_writer_t, dag_t::cut_reader_t>::dag_helper_sharer;
+    };
     struct helper_creator_t
-        : dag_helper_creator<cut_maker_t, dag_t::cut_reader_t, dag_t::partner_finder_t, dag_t::cut_indexer_t,
-                             dag_t::cut_extractor_t, dag_t::wired_call_maker_t, dag_t::candidate_writer_t,
-                             name_maker> {
-        using dag_helper_creator<cut_maker_t, dag_t::cut_reader_t, dag_t::partner_finder_t, dag_t::cut_indexer_t,
-                                 dag_t::cut_extractor_t, dag_t::wired_call_maker_t, dag_t::candidate_writer_t,
-                                 name_maker>::dag_helper_creator;
+        : dag_sampling_helper_creator<cut_maker_t, partner_cut_maker_t, dag_t::cut_reader_t, cut_overlap_detector,
+                                      helper_sharer_t> {
+        using dag_sampling_helper_creator<cut_maker_t, partner_cut_maker_t, dag_t::cut_reader_t, cut_overlap_detector,
+                                          helper_sharer_t>::dag_sampling_helper_creator;
     };
     struct wire_proposer_t : choosing_wire_proposer<odds_chooser_t, column_joiner, column_grouper,
                                                     informative_wire_weigher, sufficiency_tester_t> {
@@ -216,6 +227,9 @@ struct richter_benioff_manifest {
     synthesizer_registry helper_registry_;
     candidate_collector_t helper_collector_;
     helper_synthesis_perturber_t helper_synthesis_perturber_;
+    partner_cut_maker_t partner_cut_maker_;
+    cut_overlap_detector cut_overlap_detector_;
+    helper_sharer_t helper_sharer_;
     helper_creator_t helper_creator_;
     column_joiner column_joiner_;
     column_grouper column_grouper_;

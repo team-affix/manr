@@ -44,7 +44,8 @@ struct RichterBenioffManifestIntegrationTest : public ::testing::Test {
             .wire_temperature = 2.0,
             .checkpoint_interval = interval,
             .checkpoint_capacity = 3,
-            .backtrack_tolerance = 2};
+            .backtrack_tolerance = 2,
+            .partner_samples = 20};
     }
 
     static std::vector<bool> make_inputs(uint64_t bits, size_t input_count) {
@@ -249,6 +250,153 @@ TEST_F(RichterBenioffManifestIntegrationTest, KeepsEverythingFreshThroughEveryMo
     }
     EXPECT_GT(manifest.checkpoint_store_.get_checkpoint_count(), 0u);
     EXPECT_LE(manifest.checkpoint_store_.get_checkpoint_count(), 3u);
+}
+
+// Creating helpers among other moves, at one place after another: each one made is called twice at least when it is
+// made, and everything kept stays fresh.
+TEST_F(RichterBenioffManifestIntegrationTest, CreatingAHelperBySamplingGivesItTwoCallersAndKeepsEverythingFresh) {
+    const std::vector<sample> samples = make_arithmetic(4, 128, false);
+    richter_benioff_manifest manifest(make_settings(3, 1000), samples);
+    const std::shared_ptr<const function_definition> model = start(manifest, samples);
+    ASSERT_NE(model, nullptr);
+    richter_dag_manifest& dag = manifest.dag_;
+    size_t created = 0;
+    for (size_t attempt = 0; attempt < 1500; ++attempt) {
+        if (attempt % 10 == 0) manifest.backtracking_runner_.run_moves(*model, 1);
+        const size_t node_count = dag.syntax_store_.get_node_count();
+        const std::pair<expression*, node_id> place = dag.syntax_store_.get_node((attempt * 7919) % node_count);
+        manifest.place_store_.set_place(place.first, place.second);
+        const size_t helpers_before = dag.syntax_store_.get_helpers().size();
+        if (!manifest.helper_creator_.try_create_helper(*model->expression)) continue;
+        ++created;
+        ASSERT_EQ(dag.syntax_store_.get_helpers().size(), helpers_before + 1);
+        EXPECT_GE(dag.syntax_store_.get_callers(dag.syntax_store_.get_helpers().back()->expression.get()), 2u);
+        expect_store_is_fresh(dag, *model->expression);
+        expect_trace_is_fresh(dag, *model, samples);
+        if (::testing::Test::HasFailure()) {
+            ADD_FAILURE() << "after attempt " << attempt << "\n" << dag.model_printer_.print_model(*model);
+            return;
+        }
+    }
+    EXPECT_GT(created, 0u);
+}
+
+// A model over x0, x1, x2 that gives xor(x0, x1) by calling `g` and xor(x1, x2) by its own syntax, and `g(a, b)`,
+// built by hand so that the two cuts shared are known: one in the model, one in `g`, each of two inputs.
+struct RichterBenioffSharedHelperIntegrationTest : public RichterBenioffManifestIntegrationTest {
+    std::vector<sample> samples = make_samples();
+    richter_benioff_manifest manifest{make_settings(1, 1000), samples};
+    richter_dag_manifest& dag = manifest.dag_;
+    std::shared_ptr<expression> g_expression = make_expression(2);
+    std::shared_ptr<expression> model_expression = make_expression(3);
+    std::shared_ptr<const function_definition> g;
+    std::shared_ptr<const function_definition> model;
+    cut g_cut;
+    cut model_cut;
+
+    static std::vector<sample> make_samples() {
+        std::vector<sample> made;
+        for (uint64_t bits = 0; bits < 8; ++bits) {
+            const std::vector<bool> row = make_inputs(bits, 3);
+            made.push_back(sample{.inputs = row, .outputs = {row[0] != row[1], row[1] != row[2]}});
+        }
+        return made;
+    }
+    static std::shared_ptr<expression> make_expression(size_t parameter_count) {
+        return std::make_shared<expression>(expression{.parameter_count = parameter_count, .roots = {}, .nodes = {}});
+    }
+    node_id param(expression& e, size_t index) {
+        const node_id id = dag.id_maker_.make_id();
+        e.nodes.emplace(id, node{.content = node::param{.index = index}});
+        return id;
+    }
+    node_id call(expression& e, const std::shared_ptr<const function_definition>& definition,
+                 std::vector<node_id> children) {
+        const node_id id = dag.id_maker_.make_id();
+        e.nodes.emplace(id, node{.content = node::call{.definition = definition, .children = std::move(children)}});
+        return id;
+    }
+    // Finishes the model, whose second root `second_root` roots the model's cut over the param nodes `frontier`.
+    void finish(node_id g_root, std::vector<node_id> g_frontier, node_id second_root, std::vector<node_id> frontier,
+                node_id first_root) {
+        g_cut = cut{.expression = g_expression.get(), .root = g_root, .frontier = std::move(g_frontier)};
+        model_cut = cut{.expression = model_expression.get(), .root = second_root, .frontier = std::move(frontier)};
+        model_expression->roots = {first_root, second_root};
+        model = dag.definition_maker_.make_definition("model", model_expression);
+        ASSERT_TRUE(dag.model_tracer_.trace_model(*model, samples, k_core_default_budget));
+        dag.model_indexer_.index_model(*model_expression);
+    }
+    std::vector<dag_usage> usages(node_id id) {
+        const std::set<dag_usage>& kept = dag.syntax_store_.get_usages(id);
+        return std::vector<dag_usage>(kept.begin(), kept.end());
+    }
+    bool share(const cut& body, const cut& caller) {
+        return manifest.helper_sharer_.try_share_helper(dag.cut_reader_.read_cut(body), usages(body.root),
+                                                        dag.cut_reader_.read_cut(caller), usages(caller.root));
+    }
+};
+
+// `g(a, b)` is and(or(a, b), not(and(a, b))) and the model spells xor(x1, x2) the same way.
+TEST_F(RichterBenioffSharedHelperIntegrationTest, ACutOfTheModelAndACutOfAHelperShareOneHelper) {
+    expression& in_g = *g_expression;
+    const node_id a = param(in_g, 0);
+    const node_id b = param(in_g, 1);
+    const node_id g_root = call(in_g, dag.and_definition_,
+                                {call(in_g, dag.or_definition_, {a, b}),
+                                 call(in_g, dag.not_definition_, {call(in_g, dag.and_definition_, {a, b})})});
+    in_g.roots = {g_root};
+    g = dag.definition_maker_.make_definition("g", g_expression);
+    expression& e = *model_expression;
+    const node_id x1 = param(e, 1);
+    const node_id x2 = param(e, 2);
+    const node_id first_root = call(e, g, {param(e, 0), x1});
+    const node_id second_root = call(e, dag.and_definition_,
+                                     {call(e, dag.or_definition_, {x1, x2}),
+                                      call(e, dag.not_definition_, {call(e, dag.and_definition_, {x1, x2})})});
+    finish(g_root, {a, b}, second_root, {x1, x2}, first_root);
+    ASSERT_TRUE(share(model_cut, g_cut));
+    ASSERT_EQ(dag.syntax_store_.get_helpers().size(), 2u);
+    const std::shared_ptr<const function_definition> shared = dag.syntax_store_.get_helpers().back();
+    EXPECT_EQ(dag.syntax_store_.get_callers(shared->expression.get()), 2u);
+    EXPECT_EQ(std::get<node::call>(in_g.nodes.at(in_g.roots.front()).content).definition, shared);
+    EXPECT_EQ(std::get<node::call>(e.nodes.at(e.roots.back()).content).definition, shared);
+    EXPECT_EQ(in_g.nodes.size(), 3u);
+    expect_store_is_fresh(dag, e);
+    expect_trace_is_fresh(dag, *model, samples);
+}
+
+// `g(a, b)` is not(not(xor(a, b))) and the model gives xor(x1, x2) as not(not(g(x1, x2))): the model's cut holds a
+// call of `g`, so a helper made of it, called from `g`, would have `g` reach itself.
+TEST_F(RichterBenioffSharedHelperIntegrationTest, AHelperThatWouldReachTheExpressionCallingItIsRefusedAndTheOtherWayIsShared) {
+    expression& in_g = *g_expression;
+    const node_id a = param(in_g, 0);
+    const node_id b = param(in_g, 1);
+    const node_id g_root = call(
+        in_g, dag.not_definition_, {call(in_g, dag.not_definition_, {call(in_g, dag.xor_definition_, {a, b})})});
+    in_g.roots = {g_root};
+    g = dag.definition_maker_.make_definition("g", g_expression);
+    expression& e = *model_expression;
+    const node_id x1 = param(e, 1);
+    const node_id x2 = param(e, 2);
+    const node_id first_root = call(e, g, {param(e, 0), x1});
+    const node_id second_root =
+        call(e, dag.not_definition_, {call(e, dag.not_definition_, {call(e, g, {x1, x2})})});
+    finish(g_root, {a, b}, second_root, {x1, x2}, first_root);
+    const expression g_before = in_g;
+    const expression model_before = e;
+    EXPECT_FALSE(share(model_cut, g_cut));
+    EXPECT_EQ(in_g, g_before);
+    EXPECT_EQ(e, model_before);
+    EXPECT_EQ(dag.syntax_store_.get_helpers().size(), 1u);
+    expect_store_is_fresh(dag, e);
+    expect_trace_is_fresh(dag, *model, samples);
+    ASSERT_TRUE(share(g_cut, model_cut));
+    ASSERT_EQ(dag.syntax_store_.get_helpers().size(), 2u);
+    const std::shared_ptr<const function_definition> shared = dag.syntax_store_.get_helpers().back();
+    EXPECT_EQ(dag.syntax_store_.get_callers(shared->expression.get()), 2u);
+    EXPECT_EQ(std::get<node::call>(e.nodes.at(e.roots.back()).content).definition, shared);
+    expect_store_is_fresh(dag, e);
+    expect_trace_is_fresh(dag, *model, samples);
 }
 
 TEST_F(RichterBenioffManifestIntegrationTest, ACheckpointRestoredIsTheModelItWasKeptAsAndStaysSoWhateverComesNext) {

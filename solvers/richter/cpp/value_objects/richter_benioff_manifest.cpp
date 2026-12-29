@@ -29,8 +29,12 @@ richter_benioff_manifest::richter_benioff_manifest(const richter_benioff_setting
     , helper_collector_(helper_registry_)
     , helper_synthesis_perturber_(cut_maker_, dag_.cut_reader_, dag_.cut_row_deduplicator_, helper_collector_,
                                   candidate_chooser_, dag_.candidate_writer_, dag_.node_cooler_)
-    , helper_creator_(cut_maker_, dag_.cut_reader_, dag_.partner_finder_, dag_.cut_indexer_, dag_.cut_extractor_,
-                      dag_.wired_call_maker_, dag_.candidate_writer_, dag_.name_maker_)
+    , partner_cut_maker_(dag_.syntax_store_, dag_.syntax_store_, dag_.weighted_chooser_, cut_grower_)
+    , cut_overlap_detector_()
+    , helper_sharer_(dag_.cut_copier_, dag_.name_maker_, dag_.wired_call_maker_, dag_.candidate_fitter_,
+                     dag_.candidate_writer_, dag_.cut_reader_)
+    , helper_creator_(cut_maker_, partner_cut_maker_, dag_.cut_reader_, cut_overlap_detector_, helper_sharer_,
+                      settings.partner_samples)
     , column_joiner_()
     , column_grouper_()
     , informative_wire_weigher_()
