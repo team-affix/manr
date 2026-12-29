@@ -45,6 +45,7 @@
 #include "infrastructure/dag_law_rewriter.hpp"
 #include "infrastructure/dag_law_matcher.hpp"
 #include "infrastructure/dag_merge_partner_finder.hpp"
+#include "infrastructure/dag_merge_lister.hpp"
 #include "infrastructure/dag_merge_perturber.hpp"
 #include "infrastructure/dag_model_indexer.hpp"
 #include "infrastructure/dag_model_printer.hpp"
@@ -378,12 +379,14 @@ struct richter_dag_manifest {
         using dag_node_merger<usage_redirector_t, neighbourhood_warmer_t, column_unindexer_t, dag_record_dropper,
                               step_counter, trace, trace>::dag_node_merger;
     };
+    struct merge_lister_t : dag_merge_lister<merge_partner_finder_t, dag_syntax_store, dag_node_walker> {
+        using dag_merge_lister<merge_partner_finder_t, dag_syntax_store, dag_node_walker>::dag_merge_lister;
+    };
     struct merge_perturber_t
-        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_partner_finder_t,
-                              dag_syntax_store, dag_node_walker, cascade_planner_t, move_acceptor_t, node_merger_t,
-                              weighted_chooser_t> {
-        using dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_partner_finder_t,
-                                  dag_syntax_store, dag_node_walker, cascade_planner_t, move_acceptor_t, node_merger_t,
+        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_lister_t,
+                              cascade_planner_t, move_acceptor_t, node_merger_t, weighted_chooser_t> {
+        using dag_merge_perturber<dag_syntax_store, dag_syntax_store, evaluation_lister_t, merge_lister_t,
+                                  cascade_planner_t, move_acceptor_t, node_merger_t,
                                   weighted_chooser_t>::dag_merge_perturber;
     };
     struct model_searcher_t
@@ -505,6 +508,7 @@ struct richter_dag_manifest {
     merge_partner_finder_t merge_partner_finder_;
     move_acceptor_t move_acceptor_;
     node_merger_t node_merger_;
+    merge_lister_t merge_lister_;
     merge_perturber_t merge_perturber_;
     dag_model_printer model_printer_;
     best_model_store best_model_store_;

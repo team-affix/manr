@@ -66,13 +66,11 @@ struct richter_aki_manifest {
         using helper_perturber<dag_t::helper_reuser_t, dag_t::helper_creator_t, chooser_t>::helper_perturber;
     };
     struct merge_perturber_t
-        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, dag_t::evaluation_lister_t,
-                              dag_t::merge_partner_finder_t, dag_syntax_store, dag_node_walker,
+        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, dag_t::evaluation_lister_t, dag_t::merge_lister_t,
                               dag_t::cascade_planner_t, dag_t::move_acceptor_t, dag_t::node_merger_t, chooser_t> {
         using dag_merge_perturber<dag_syntax_store, dag_syntax_store, dag_t::evaluation_lister_t,
-                                  dag_t::merge_partner_finder_t, dag_syntax_store, dag_node_walker,
-                                  dag_t::cascade_planner_t, dag_t::move_acceptor_t, dag_t::node_merger_t,
-                                  chooser_t>::dag_merge_perturber;
+                                  dag_t::merge_lister_t, dag_t::cascade_planner_t, dag_t::move_acceptor_t,
+                                  dag_t::node_merger_t, chooser_t>::dag_merge_perturber;
     };
     struct model_perturber_t
         : model_perturber<chooser_t, law_perturber_t, helper_perturber_t, merge_perturber_t,

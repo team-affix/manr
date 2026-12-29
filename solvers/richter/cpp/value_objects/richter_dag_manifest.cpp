@@ -133,8 +133,9 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , move_acceptor_(annealing_store_, weighted_chooser_)
     , node_merger_(usage_redirector_, neighbourhood_warmer_, column_unindexer_, record_dropper_, step_counter_, trace_,
                    trace_)
-    , merge_perturber_(syntax_store_, syntax_store_, evaluation_lister_, merge_partner_finder_, syntax_store_,
-                       node_walker_, cascade_planner_, move_acceptor_, node_merger_, weighted_chooser_)
+    , merge_lister_(merge_partner_finder_, syntax_store_, node_walker_)
+    , merge_perturber_(syntax_store_, syntax_store_, evaluation_lister_, merge_lister_, cascade_planner_,
+                       move_acceptor_, node_merger_, weighted_chooser_)
     , model_printer_()
     , best_model_store_()
     , model_searcher_(model_indexer_, vocabulary_store_, syntax_store_, synthesis_perturber_, law_perturber_,
