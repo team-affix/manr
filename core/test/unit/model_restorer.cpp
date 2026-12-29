@@ -20,6 +20,12 @@ struct MockClear {
 struct MockGetRoot {
     MOCK_METHOD(const expression&, get_root, (), (const));
 };
+struct MockGetRootNextId {
+    MOCK_METHOD(node_id, get_root_next_id, (), (const));
+};
+struct MockSetNextId {
+    MOCK_METHOD(void, set_next_id, (node_id));
+};
 struct MockTraceModel {
     MOCK_METHOD(bool, trace_model, (const function_definition&, const std::vector<sample>&, size_t));
 };
@@ -28,19 +34,23 @@ struct MockIndexModel {
 };
 
 using restorer_t = model_restorer<NiceMock<MockClear>, NiceMock<MockClear>, NiceMock<MockClear>,
-                                  NiceMock<MockGetRoot>, NiceMock<MockTraceModel>, NiceMock<MockIndexModel>>;
+                                  NiceMock<MockGetRoot>, NiceMock<MockGetRootNextId>, NiceMock<MockSetNextId>,
+                                  NiceMock<MockTraceModel>, NiceMock<MockIndexModel>>;
 
-// The model has searched its way to one param; the root is a call of the primitive `f` on both params. One sample,
-// a budget of 50 steps.
+// The model has searched its way to one param; the root is a call of the primitive `f` on both params, and node IDs
+// were made from 40 on after it. One sample, a budget of 50 steps.
 struct ModelRestorerTest : public ::testing::Test {
     NiceMock<MockClear> clear_reach;
     NiceMock<MockClear> clear_columns;
     NiceMock<MockClear> clear_cuts;
     NiceMock<MockGetRoot> get_root;
+    NiceMock<MockGetRootNextId> get_root_next_id;
+    NiceMock<MockSetNextId> set_next_id;
     NiceMock<MockTraceModel> trace_model;
     NiceMock<MockIndexModel> index_model;
     std::vector<sample> samples{sample{.inputs = {true, false}, .outputs = {true}}};
-    restorer_t sut{clear_reach, clear_columns, clear_cuts, get_root, trace_model, index_model, samples, 50};
+    restorer_t sut{clear_reach, clear_columns,  clear_cuts,  get_root, get_root_next_id,
+                   set_next_id, trace_model, index_model, samples,  50};
 
     std::shared_ptr<const function_definition> f = std::make_shared<const function_definition>(
         function_definition{.name = "f", .parameter_count = 2, .callable = {}, .expression = nullptr});
@@ -56,6 +66,7 @@ struct ModelRestorerTest : public ::testing::Test {
 
     void SetUp() override {
         ON_CALL(get_root, get_root()).WillByDefault(ReturnRef(root));
+        ON_CALL(get_root_next_id, get_root_next_id()).WillByDefault(Return(40));
         ON_CALL(trace_model, trace_model(_, _, _)).WillByDefault(Return(true));
     }
 };
@@ -69,11 +80,12 @@ TEST_F(ModelRestorerTest, TheModelsExpressionBecomesTheRootsInPlace) {
     EXPECT_EQ(*model.expression, root);
 }
 
-TEST_F(ModelRestorerTest, EverythingKeptIsClearedThenTheRootIsTracedThenListed) {
+TEST_F(ModelRestorerTest, EverythingKeptIsClearedThenIdsAreMadeFromTheRootsNextThenTheRootIsTracedThenListed) {
     InSequence order;
     EXPECT_CALL(clear_reach, clear());
     EXPECT_CALL(clear_columns, clear());
     EXPECT_CALL(clear_cuts, clear());
+    EXPECT_CALL(set_next_id, set_next_id(40));
     EXPECT_CALL(trace_model, trace_model(Ref(model), Ref(samples), 50)).WillOnce([this](const function_definition&,
                                                                                         const std::vector<sample>&,
                                                                                         size_t) {

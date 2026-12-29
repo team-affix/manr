@@ -18,3 +18,12 @@ TEST_F(RootModelStoreTest, TheRootSetIsGotBack) {
     sut.set_root(root);
     EXPECT_EQ(sut.get_root(), root);
 }
+
+TEST_F(RootModelStoreTest, ANewStoreHoldsANextIdOfZero) {
+    EXPECT_EQ(sut.get_root_next_id(), 0u);
+}
+
+TEST_F(RootModelStoreTest, TheRootsNextIdSetIsGotBack) {
+    sut.set_root_next_id(17);
+    EXPECT_EQ(sut.get_root_next_id(), 17u);
+}

@@ -3,33 +3,75 @@
 richter_aki_manifest::richter_aki_manifest(const richter_aki_settings& settings, const std::vector<sample>& samples)
     : oldham_(settings.oldham)
     , monte_carlo_(settings.monte_carlo)
-    , chooser_(monte_carlo_.chooser_, monte_carlo_.cursor_, oldham_.mallet_.kanamori_.gutenberg_.dag_.random_source_)
-    , inlining_perturber_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
-                          oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
-                          oldham_.mallet_.kanamori_.gutenberg_.dag_.call_inliner_, chooser_)
-    , law_applier_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.law_rewriter_,
-                   oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_, chooser_)
-    , law_perturber_(law_applier_, inlining_perturber_, oldham_.mallet_.kanamori_.gutenberg_.dag_.annealing_store_,
-                     chooser_, oldham_.mallet_.kanamori_.gutenberg_.dag_.law_maker_.make_laws())
-    , helper_perturber_(oldham_.mallet_.kanamori_.gutenberg_.dag_.helper_reuser_,
-                        oldham_.mallet_.kanamori_.gutenberg_.dag_.helper_creator_, chooser_)
-    , merge_perturber_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
+    , odds_chooser_(monte_carlo_.chooser_)
+    , root_chooser_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
+                    oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
+                    oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
+                    oldham_.mallet_.kanamori_.gutenberg_.dag_.node_walker_, odds_chooser_,
+                    settings.oldham.mallet.gutenberg.dag.richter.cut_max_root_weight)
+    , cut_grower_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_, odds_chooser_,
+                  settings.oldham.mallet.gutenberg.dag.richter.cut_whole_subtree_permille,
+                  settings.oldham.mallet.gutenberg.dag.richter.cut_stop_permille,
+                  settings.oldham.mallet.gutenberg.dag.richter.cut_child_mean_permille,
+                  settings.oldham.mallet.gutenberg.dag.richter.cut_max_depth)
+    , place_store_()
+    , cut_maker_(place_store_, cut_grower_)
+    , rewrite_lister_(oldham_.mallet_.kanamori_.gutenberg_.dag_.law_rewriter_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.law_maker_.make_laws())
+    , candidate_chooser_(oldham_.mallet_.kanamori_.gutenberg_.dag_.gain_finder_,
+                         oldham_.mallet_.kanamori_.gutenberg_.dag_.annealing_store_, monte_carlo_.chooser_)
+    , bdd_eraser_()
+    , enumerating_eraser_()
+    , helper_eraser_()
+    , synthesizer_registry_(
+          {bdd_eraser_.erase_synthesizer(oldham_.mallet_.kanamori_.gutenberg_.dag_.bdd_synthesizer_),
+           enumerating_eraser_.erase_synthesizer(oldham_.mallet_.kanamori_.gutenberg_.dag_.enumerating_synthesizer_),
+           helper_eraser_.erase_synthesizer(oldham_.mallet_.kanamori_.gutenberg_.dag_.helper_synthesizer_)})
+    , candidate_collector_(synthesizer_registry_)
+    , helper_registry_({helper_eraser_.erase_synthesizer(oldham_.mallet_.kanamori_.gutenberg_.dag_.helper_synthesizer_)})
+    , helper_collector_(helper_registry_)
+    , helper_synthesis_perturber_(cut_maker_, oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_reader_,
+                                  oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_row_deduplicator_, helper_collector_,
+                                  candidate_chooser_, oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_,
+                                  oldham_.mallet_.kanamori_.gutenberg_.dag_.node_cooler_)
+    , helper_creator_(cut_maker_, oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_reader_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.partner_finder_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_indexer_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_extractor_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.wired_call_maker_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.name_maker_)
+    , wire_proposer_(odds_chooser_, oldham_.column_joiner_, oldham_.informative_wire_weigher_,
+                     oldham_.mallet_.kanamori_.gutenberg_.sufficiency_tester_)
+    , wire_proposer_eraser_()
+    , wire_proposer_registry_({wire_proposer_eraser_.erase_proposer(wire_proposer_)})
+    , wire_proposal_collector_(wire_proposer_registry_)
+    , wire_chooser_(monte_carlo_.chooser_, settings.oldham.mallet.gutenberg.wire_temperature)
+    , synthesis_perturber_(cut_maker_, oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_reader_,
+                           oldham_.mallet_.kanamori_.gutenberg_.wire_candidate_finder_, wire_proposal_collector_,
+                           wire_chooser_, oldham_.mallet_.kanamori_.gutenberg_.cut_rewirer_,
+                           oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_row_deduplicator_, candidate_collector_,
+                           candidate_chooser_, oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_,
+                           oldham_.mallet_.kanamori_.gutenberg_.dag_.node_cooler_,
+                           oldham_.mallet_.kanamori_.gutenberg_.rewiring_store_,
+                           oldham_.mallet_.kanamori_.gutenberg_.rewiring_store_)
+    , model_perturber_(root_chooser_, place_store_, rewrite_lister_,
+                       oldham_.mallet_.kanamori_.gutenberg_.dag_.annealing_store_,
+                       oldham_.mallet_.kanamori_.gutenberg_.dag_.candidate_writer_,
+                       oldham_.mallet_.kanamori_.gutenberg_.dag_.call_inliner_,
                        oldham_.mallet_.kanamori_.gutenberg_.dag_.evaluation_lister_,
                        oldham_.mallet_.kanamori_.gutenberg_.dag_.merge_lister_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.cascade_planner_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.move_acceptor_,
-                       oldham_.mallet_.kanamori_.gutenberg_.dag_.node_merger_, chooser_)
-    , model_perturber_(chooser_, law_perturber_, helper_perturber_, merge_perturber_,
-                       oldham_.mallet_.deliberate_synthesis_perturber_, settings.oldham.mallet.gutenberg.dag.richter.law_permille,
+                       oldham_.mallet_.kanamori_.gutenberg_.dag_.node_merger_,
+                       oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_, helper_synthesis_perturber_,
+                       helper_creator_, synthesis_perturber_, odds_chooser_,
+                       settings.oldham.mallet.gutenberg.dag.richter.law_permille,
                        settings.oldham.mallet.gutenberg.dag.richter.helper_permille,
-                       settings.oldham.mallet.gutenberg.dag.merge_permille)
+                       settings.oldham.mallet.gutenberg.dag.merge_permille, k_core_default_reuse_permille)
     , root_model_store_()
     , model_restorer_(oldham_.mallet_.kanamori_.gutenberg_.dag_.syntax_store_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.column_store_,
-                      oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_index_, root_model_store_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.cut_index_, root_model_store_, root_model_store_,
+                      oldham_.mallet_.kanamori_.gutenberg_.dag_.id_maker_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.model_tracer_,
                       oldham_.mallet_.kanamori_.gutenberg_.dag_.model_indexer_, samples,
                       settings.oldham.mallet.gutenberg.dag.richter.budget)

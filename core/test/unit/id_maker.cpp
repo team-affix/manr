@@ -33,3 +33,17 @@ TEST_F(IdMakerTest, TwoMakersCountIndependently) {
     EXPECT_EQ(other.make_id(), 0u);
     EXPECT_EQ(sut.make_id(), 2u);
 }
+
+TEST_F(IdMakerTest, TheNextIdIsTheOneMadeNext) {
+    sut.make_id();
+    EXPECT_EQ(sut.get_next_id(), 1u);
+    EXPECT_EQ(sut.make_id(), 1u);
+}
+
+TEST_F(IdMakerTest, IdsAreMadeFromTheNextIdSet) {
+    sut.make_id();
+    sut.make_id();
+    sut.set_next_id(1);
+    EXPECT_EQ(sut.make_id(), 1u);
+    EXPECT_EQ(sut.make_id(), 2u);
+}

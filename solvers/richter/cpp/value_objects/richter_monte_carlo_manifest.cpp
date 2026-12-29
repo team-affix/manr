@@ -26,7 +26,7 @@ richter_monte_carlo_manifest::richter_monte_carlo_manifest(const richter_monte_c
     , visit_creditor_(path_, visits_, visits_)
     , value_creditor_(visit_creditor_, path_, value_update_)
     , ucb1_(visits_, view_, bounds_, bounds_, walker_, exploration_)
-    , widening_(visits_, children_, children_, mixer_, ucb1_, settings.widening_constant, settings.widening_exponent)
+    , widening_(visits_, children_, children_, ucb1_, settings.widening_constant, settings.widening_exponent)
     , threshold_(settings.commit_visits)
     , child_finder_(best_path_)
     , committing_(visits_, walker_, commitments_, commitments_, threshold_, child_finder_, commitments_, widening_)

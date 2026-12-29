@@ -112,8 +112,8 @@ struct richter_monte_carlo_manifest {
         using monte_carlo::ucb1<node_t, size_t, double, visits_t, view_t, bounds_t, bounds_t, walker_t, exploration_t,
                                 std::vector<size_t>, std::vector<size_t>>::ucb1;
     };
-    struct widening_t : widening_policy<visits_t, children_store, children_store, number_mixer, ucb1_t> {
-        using widening_policy<visits_t, children_store, children_store, number_mixer, ucb1_t>::widening_policy;
+    struct widening_t : widening_policy<visits_t, children_store, children_store, ucb1_t> {
+        using widening_policy<visits_t, children_store, children_store, ucb1_t>::widening_policy;
     };
     struct child_finder_t
         : monte_carlo::best_path_child_finder<node_t, size_t, best_path_t, choice_options, choice_options> {

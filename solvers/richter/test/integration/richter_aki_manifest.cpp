@@ -65,16 +65,6 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
     }
 
     // Registers the minimum, random and extending proposers, as the runtime does.
-    static void register_proposers(richter_oldham_manifest& oldham) {
-        richter_gutenberg_manifest& manifest = oldham.mallet_.kanamori_.gutenberg_;
-        manifest.wire_proposer_registry_.add_proposer(
-            oldham.minimum_eraser_.erase_proposer(oldham.minimum_wire_proposer_));
-        manifest.wire_proposer_registry_.add_proposer(
-            manifest.random_eraser_.erase_proposer(manifest.random_wire_proposer_));
-        manifest.wire_proposer_registry_.add_proposer(
-            manifest.extending_eraser_.erase_proposer(manifest.extending_wire_proposer_));
-    }
-
     static std::vector<bool> make_inputs(uint64_t bits, size_t input_count) {
         std::vector<bool> inputs;
         for (size_t index = 0; index < input_count; ++index)
@@ -242,10 +232,9 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
         }
     }
 
-    // Starts a model on the manifest, saved as the root.
+    // Starts a model on the manifest, saved as the root with the node ID made next.
     static std::shared_ptr<const function_definition> start(richter_aki_manifest& manifest,
                                                             const std::vector<sample>& samples) {
-        register_proposers(manifest.oldham_);
         richter_dag_manifest& dag = manifest.oldham_.mallet_.kanamori_.gutenberg_.dag_;
         const std::shared_ptr<const function_definition> model =
             dag.model_synthesizer_.synthesize_model(samples, k_core_default_budget);
@@ -253,6 +242,7 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
         if (model == nullptr) return model;
         EXPECT_TRUE(dag.model_tracer_.trace_model(*model, samples, k_core_default_budget));
         manifest.root_model_store_.set_root(*model->expression);
+        manifest.root_model_store_.set_root_next_id(dag.id_maker_.get_next_id());
         return model;
     }
 };
@@ -326,4 +316,26 @@ TEST_F(RichterAkiManifestIntegrationTest, TheBestModelKeptIsTheSmallestSeenAndFi
     EXPECT_EQ(dag.size_counter_.count_size(*best->expression), dag.best_model_store_.get_size());
     const accuracy measured = dag.accuracy_measurer_.measure_accuracy(*best, samples);
     EXPECT_EQ(measured.rows, 1.0);
+}
+
+TEST_F(RichterAkiManifestIntegrationTest, NothingButTheTreeSearchsChoicesSteersTheSearch) {
+    // Another seed for everything but the tree search: from the same start model, the same models are made.
+    const std::vector<sample> samples = make_arithmetic(3, 64, false);
+    richter_aki_settings reseeded = make_settings(5, 3);
+    reseeded.oldham.mallet.gutenberg.dag.richter.seed = 99;
+    richter_aki_manifest first(make_settings(5, 3), samples);
+    richter_aki_manifest second(reseeded, samples);
+    const std::shared_ptr<const function_definition> first_model = start(first, samples);
+    const std::shared_ptr<const function_definition> second_model = start(second, samples);
+    ASSERT_NE(first_model, nullptr);
+    ASSERT_NE(second_model, nullptr);
+    richter_dag_manifest& first_dag = first.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+    richter_dag_manifest& second_dag = second.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+    ASSERT_EQ(first_dag.model_printer_.print_model(*first_model), second_dag.model_printer_.print_model(*second_model));
+    for (size_t episode = 0; episode < 20; ++episode) {
+        first.episode_runner_.run_episode(*first_model);
+        second.episode_runner_.run_episode(*second_model);
+        ASSERT_EQ(first_dag.model_printer_.print_model(*first_model),
+                  second_dag.model_printer_.print_model(*second_model)) << "episode " << episode;
+    }
 }

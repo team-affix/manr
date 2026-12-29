@@ -6,28 +6,39 @@
 #include "infrastructure/best_model_recorder.hpp"
 #include "infrastructure/best_model_store.hpp"
 #include "infrastructure/cut_index.hpp"
+#include "infrastructure/candidate_collector.hpp"
+#include "infrastructure/dag_candidate_chooser.hpp"
 #include "infrastructure/dag_column_store.hpp"
-#include "infrastructure/dag_law_applier.hpp"
-#include "infrastructure/dag_law_matcher.hpp"
-#include "infrastructure/dag_merge_perturber.hpp"
+#include "infrastructure/dag_cut_grower.hpp"
+#include "infrastructure/dag_helper_creator.hpp"
+#include "infrastructure/dag_rewrite_lister.hpp"
+#include "infrastructure/dag_root_chooser.hpp"
+#include "infrastructure/dag_synthesis_perturber.hpp"
+#include "infrastructure/dag_wired_synthesis_perturber.hpp"
 #include "infrastructure/dag_model_printer.hpp"
 #include "infrastructure/dag_node_walker.hpp"
 #include "infrastructure/dag_syntax_store.hpp"
 #include "infrastructure/episode_runner.hpp"
-#include "infrastructure/helper_perturber.hpp"
-#include "infrastructure/inlining_perturber.hpp"
-#include "infrastructure/law_perturber.hpp"
+#include "infrastructure/id_maker.hpp"
 #include "infrastructure/model_copier.hpp"
-#include "infrastructure/model_perturber.hpp"
 #include "infrastructure/model_restorer.hpp"
 #include "infrastructure/model_store.hpp"
 #include "infrastructure/name_maker.hpp"
-#include "infrastructure/random_source.hpp"
+#include "infrastructure/odds_chooser.hpp"
+#include "infrastructure/place_store.hpp"
+#include "infrastructure/placed_cut_maker.hpp"
+#include "infrastructure/placed_model_perturber.hpp"
 #include "infrastructure/root_model_store.hpp"
-#include "infrastructure/seeding_chooser.hpp"
 #include "infrastructure/size_suffix_store.hpp"
+#include "infrastructure/synthesizer_eraser.hpp"
+#include "infrastructure/synthesizer_registry.hpp"
 #include "infrastructure/vocabulary_refresher.hpp"
 #include "infrastructure/vocabulary_store.hpp"
+#include "infrastructure/wire_chooser.hpp"
+#include "infrastructure/wire_proposal_collector.hpp"
+#include "infrastructure/wire_proposer_eraser.hpp"
+#include "infrastructure/wire_proposer_registry.hpp"
+#include "proposers/choosing_wire_proposer.hpp"
 #include "value_objects/richter_aki_settings.hpp"
 #include "value_objects/richter_dag_manifest.hpp"
 #include "value_objects/richter_mallet_manifest.hpp"
@@ -35,54 +46,98 @@
 #include "value_objects/richter_oldham_manifest.hpp"
 #include "value_objects/sample.hpp"
 
-// Aki: Oldham's moves, chosen by a tree search instead of drawn. An episode starts again from the start model and makes
-// a move at a time, as many as the episode allows; the kind of each move, and the law, the helper move or the merge it
-// makes, are choices the tree search makes, which learns them in its tree and draws them by Oldham's odds past it. What
-// a move draws besides (the cuts a synthesis move weighs, how a cut grows, what the synthesizers try, whether a move is
-// kept) is drawn from a seed that is the path of choices so far, so a path made again makes the same model. The
-// episode's reward is the smallest model it held. Constituents are declared in dependency order.
+// Aki: a tree search over every choice a move makes. An episode starts again from the start model, its node IDs made
+// from where they were then, and makes a move at a time, as many as the episode allows. A move chooses its place, a
+// node weighted by its heat and the nodes below it, then one of the kinds of move valid there: a law whose rewrite can
+// be written there, inlining the helper it calls, a merge into a partner computing the same bits, reusing a helper if
+// there is one, creating a helper, or cut replacement. A cut grows from the place by choices; cut replacement chooses
+// its wires one at a time among the columns that separate the rows, or keeps the cut's own, and then a candidate or
+// keeping the cut. Nothing else is drawn, so a path of choices made again makes the same model. The tree search
+// learns the choices in its tree and draws them by their odds past it. The episode's reward is the smallest model it
+// held. Constituents are declared in dependency order.
 struct richter_aki_manifest {
     using dag_t = richter_dag_manifest;
-    struct chooser_t : seeding_chooser<richter_monte_carlo_manifest::chooser_t, richter_monte_carlo_manifest::cursor_t,
-                                       random_source> {
-        using seeding_chooser<richter_monte_carlo_manifest::chooser_t, richter_monte_carlo_manifest::cursor_t,
-                              random_source>::seeding_chooser;
+    using gutenberg_t = richter_gutenberg_manifest;
+    using chooser_t = richter_monte_carlo_manifest::chooser_t;
+    struct odds_chooser_t : odds_chooser<chooser_t> {
+        using odds_chooser<chooser_t>::odds_chooser;
     };
-    struct inlining_perturber_t : inlining_perturber<dag_syntax_store, dag_syntax_store, dag_t::call_inliner_t,
-                                                     chooser_t> {
-        using inlining_perturber<dag_syntax_store, dag_syntax_store, dag_t::call_inliner_t,
-                                 chooser_t>::inlining_perturber;
+    struct root_chooser_t
+        : dag_root_chooser<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker, odds_chooser_t> {
+        using dag_root_chooser<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker,
+                               odds_chooser_t>::dag_root_chooser;
     };
-    struct law_applier_t
-        : dag_law_applier<dag_syntax_store, dag_syntax_store, dag_t::law_rewriter_t, dag_t::candidate_writer_t,
-                          chooser_t> {
-        using dag_law_applier<dag_syntax_store, dag_syntax_store, dag_t::law_rewriter_t, dag_t::candidate_writer_t,
-                              chooser_t>::dag_law_applier;
+    struct cut_grower_t : dag_cut_grower<dag_syntax_store, odds_chooser_t> {
+        using dag_cut_grower<dag_syntax_store, odds_chooser_t>::dag_cut_grower;
     };
-    struct law_perturber_t : law_perturber<law_applier_t, inlining_perturber_t, annealing_store, chooser_t> {
-        using law_perturber<law_applier_t, inlining_perturber_t, annealing_store, chooser_t>::law_perturber;
+    struct cut_maker_t : placed_cut_maker<place_store, cut_grower_t> {
+        using placed_cut_maker<place_store, cut_grower_t>::placed_cut_maker;
     };
-    struct helper_perturber_t : helper_perturber<dag_t::helper_reuser_t, dag_t::helper_creator_t, chooser_t> {
-        using helper_perturber<dag_t::helper_reuser_t, dag_t::helper_creator_t, chooser_t>::helper_perturber;
+    struct rewrite_lister_t : dag_rewrite_lister<dag_t::law_rewriter_t> {
+        using dag_rewrite_lister<dag_t::law_rewriter_t>::dag_rewrite_lister;
     };
-    struct merge_perturber_t
-        : dag_merge_perturber<dag_syntax_store, dag_syntax_store, dag_t::evaluation_lister_t, dag_t::merge_lister_t,
-                              dag_t::cascade_planner_t, dag_t::move_acceptor_t, dag_t::node_merger_t, chooser_t> {
-        using dag_merge_perturber<dag_syntax_store, dag_syntax_store, dag_t::evaluation_lister_t,
-                                  dag_t::merge_lister_t, dag_t::cascade_planner_t, dag_t::move_acceptor_t,
-                                  dag_t::node_merger_t, chooser_t>::dag_merge_perturber;
+    struct candidate_chooser_t : dag_candidate_chooser<dag_t::gain_finder_t, annealing_store, chooser_t> {
+        using dag_candidate_chooser<dag_t::gain_finder_t, annealing_store, chooser_t>::dag_candidate_chooser;
+    };
+    struct candidate_collector_t : candidate_collector<synthesizer_registry> {
+        using candidate_collector<synthesizer_registry>::candidate_collector;
+    };
+    struct helper_synthesis_perturber_t
+        : dag_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, dag_t::cut_row_deduplicator_t,
+                                  candidate_collector_t, candidate_chooser_t, dag_t::candidate_writer_t,
+                                  dag_t::node_cooler_t> {
+        using dag_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, dag_t::cut_row_deduplicator_t,
+                                      candidate_collector_t, candidate_chooser_t, dag_t::candidate_writer_t,
+                                      dag_t::node_cooler_t>::dag_synthesis_perturber;
+    };
+    struct helper_creator_t
+        : dag_helper_creator<cut_maker_t, dag_t::cut_reader_t, dag_t::partner_finder_t, dag_t::cut_indexer_t,
+                             dag_t::cut_extractor_t, dag_t::wired_call_maker_t, dag_t::candidate_writer_t,
+                             name_maker> {
+        using dag_helper_creator<cut_maker_t, dag_t::cut_reader_t, dag_t::partner_finder_t, dag_t::cut_indexer_t,
+                                 dag_t::cut_extractor_t, dag_t::wired_call_maker_t, dag_t::candidate_writer_t,
+                                 name_maker>::dag_helper_creator;
+    };
+    struct wire_proposer_t : choosing_wire_proposer<odds_chooser_t, column_joiner, informative_wire_weigher,
+                                                    gutenberg_t::sufficiency_tester_t> {
+        using choosing_wire_proposer<odds_chooser_t, column_joiner, informative_wire_weigher,
+                                     gutenberg_t::sufficiency_tester_t>::choosing_wire_proposer;
+    };
+    struct wire_proposal_collector_t : wire_proposal_collector<wire_proposer_registry> {
+        using wire_proposal_collector<wire_proposer_registry>::wire_proposal_collector;
+    };
+    struct wire_chooser_t : wire_chooser<chooser_t> {
+        using wire_chooser<chooser_t>::wire_chooser;
+    };
+    struct synthesis_perturber_t
+        : dag_wired_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, gutenberg_t::wire_candidate_finder_t,
+                                        wire_proposal_collector_t, wire_chooser_t, cut_rewirer,
+                                        dag_t::cut_row_deduplicator_t, candidate_collector_t, candidate_chooser_t,
+                                        dag_t::candidate_writer_t, dag_t::node_cooler_t, rewiring_store,
+                                        rewiring_store> {
+        using dag_wired_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, gutenberg_t::wire_candidate_finder_t,
+                                            wire_proposal_collector_t, wire_chooser_t, cut_rewirer,
+                                            dag_t::cut_row_deduplicator_t, candidate_collector_t,
+                                            candidate_chooser_t, dag_t::candidate_writer_t, dag_t::node_cooler_t,
+                                            rewiring_store, rewiring_store>::dag_wired_synthesis_perturber;
     };
     struct model_perturber_t
-        : model_perturber<chooser_t, law_perturber_t, helper_perturber_t, merge_perturber_t,
-                          richter_mallet_manifest::deliberate_synthesis_perturber_t> {
-        using model_perturber<chooser_t, law_perturber_t, helper_perturber_t, merge_perturber_t,
-                              richter_mallet_manifest::deliberate_synthesis_perturber_t>::model_perturber;
+        : placed_model_perturber<root_chooser_t, place_store, rewrite_lister_t, annealing_store,
+                                 dag_t::candidate_writer_t, dag_t::call_inliner_t, dag_t::evaluation_lister_t,
+                                 dag_t::merge_lister_t, dag_t::node_merger_t, dag_syntax_store,
+                                 helper_synthesis_perturber_t, helper_creator_t, synthesis_perturber_t,
+                                 odds_chooser_t> {
+        using placed_model_perturber<root_chooser_t, place_store, rewrite_lister_t, annealing_store,
+                                     dag_t::candidate_writer_t, dag_t::call_inliner_t, dag_t::evaluation_lister_t,
+                                     dag_t::merge_lister_t, dag_t::node_merger_t, dag_syntax_store,
+                                     helper_synthesis_perturber_t, helper_creator_t, synthesis_perturber_t,
+                                     odds_chooser_t>::placed_model_perturber;
     };
     struct model_restorer_t
-        : model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, dag_t::model_tracer_t,
-                         dag_t::model_indexer_t> {
-        using model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, dag_t::model_tracer_t,
-                             dag_t::model_indexer_t>::model_restorer;
+        : model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, root_model_store, id_maker,
+                         dag_t::model_tracer_t, dag_t::model_indexer_t> {
+        using model_restorer<dag_syntax_store, dag_column_store, cut_index, root_model_store, root_model_store,
+                             id_maker, dag_t::model_tracer_t, dag_t::model_indexer_t>::model_restorer;
     };
     struct vocabulary_refresher_t : vocabulary_refresher<dag_syntax_store, vocabulary_store> {
         using vocabulary_refresher<dag_syntax_store, vocabulary_store>::vocabulary_refresher;
@@ -108,12 +163,28 @@ struct richter_aki_manifest {
 
     richter_oldham_manifest oldham_;
     richter_monte_carlo_manifest monte_carlo_;
-    chooser_t chooser_;
-    inlining_perturber_t inlining_perturber_;
-    law_applier_t law_applier_;
-    law_perturber_t law_perturber_;
-    helper_perturber_t helper_perturber_;
-    merge_perturber_t merge_perturber_;
+    odds_chooser_t odds_chooser_;
+    root_chooser_t root_chooser_;
+    cut_grower_t cut_grower_;
+    place_store place_store_;
+    cut_maker_t cut_maker_;
+    rewrite_lister_t rewrite_lister_;
+    candidate_chooser_t candidate_chooser_;
+    synthesizer_eraser<dag_t::bdd_synthesizer_t> bdd_eraser_;
+    synthesizer_eraser<dag_t::enumerating_synthesizer_t> enumerating_eraser_;
+    synthesizer_eraser<dag_t::helper_synthesizer_t> helper_eraser_;
+    synthesizer_registry synthesizer_registry_;
+    candidate_collector_t candidate_collector_;
+    synthesizer_registry helper_registry_;
+    candidate_collector_t helper_collector_;
+    helper_synthesis_perturber_t helper_synthesis_perturber_;
+    helper_creator_t helper_creator_;
+    wire_proposer_t wire_proposer_;
+    wire_proposer_eraser<wire_proposer_t> wire_proposer_eraser_;
+    wire_proposer_registry wire_proposer_registry_;
+    wire_proposal_collector_t wire_proposal_collector_;
+    wire_chooser_t wire_chooser_;
+    synthesis_perturber_t synthesis_perturber_;
     model_perturber_t model_perturber_;
     root_model_store root_model_store_;
     model_restorer_t model_restorer_;

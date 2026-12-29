@@ -20,26 +20,22 @@ struct MockGetChildren {
 struct MockAddChild {
     MOCK_METHOD(void, add_child, (uint64_t, size_t));
 };
-struct MockMixNumber {
-    MOCK_METHOD(uint64_t, mix_number, (uint64_t), (const));
-};
 struct MockPolicyChoose {
     MOCK_METHOD(size_t, policy_choose,
                 (const uint64_t&, const std::vector<size_t>&, const std::vector<size_t>&));
 };
 
 using policy_t = widening_policy<NiceMock<MockGetVisits>, NiceMock<MockGetChildren>, NiceMock<MockAddChild>,
-                                 NiceMock<MockMixNumber>, NiceMock<MockPolicyChoose>>;
+                                 NiceMock<MockPolicyChoose>>;
 
 // Widening opens 2 * N^0.5 options at a node visited N times. The children kept are a vector the mocked store hands
-// out and the mocked adder appends to. Mixing is the identity unless set.
+// out and the mocked adder appends to.
 struct WideningPolicyTest : public ::testing::Test {
     NiceMock<MockGetVisits> get_visits;
     NiceMock<MockGetChildren> get_children;
     NiceMock<MockAddChild> add_child;
-    NiceMock<MockMixNumber> mix_number;
     NiceMock<MockPolicyChoose> policy;
-    policy_t sut{get_visits, get_children, add_child, mix_number, policy, 2.0, 0.5};
+    policy_t sut{get_visits, get_children, add_child, policy, 2.0, 0.5};
     std::vector<size_t> open;
 
     void SetUp() override {
@@ -47,7 +43,6 @@ struct WideningPolicyTest : public ::testing::Test {
         ON_CALL(add_child, add_child(7, _)).WillByDefault([this](uint64_t, size_t option) {
             open.push_back(option);
         });
-        ON_CALL(mix_number, mix_number(_)).WillByDefault([](uint64_t number) { return number; });
         ON_CALL(policy, policy_choose(_, _, _)).WillByDefault(Return(0));
     }
 };
@@ -87,13 +82,23 @@ TEST_F(WideningPolicyTest, AnOptionOfNoWeightIsNeverOpened) {
     EXPECT_EQ(std::set<size_t>(open.begin(), open.end()), (std::set<size_t>{0, 2}));
 }
 
-TEST_F(WideningPolicyTest, TheSameNodeOpensTheSameOptions) {
-    ON_CALL(mix_number, mix_number(_)).WillByDefault([](uint64_t number) { return number * 2654435761u + 17; });
+TEST_F(WideningPolicyTest, OptionsOpenHeaviestFirstThenInOrderAmongEquals) {
     ON_CALL(get_visits, get_visits(7)).WillByDefault(Return(4));
-    const choice_options options{.count = 50, .weights = {}};
+    const choice_options options{.count = 5, .weights = {2, 7, 0, 7, 3}};
     sut.policy_choose(7, options, options);
-    const std::vector<size_t> first = open;
-    open.clear();
-    sut.policy_choose(7, options, options);
-    EXPECT_EQ(open, first);
+    EXPECT_EQ(open, (std::vector<size_t>{1, 3, 4, 0}));
 }
+
+TEST_F(WideningPolicyTest, OptionsOfNoWeightsOpenInOrder) {
+    ON_CALL(get_visits, get_visits(7)).WillByDefault(Return(4));
+    sut.policy_choose(7, choice_options{.count = 50, .weights = {}}, choice_options{.count = 50, .weights = {}});
+    EXPECT_EQ(open, (std::vector<size_t>{0, 1, 2, 3}));
+}
+
+#ifdef DEBUG
+TEST_F(WideningPolicyTest, AnOpenOptionNoLongerOfferedIsRejected) {
+    open = {3};
+    const choice_options options{.count = 4, .weights = {1, 1, 1, 0}};
+    EXPECT_THROW(sut.policy_choose(7, options, options), std::logic_error);
+}
+#endif

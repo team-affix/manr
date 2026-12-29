@@ -6,27 +6,17 @@ richter_aki_runtime::richter_aki_runtime(std::vector<sample> samples, const rich
     : samples_(std::move(samples))
     , manifest_(settings, samples_)
     , model_(nullptr)
-    , budget_(settings.oldham.mallet.gutenberg.dag.richter.budget) {
-    manifest_.oldham_.mallet_.kanamori_.gutenberg_.wire_proposer_registry_.add_proposer(
-        manifest_.oldham_.minimum_eraser_.erase_proposer(manifest_.oldham_.minimum_wire_proposer_));
-    if (settings.oldham.mallet.gutenberg.max_drawn_wires > 0)
-        manifest_.oldham_.mallet_.kanamori_.gutenberg_.wire_proposer_registry_.add_proposer(
-            manifest_.oldham_.mallet_.kanamori_.gutenberg_.random_eraser_.erase_proposer(
-                manifest_.oldham_.mallet_.kanamori_.gutenberg_.random_wire_proposer_));
-    if (settings.oldham.mallet.gutenberg.added_wires > 0)
-        manifest_.oldham_.mallet_.kanamori_.gutenberg_.wire_proposer_registry_.add_proposer(
-            manifest_.oldham_.mallet_.kanamori_.gutenberg_.extending_eraser_.erase_proposer(
-                manifest_.oldham_.mallet_.kanamori_.gutenberg_.extending_wire_proposer_));
-}
+    , budget_(settings.oldham.mallet.gutenberg.dag.richter.budget) {}
 
 void richter_aki_runtime::add_synthesizer(registered_synthesizer added) {
     DEBUG_ASSERT(model_ == nullptr);
     manifest_.oldham_.mallet_.kanamori_.gutenberg_.dag_.synthesizer_registry_.add_synthesizer(added);
+    manifest_.synthesizer_registry_.add_synthesizer(added);
 }
 
 void richter_aki_runtime::add_wire_proposer(registered_wire_proposer added) {
     DEBUG_ASSERT(model_ == nullptr);
-    manifest_.oldham_.mallet_.kanamori_.gutenberg_.wire_proposer_registry_.add_proposer(added);
+    manifest_.wire_proposer_registry_.add_proposer(added);
 }
 
 bool richter_aki_runtime::start() {
@@ -37,6 +27,7 @@ bool richter_aki_runtime::start() {
         return false;
     }
     manifest_.root_model_store_.set_root(*model_->expression);
+    manifest_.root_model_store_.set_root_next_id(manifest_.oldham_.mallet_.kanamori_.gutenberg_.dag_.id_maker_.get_next_id());
     return true;
 }
 
