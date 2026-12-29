@@ -218,13 +218,14 @@ sample make_row(uint64_t number, size_t width, const std::string& problem) {
 }
 
 // The settings both searches run with. A cut's root is drawn as likely as the nodes below it, up to
-// MANR_CUT_MAX_ROOT_WEIGHT (16 unless set).
+// MANR_CUT_MAX_ROOT_WEIGHT (16 unless set); moves are weighed at MANR_TEMPERATURE (2 unless set) and laws grow the
+// model with odds MANR_GROWING_PERMILLE in a thousand (200 unless set).
 richter_settings make_settings(size_t seed) {
     return richter_settings{.seed = seed,
                             .law_permille = k_core_default_law_permille,
-                            .growing_law_permille = 200,
+                            .growing_law_permille = static_cast<size_t>(read_setting("MANR_GROWING_PERMILLE", 200)),
                             .helper_permille = k_core_default_helper_permille,
-                            .temperature = 2.0,
+                            .temperature = read_setting("MANR_TEMPERATURE", 2.0),
                             .max_enumerated = k_boolean_default_max_candidates,
                             .max_enumerated_size = k_boolean_default_max_size,
                             .max_fits = k_boolean_default_max_fits,
