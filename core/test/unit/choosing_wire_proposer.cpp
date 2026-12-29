@@ -26,6 +26,9 @@ struct MockChooseOdds {
 struct MockJoinColumns {
     MOCK_METHOD(bit_column, join_columns, (const columns_t&), (const));
 };
+struct MockGroupColumns {
+    MOCK_METHOD(std::vector<size_t>, group_columns, (const std::vector<bit_column>&), (const));
+};
 struct MockWeighWires {
     MOCK_METHOD(weights_t, weigh_wires, (const columns_t&, const columns_t&, const bit_column&), (const));
 };
@@ -40,11 +43,13 @@ struct MockTestSufficiency {
 struct ChoosingWireProposerTest : public ::testing::Test {
     NiceMock<MockChooseOdds> choose_odds;
     NiceMock<MockJoinColumns> join_columns;
+    NiceMock<MockGroupColumns> group_columns;
     NiceMock<MockWeighWires> weigh_wires;
     NiceMock<MockTestSufficiency> test_sufficiency;
-    choosing_wire_proposer<NiceMock<MockChooseOdds>, NiceMock<MockJoinColumns>, NiceMock<MockWeighWires>,
+    choosing_wire_proposer<NiceMock<MockChooseOdds>, NiceMock<MockJoinColumns>, NiceMock<MockGroupColumns>,
+                           NiceMock<MockWeighWires>,
                            NiceMock<MockTestSufficiency>>
-        sut{choose_odds, join_columns, weigh_wires, test_sufficiency, 300};
+        sut{choose_odds, join_columns, group_columns, weigh_wires, test_sufficiency, 300};
 
     const bit_column output = bit_column::pack({true, false});
     const bit_column argument = bit_column::pack({false, true});
@@ -69,6 +74,7 @@ struct ChoosingWireProposerTest : public ::testing::Test {
             return index;
         });
         ON_CALL(join_columns, join_columns(_)).WillByDefault([](const columns_t& parts) { return *parts.front(); });
+        ON_CALL(group_columns, group_columns(_)).WillByDefault(Return(std::vector<size_t>{0, 1, 2}));
         ON_CALL(weigh_wires, weigh_wires(_, _, _)).WillByDefault(Return(weights_t(3)));
         ON_CALL(test_sufficiency, test_sufficiency(_, _)).WillByDefault([this](const wire_request&, const wires_t& wires) {
             return wires == candidates;
@@ -88,9 +94,10 @@ struct ChoosingWireProposerTest : public ::testing::Test {
 TEST_F(ChoosingWireProposerTest, ACutSeenOnNoRowIsProposedNothingWithoutAChoice) {
     rows.clear();
     StrictMock<MockChooseOdds> strict_choose;
-    choosing_wire_proposer<StrictMock<MockChooseOdds>, NiceMock<MockJoinColumns>, NiceMock<MockWeighWires>,
+    choosing_wire_proposer<StrictMock<MockChooseOdds>, NiceMock<MockJoinColumns>, NiceMock<MockGroupColumns>,
+                           NiceMock<MockWeighWires>,
                            NiceMock<MockTestSufficiency>>
-        proposer{strict_choose, join_columns, weigh_wires, test_sufficiency, 300};
+        proposer{strict_choose, join_columns, group_columns, weigh_wires, test_sufficiency, 300};
     EXPECT_EQ(proposer.propose_wires(request), proposals_t{});
 }
 
@@ -147,9 +154,30 @@ TEST_F(ChoosingWireProposerTest, AWireNotNeededIsLeftOutByChoiceAmongThoseTheRes
 }
 
 TEST_F(ChoosingWireProposerTest, TheSetProposedKeepsTheCandidatesOrder) {
-    weigh_in_turn({{std::nullopt, std::nullopt, 1.0}, {1.0, std::nullopt, std::nullopt}});
+    // The last candidate is taken first; the weighing after it is of the two that separated, and the first is taken.
+    weigh_in_turn({{0.5, std::nullopt, 1.0}, {1.0, std::nullopt}});
+    ON_CALL(choose_odds, choose_odds(odds_t{501, 0, 1001})).WillByDefault(Return(2));
     ON_CALL(test_sufficiency, test_sufficiency(_, _)).WillByDefault([](const wire_request&, const wires_t& wires) {
         return wires == wires_t{10, 30};
     });
     EXPECT_EQ(sut.propose_wires(request), (proposals_t{{10, 30}}));
+}
+
+TEST_F(ChoosingWireProposerTest, ACandidateThatSeparatedNothingIsNotWeighedAgain) {
+    weigh_in_turn({{1.0, std::nullopt, 1.0}});
+    EXPECT_CALL(weigh_wires, weigh_wires(_, ::testing::SizeIs(2), _)).WillOnce(Return(weights_t(2)));
+    ON_CALL(test_sufficiency, test_sufficiency(_, _)).WillByDefault(Return(false));
+    ON_CALL(test_sufficiency, test_sufficiency(_, wires_t{10})).WillByDefault(Return(true));
+    EXPECT_EQ(sut.propose_wires(request), (proposals_t{{10}}));
+}
+
+TEST_F(ChoosingWireProposerTest, CandidatesOfOneGroupAreWeighedOnceAndEachHasThatWeightsOdds) {
+    ON_CALL(group_columns, group_columns(_)).WillByDefault(Return(std::vector<size_t>{0, 1, 0}));
+    EXPECT_CALL(weigh_wires, weigh_wires(_, ::testing::SizeIs(2), _))
+        .WillOnce(Return(weights_t{1.0, 0.5}))
+        .WillRepeatedly(Return(weights_t(2)));
+    ON_CALL(choose_odds, choose_odds(odds_t{1001, 501, 1001})).WillByDefault(Return(2));
+    ON_CALL(test_sufficiency, test_sufficiency(_, _)).WillByDefault(Return(false));
+    ON_CALL(test_sufficiency, test_sufficiency(_, wires_t{30})).WillByDefault(Return(true));
+    EXPECT_EQ(sut.propose_wires(request), (proposals_t{{30}}));
 }

@@ -19,9 +19,6 @@ struct informative_wire_weigher {
                                                    const bit_column& output) const;
 private:
     using mask_t = std::vector<uint64_t>;
-
-    // The entropy of rows of which `zeros` give 0 and `ones` give 1, in bits, times their number.
-    static double weigh_entropy(size_t zeros, size_t ones);
 };
 
 #endif

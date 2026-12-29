@@ -10,6 +10,7 @@
 #include "infrastructure/boolean_choice_callable.hpp"
 #include "infrastructure/boolean_majority_callable.hpp"
 #include "infrastructure/boolean_triple_xor_callable.hpp"
+#include "infrastructure/column_grouper.hpp"
 #include "infrastructure/column_joiner.hpp"
 #include "infrastructure/cut_index.hpp"
 #include "infrastructure/candidate_collector.hpp"
@@ -118,9 +119,9 @@ struct richter_aki_manifest {
                                  dag_t::cut_extractor_t, dag_t::wired_call_maker_t, dag_t::candidate_writer_t,
                                  name_maker>::dag_helper_creator;
     };
-    struct wire_proposer_t : choosing_wire_proposer<odds_chooser_t, column_joiner, informative_wire_weigher,
-                                                    sufficiency_tester_t> {
-        using choosing_wire_proposer<odds_chooser_t, column_joiner, informative_wire_weigher,
+    struct wire_proposer_t : choosing_wire_proposer<odds_chooser_t, column_joiner, column_grouper,
+                                                    informative_wire_weigher, sufficiency_tester_t> {
+        using choosing_wire_proposer<odds_chooser_t, column_joiner, column_grouper, informative_wire_weigher,
                                      sufficiency_tester_t>::choosing_wire_proposer;
     };
     struct wire_proposal_collector_t : wire_proposal_collector<wire_proposer_registry> {
@@ -214,6 +215,7 @@ struct richter_aki_manifest {
     helper_synthesis_perturber_t helper_synthesis_perturber_;
     helper_creator_t helper_creator_;
     column_joiner column_joiner_;
+    column_grouper column_grouper_;
     informative_wire_weigher informative_wire_weigher_;
     sufficiency_tester_t sufficiency_tester_;
     wire_proposer_t wire_proposer_;

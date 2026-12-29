@@ -33,9 +33,11 @@ richter_aki_manifest::richter_aki_manifest(const richter_aki_settings& settings,
     , helper_creator_(cut_maker_, dag_.cut_reader_, dag_.partner_finder_, dag_.cut_indexer_, dag_.cut_extractor_,
                       dag_.wired_call_maker_, dag_.candidate_writer_, dag_.name_maker_)
     , column_joiner_()
+    , column_grouper_()
     , informative_wire_weigher_()
     , sufficiency_tester_(dag_.bit_reader_)
-    , wire_proposer_(odds_chooser_, column_joiner_, informative_wire_weigher_, sufficiency_tester_)
+    , wire_proposer_(odds_chooser_, column_joiner_, column_grouper_, informative_wire_weigher_,
+                     sufficiency_tester_)
     , wire_proposer_eraser_()
     , wire_proposer_registry_({wire_proposer_eraser_.erase_proposer(wire_proposer_)})
     , wire_proposal_collector_(wire_proposer_registry_)
