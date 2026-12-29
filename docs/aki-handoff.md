@@ -23,17 +23,24 @@ Branch `feature/branching-search`. Aki = Monte Carlo tree search (single-player 
 
 ## Results
 
-Not remeasured since they were written: treat every number below, and in the open problems, as unverified.
+Remeasured on one seed (1) each, 1,000 random training rows, temperature 0.25, benchmark built with `-O3 -mpopcnt`
+(the 6-bit run without `-mpopcnt`). Oldham's numbers were not remeasured.
 
-- **6-bit add** (1,000 training rows, 3,096 held out): aki finds the exact ripple-carry adder, 29 nodes, in about 1 minute, and gets every held-out row right. Oldham gets 24 (same adder, using `xor3`).
-- **Temperature** shapes only the rollout odds: 0.25 works, 2.0 wanders.
-- **Episodes:** every one restarts from the start model (1,134 nodes) and spends most of its moves re-descending.
+- **6-bit add** (3,096 held out, 1,230-node start, episodes of 10,000 moves): 29 nodes and every held-out row right
+  within the first minute, found in the second episode.
+- **10-bit add** (3,000 held out, 3,850-node start, episodes of 50,000 moves): every held-out row right by minute 3
+  (92 nodes, move 24,255, first episode); 70 nodes at the end of the first episode, 63 at the end of the second
+  (move 99,657, minute 9), nothing smaller in the next 7 minutes. The 63 is a ripple carry of `maj` with bits 3 to 5
+  still tangled, and no helper; a hand-written one is about 50.
+- **The tree search has not been tested by either**: both were found within two episodes, each a long walk from the
+  start model, before the tree holds any statistics. Short episodes that grow were not tried.
 
 ## Open problems
 
-1. **10-bit add moves are slow:** about 300 ms each (3,000 rows, 5,579-node start). The profile shows:
-   - 96% in `choosing_wire_proposer` → `informative_wire_weigher::weigh_wires`: every candidate wire is re-weighed at every building step.
-   - 60% in `__popcountdi2`: popcount is software (no `-mpopcnt`).
+1. **10-bit add moves:** about 30 ms each at the start without `-mpopcnt`, 15 ms with it (first 600 moves), and
+   about 5 ms averaged over a run as the model shrinks. Sampled stacks put about 90% of the time under
+   `choosing_wire_proposer`, mostly `informative_wire_weigher::weigh_wires`, which re-weighs every candidate wire at
+   every building step. The makefile does not pass `-mpopcnt`: `make build/benchmark RELEASE_CXXFLAGS="-O3 -mpopcnt"`.
 2. **Rule violations: fixed**, except one left on purpose:
    - `id_maker` is the doer of `make_id` over `id_store`, which keeps the next ID.
    - `rank_spreader` spreads the ranks for `cut_indexer` and `wiring_drawer`.
@@ -44,7 +51,8 @@ Not remeasured since they were written: treat every number below, and in the ope
 3. **Composition smell: fixed.** Aki's manifest owns the shared-syntax manifest (`dag_`) and its own few extras
    (`maj`, `xor3`, `mux`, the wire pieces); its settings are the shared-syntax ones, the wire temperature, the tree
    search's and the episode depth. No Oldham, Mallet, Kanamori or Gutenberg inside.
-4. **Benchmark reporting:** it reports only between episodes, so there's no minute-by-minute output for long episodes.
+4. **Benchmark reporting: fixed.** Aki searches a move at a time (`episode_runner::run_moves`), so a snapshot
+   lands every minute, in the middle of an episode if need be. An iteration is a move.
 
 ## Running it
 
