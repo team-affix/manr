@@ -18,6 +18,9 @@ using wires_t = std::vector<node_id>;
 using proposals_t = std::vector<wires_t>;
 using reduct_t = std::optional<std::vector<size_t>>;
 
+struct MockJoinColumns {
+    MOCK_METHOD(bit_column, join_columns, (const std::vector<const bit_column*>&), (const));
+};
 struct MockRankWires {
     MOCK_METHOD(std::vector<size_t>, rank_wires,
                 (const std::vector<const bit_column*>&, const std::vector<const bit_column*>&, const bit_column&, size_t),
@@ -30,11 +33,13 @@ struct MockFindReduct {
 
 // One evaluation of three rows with nodes 10 to 40 and one argument; the cut gave `output` there. Candidates 10 to 40,
 // the current wire 20. Sets have at most two wires, the pool holds three, and a search tries at most 7 wires. By
-// default no set is found, and the ranker ranks the others newest first.
+// default no set is found, the ranker ranks the others newest first, and the one row's column is joined as it is.
 struct MinimumWireProposerTest : public ::testing::Test {
+    NiceMock<MockJoinColumns> join_columns;
     NiceMock<MockRankWires> rank_wires;
     NiceMock<MockFindReduct> find_reduct;
-    minimum_wire_proposer<NiceMock<MockRankWires>, NiceMock<MockFindReduct>> sut{rank_wires, find_reduct, 2, 3, 7};
+    minimum_wire_proposer<NiceMock<MockJoinColumns>, NiceMock<MockRankWires>, NiceMock<MockFindReduct>> sut{
+        join_columns, rank_wires, find_reduct, 2, 3, 7};
 
     const bit_column output = bit_column::pack({true, false, true});
     evaluation evaluated;
@@ -50,6 +55,8 @@ struct MinimumWireProposerTest : public ::testing::Test {
                                                    .steps = 0, .evaluations = {}});
         rows.push_back(cut_row{.evaluation = &evaluated, .trace_record = nullptr,
                                .seen = example_columns{.inputs = {}, .output = output}, .interior_steps = 0});
+        ON_CALL(join_columns, join_columns(_))
+            .WillByDefault([](const std::vector<const bit_column*>& parts) { return *parts.front(); });
         ON_CALL(find_reduct, find_reduct(_, _, _, _)).WillByDefault(Return(reduct_t()));
         ON_CALL(rank_wires, rank_wires(_, _, _, _))
             .WillByDefault([](const std::vector<const bit_column*>&, const std::vector<const bit_column*>& ranked,

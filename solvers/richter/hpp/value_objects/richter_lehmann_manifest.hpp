@@ -1,6 +1,7 @@
 #ifndef RICHTER_LEHMANN_MANIFEST_HPP
 #define RICHTER_LEHMANN_MANIFEST_HPP
 
+#include "infrastructure/column_joiner.hpp"
 #include "infrastructure/minimum_reduct_finder.hpp"
 #include "infrastructure/newest_wire_ranker.hpp"
 #include "infrastructure/wire_proposer_eraser.hpp"
@@ -13,13 +14,14 @@
 // extending proposers trim a large set one wire at a time and so may keep wires that only tell the rows apart. The
 // start model is Kanamori's own. Constituents are declared in dependency order.
 struct richter_lehmann_manifest {
-    struct minimum_wire_proposer_t : minimum_wire_proposer<newest_wire_ranker, minimum_reduct_finder> {
-        using minimum_wire_proposer<newest_wire_ranker, minimum_reduct_finder>::minimum_wire_proposer;
+    struct minimum_wire_proposer_t : minimum_wire_proposer<column_joiner, newest_wire_ranker, minimum_reduct_finder> {
+        using minimum_wire_proposer<column_joiner, newest_wire_ranker, minimum_reduct_finder>::minimum_wire_proposer;
     };
 
     richter_lehmann_manifest(const richter_gutenberg_settings& settings);
 
     richter_kanamori_manifest kanamori_;
+    column_joiner column_joiner_;
     newest_wire_ranker newest_wire_ranker_;
     minimum_reduct_finder minimum_reduct_finder_;
     minimum_wire_proposer_t minimum_wire_proposer_;

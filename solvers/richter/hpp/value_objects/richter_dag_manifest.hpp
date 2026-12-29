@@ -56,6 +56,7 @@
 #include "infrastructure/dag_node_writer.hpp"
 #include "infrastructure/dag_partner_finder.hpp"
 #include "infrastructure/dag_random_cut_maker.hpp"
+#include "infrastructure/odds_chooser.hpp"
 #include "infrastructure/dag_record_dropper.hpp"
 #include "infrastructure/dag_record_replacer.hpp"
 #include "infrastructure/dag_region_finder.hpp"
@@ -220,20 +221,23 @@ struct richter_dag_manifest {
     struct weighted_chooser_t : weighted_chooser<random_source> {
         using weighted_chooser<random_source>::weighted_chooser;
     };
+    struct odds_chooser_t : odds_chooser<weighted_chooser_t> {
+        using odds_chooser<weighted_chooser_t>::odds_chooser;
+    };
     struct candidate_chooser_t : dag_candidate_chooser<gain_finder_t, annealing_store, weighted_chooser_t> {
         using dag_candidate_chooser<gain_finder_t, annealing_store, weighted_chooser_t>::dag_candidate_chooser;
     };
     struct random_cut_maker_t
         : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker,
-                               weighted_chooser_t> {
+                               odds_chooser_t> {
         using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                                   dag_node_walker, weighted_chooser_t>::dag_random_cut_maker;
+                                   dag_node_walker, odds_chooser_t>::dag_random_cut_maker;
     };
     struct uniform_cut_maker_t
         : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store, dag_node_walker,
-                               weighted_chooser_t> {
+                               odds_chooser_t> {
         using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store,
-                                   dag_node_walker, weighted_chooser_t>::dag_random_cut_maker;
+                                   dag_node_walker, odds_chooser_t>::dag_random_cut_maker;
     };
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
@@ -396,6 +400,7 @@ struct richter_dag_manifest {
     std::vector<definition_t> primitives_;
     random_source random_source_;
     weighted_chooser_t weighted_chooser_;
+    odds_chooser_t odds_chooser_;
     trace trace_;
     step_counter step_counter_;
     slack_finder_t slack_finder_;

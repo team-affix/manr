@@ -17,6 +17,7 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                   false_definition_}
     , random_source_(settings.richter.seed)
     , weighted_chooser_(random_source_)
+    , odds_chooser_(weighted_chooser_)
     , trace_()
     , step_counter_()
     , slack_finder_(trace_, trace_, step_counter_)
@@ -93,12 +94,12 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                          size_counter_, term_reader_, term_writer_, definition_maker_)
     , annealing_store_(settings.richter.temperature, settings.richter.growing_law_permille)
     , candidate_chooser_(gain_finder_, annealing_store_, weighted_chooser_)
-    , random_cut_maker_(syntax_store_, syntax_store_, syntax_store_, syntax_store_, node_walker_, weighted_chooser_,
+    , random_cut_maker_(syntax_store_, syntax_store_, syntax_store_, syntax_store_, node_walker_, odds_chooser_,
                         settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
                         settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
                         settings.richter.cut_max_depth)
     , flat_heat_store_()
-    , uniform_cut_maker_(syntax_store_, syntax_store_, flat_heat_store_, syntax_store_, node_walker_, weighted_chooser_,
+    , uniform_cut_maker_(syntax_store_, syntax_store_, flat_heat_store_, syntax_store_, node_walker_, odds_chooser_,
                          settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
                          settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
                          settings.richter.cut_max_depth)

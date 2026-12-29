@@ -1,12 +1,10 @@
-#include "infrastructure/informative_wire_ranker.hpp"
-#include <algorithm>
+#include "infrastructure/informative_wire_weigher.hpp"
 #include <bit>
 #include <cmath>
-#include <utility>
 
-std::vector<size_t> informative_wire_ranker::rank_wires(const std::vector<const bit_column*>& given,
-                                                        const std::vector<const bit_column*>& candidates,
-                                                        const bit_column& output, size_t count) const {
+std::vector<std::optional<double>> informative_wire_weigher::weigh_wires(
+    const std::vector<const bit_column*>& given, const std::vector<const bit_column*>& candidates,
+    const bit_column& output) const {
     const size_t word_count = output.words.size();
     std::vector<mask_t> groups{bit_column::fill(output.row_count, true).words};
     for (const bit_column* const column : given) {
@@ -27,7 +25,7 @@ std::vector<size_t> informative_wire_ranker::rank_wires(const std::vector<const 
         }
         groups = std::move(split);
     }
-    std::vector<double> scores(candidates.size(), 0.0);
+    std::vector<std::optional<double>> weights(candidates.size());
     for (const mask_t& group : groups) {
         size_t ones = 0;
         size_t rows = 0;
@@ -47,24 +45,19 @@ std::vector<size_t> informative_wire_ranker::rank_wires(const std::vector<const 
                 high_ones += std::popcount(high & output.words[word]);
                 high_rows += std::popcount(high);
             }
+            const bool splits = high_rows != 0 && high_rows != rows;
+            if (!splits) continue;
             const size_t low_ones = ones - high_ones;
             const size_t low_rows = rows - high_rows;
-            scores[index] += before - weigh_entropy(high_rows - high_ones, high_ones)
-                             - weigh_entropy(low_rows - low_ones, low_ones);
+            const double lowered = before - weigh_entropy(high_rows - high_ones, high_ones)
+                                   - weigh_entropy(low_rows - low_ones, low_ones);
+            weights[index] = weights[index].value_or(0.0) + lowered;
         }
     }
-    // Best first: the score negated, then the index, so ties keep the candidates' order.
-    std::vector<std::pair<double, size_t>> ranked;
-    for (size_t index = 0; index < candidates.size(); ++index)
-        ranked.emplace_back(-scores[index], index);
-    std::sort(ranked.begin(), ranked.end());
-    std::vector<size_t> order;
-    for (size_t index = 0; index < std::min(count, ranked.size()); ++index)
-        order.push_back(ranked[index].second);
-    return order;
+    return weights;
 }
 
-double informative_wire_ranker::weigh_entropy(size_t zeros, size_t ones) {
+double informative_wire_weigher::weigh_entropy(size_t zeros, size_t ones) {
     const double rows = static_cast<double>(zeros + ones);
     if (zeros == 0 || ones == 0) return 0.0;
     return rows * std::log2(rows) - static_cast<double>(zeros) * std::log2(static_cast<double>(zeros))
