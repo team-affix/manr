@@ -481,7 +481,7 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
             .checkpoint_interval = static_cast<size_t>(read_setting("MANR_CHECKPOINT_INTERVAL", 100)),
             .checkpoint_capacity =
                 static_cast<size_t>(read_setting("MANR_CHECKPOINT_CAPACITY", k_core_default_checkpoint_capacity)),
-            .backtrack_tolerance_permille = static_cast<size_t>(read_setting("MANR_BACKTRACK_TOLERANCE", 50))};
+            .backtrack_tolerance = static_cast<size_t>(read_setting("MANR_BACKTRACK_TOLERANCE", 20))};
         richter_benioff_runtime runtime(shown, benioff_settings);
         run(runtime, held, "benioff", rows, seed, seconds);
         return;

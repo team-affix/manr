@@ -49,7 +49,7 @@ using runner_t = backtracking_runner<NiceMock<MockKeepCheckpoint>, NiceMock<Mock
                                      NiceMock<MockRefreshVocabulary>, NiceMock<MockPerturbModel>,
                                      NiceMock<MockRecordModel>>;
 
-// A checkpoint is offered every 3 moves, and going back is as likely as going on when the model is a tenth larger
+// A checkpoint is offered every 3 moves, and going back is as likely as going on when the model is 10 nodes larger
 // than a checkpoint. The model has 110 nodes; two checkpoints are kept, of 100 and of 200 nodes. By default the search
 // goes on.
 struct BacktrackingRunnerTest : public ::testing::Test {
@@ -64,7 +64,7 @@ struct BacktrackingRunnerTest : public ::testing::Test {
     NiceMock<MockRecordModel> record_model;
     runner_t sut{keep_checkpoint, get_node_count,     get_checkpoint_count, get_checkpoint, choose_odds,
                  restore_checkpoint, refresh_vocabulary, perturb_model,        record_model,   3,
-                 100};
+                 10};
 
     function_definition model{.name = "model", .parameter_count = 1, .callable = {},
                               .expression = std::make_shared<expression>(
@@ -107,9 +107,9 @@ TEST_F(BacktrackingRunnerTest, ACheckpointAsMuchSmallerAsTheToleranceIsAsLikelyA
     sut.run_moves(model, 1);
 }
 
-TEST_F(BacktrackingRunnerTest, GoingBackIsLikelierTheLargerTheModelHasGrownOverTheCheckpoint) {
+TEST_F(BacktrackingRunnerTest, GoingBackIsLikelierByTheNodesTheModelHasGrownOverTheCheckpointWhateverItsSize) {
     ON_CALL(get_node_count, get_node_count()).WillByDefault(Return(250));
-    EXPECT_CALL(choose_odds, choose_odds(std::vector<size_t>{1000, 15000, 2500})).WillOnce(Return(0));
+    EXPECT_CALL(choose_odds, choose_odds(std::vector<size_t>{1000, 15000, 5000})).WillOnce(Return(0));
     sut.run_moves(model, 1);
 }
 
@@ -157,7 +157,7 @@ TEST_F(BacktrackingRunnerTest, MovesMadeAPieceAtATimeOfferTheSameCheckpointsAsAl
 TEST_F(BacktrackingRunnerTest, AnIntervalOfNoMovesIsRejected) {
     runner_t never{keep_checkpoint, get_node_count,     get_checkpoint_count, get_checkpoint, choose_odds,
                    restore_checkpoint, refresh_vocabulary, perturb_model,        record_model,   0,
-                   100};
+                   10};
     EXPECT_THROW(never.run_moves(model, 1), std::logic_error);
 }
 

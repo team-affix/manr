@@ -44,7 +44,7 @@ struct RichterBenioffManifestIntegrationTest : public ::testing::Test {
             .wire_temperature = 2.0,
             .checkpoint_interval = interval,
             .checkpoint_capacity = 3,
-            .backtrack_tolerance_permille = 20};
+            .backtrack_tolerance = 2};
     }
 
     static std::vector<bool> make_inputs(uint64_t bits, size_t input_count) {

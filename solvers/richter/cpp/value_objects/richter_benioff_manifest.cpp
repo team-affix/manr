@@ -68,5 +68,4 @@ richter_benioff_manifest::richter_benioff_manifest(const richter_benioff_setting
                            dag_.model_tracer_, dag_.model_indexer_, samples, settings.dag.richter.budget)
     , backtracking_runner_(checkpoint_keeper_, dag_.syntax_store_, checkpoint_store_, checkpoint_store_,
                            odds_chooser_, checkpoint_restorer_, vocabulary_refresher_, model_perturber_,
-                           best_model_recorder_, settings.checkpoint_interval,
-                           settings.backtrack_tolerance_permille) {}
+                           best_model_recorder_, settings.checkpoint_interval, settings.backtrack_tolerance) {}
