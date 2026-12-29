@@ -217,23 +217,23 @@ struct richter_dag_manifest {
     struct candidate_writer_t : dag_candidate_writer<candidate_fitter_t, cut_replacer_t> {
         using dag_candidate_writer<candidate_fitter_t, cut_replacer_t>::dag_candidate_writer;
     };
-    struct candidate_chooser_t : dag_candidate_chooser<gain_finder_t, annealing_store, random_source> {
-        using dag_candidate_chooser<gain_finder_t, annealing_store, random_source>::dag_candidate_chooser;
-    };
     struct weighted_chooser_t : weighted_chooser<random_source> {
         using weighted_chooser<random_source>::weighted_chooser;
     };
+    struct candidate_chooser_t : dag_candidate_chooser<gain_finder_t, annealing_store, weighted_chooser_t> {
+        using dag_candidate_chooser<gain_finder_t, annealing_store, weighted_chooser_t>::dag_candidate_chooser;
+    };
     struct random_cut_maker_t
         : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker,
-                               weighted_chooser_t, random_source> {
+                               weighted_chooser_t> {
         using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                                   dag_node_walker, weighted_chooser_t, random_source>::dag_random_cut_maker;
+                                   dag_node_walker, weighted_chooser_t>::dag_random_cut_maker;
     };
     struct uniform_cut_maker_t
         : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store, dag_node_walker,
-                               weighted_chooser_t, random_source> {
+                               weighted_chooser_t> {
         using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store,
-                                   dag_node_walker, weighted_chooser_t, random_source>::dag_random_cut_maker;
+                                   dag_node_walker, weighted_chooser_t>::dag_random_cut_maker;
     };
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;

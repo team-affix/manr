@@ -47,8 +47,8 @@ struct richter_gutenberg_manifest {
     struct wire_proposal_collector_t : wire_proposal_collector<wire_proposer_registry> {
         using wire_proposal_collector<wire_proposer_registry>::wire_proposal_collector;
     };
-    struct wire_chooser_t : wire_chooser<random_source> {
-        using wire_chooser<random_source>::wire_chooser;
+    struct wire_chooser_t : wire_chooser<richter_dag_manifest::weighted_chooser_t> {
+        using wire_chooser<richter_dag_manifest::weighted_chooser_t>::wire_chooser;
     };
     struct wired_synthesis_perturber_t
         : dag_wired_synthesis_perturber<

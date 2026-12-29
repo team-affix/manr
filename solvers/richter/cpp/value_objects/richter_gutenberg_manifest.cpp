@@ -13,7 +13,7 @@ richter_gutenberg_manifest::richter_gutenberg_manifest(const richter_gutenberg_s
     , extending_eraser_()
     , wire_proposer_registry_({keeping_eraser_.erase_proposer(keeping_wire_proposer_)})
     , wire_proposal_collector_(wire_proposer_registry_)
-    , wire_chooser_(dag_.random_source_, settings.wire_temperature)
+    , wire_chooser_(dag_.weighted_chooser_, settings.wire_temperature)
     , cut_rewirer_()
     , rewiring_store_()
     , wired_synthesis_perturber_(dag_.random_cut_maker_, dag_.cut_reader_, wire_candidate_finder_,

@@ -5,65 +5,51 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#include "value_objects/choice_options.hpp"
 #include "value_objects/node_id.hpp"
 #include "debug_assert.hpp"
 
 // Chooses one of the sets of wires proposed for a cut, knowing nothing of who proposed them: the sets are grouped by
-// how many wires they have, a group is drawn with weight e^(-(its count - the fewest) / temperature), so fewer wires
-// are likelier, then a set of it uniformly. Draws nothing when there is one set.
-template<typename IDraw>
+// how many wires they have, each group as likely as e^(-(its count - the fewest) / temperature), so fewer wires are
+// likelier, shared alike among its sets; the set is chosen, not drawn. No choice when there is one set.
+template<typename IChoose>
 struct wire_chooser {
-    wire_chooser(IDraw& draw, double temperature);
+    wire_chooser(IChoose& choose, double temperature);
     std::vector<node_id> choose_wires(const std::vector<std::vector<node_id>>& proposals);
 private:
+    // The weight of a group of the fewest wires.
     static constexpr size_t k_resolution = 1000000000;
 
-    IDraw& draw_;
+    IChoose& choose_;
     double temperature_;
 };
 
-#define WIRE_CHOOSER_TEMPLATE template<typename IDraw>
-#define WIRE_CHOOSER wire_chooser<IDraw>
+#define WIRE_CHOOSER_TEMPLATE template<typename IChoose>
+#define WIRE_CHOOSER wire_chooser<IChoose>
 
 WIRE_CHOOSER_TEMPLATE
-WIRE_CHOOSER::wire_chooser(IDraw& draw, double temperature)
-    : draw_(draw)
+WIRE_CHOOSER::wire_chooser(IChoose& choose, double temperature)
+    : choose_(choose)
     , temperature_(temperature) {}
 
 WIRE_CHOOSER_TEMPLATE
 std::vector<node_id> WIRE_CHOOSER::choose_wires(const std::vector<std::vector<node_id>>& proposals) {
     DEBUG_ASSERT(!proposals.empty());
     if (proposals.size() == 1) return proposals.front();
-    std::vector<size_t> counts;
-    std::vector<std::vector<size_t>> groups;
-    for (size_t index = 0; index < proposals.size(); ++index) {
-        const size_t count = proposals[index].size();
-        const size_t group = std::find(counts.begin(), counts.end(), count) - counts.begin();
-        if (group == counts.size()) {
-            counts.push_back(count);
-            groups.emplace_back();
-        }
-        groups[group].push_back(index);
+    size_t fewest = proposals.front().size();
+    for (const std::vector<node_id>& proposal : proposals)
+        fewest = std::min(fewest, proposal.size());
+    std::vector<size_t> weights;
+    for (const std::vector<node_id>& proposal : proposals) {
+        const size_t count = proposal.size();
+        size_t sharing = 0;
+        for (const std::vector<node_id>& other : proposals)
+            sharing += other.size() == count ? 1 : 0;
+        const double shared = static_cast<double>(sharing);
+        const double weight = std::exp(-static_cast<double>(count - fewest) / temperature_) / shared;
+        weights.push_back(std::max<size_t>(1, static_cast<size_t>(weight * static_cast<double>(k_resolution))));
     }
-    const size_t fewest = *std::min_element(counts.begin(), counts.end());
-    std::vector<double> weights;
-    double total = 0;
-    for (const size_t count : counts) {
-        weights.push_back(std::exp(-static_cast<double>(count - fewest) / temperature_));
-        total += weights.back();
-    }
-    double drawn = static_cast<double>(draw_.draw(k_resolution)) / static_cast<double>(k_resolution) * total;
-    size_t chosen = groups.size() - 1;
-    for (size_t index = 0; index < groups.size(); ++index) {
-        if (drawn < weights[index]) {
-            chosen = index;
-            break;
-        }
-        drawn -= weights[index];
-    }
-    const std::vector<size_t>& options = groups[chosen];
-    if (options.size() == 1) return proposals[options.front()];
-    return proposals[options[draw_.draw(options.size())]];
+    return proposals[choose_.choose(choice_options{.count = proposals.size(), .weights = weights})];
 }
 
 #undef WIRE_CHOOSER_TEMPLATE

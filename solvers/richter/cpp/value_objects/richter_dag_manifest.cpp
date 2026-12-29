@@ -92,13 +92,13 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
     , model_synthesizer_(example_deduplicator_, candidate_collector_, example_transposer_, column_fitter_,
                          size_counter_, term_reader_, term_writer_, definition_maker_)
     , annealing_store_(settings.richter.temperature, settings.richter.growing_law_permille)
-    , candidate_chooser_(gain_finder_, annealing_store_, random_source_)
-    , random_cut_maker_(syntax_store_, syntax_store_, syntax_store_, syntax_store_, node_walker_, weighted_chooser_, random_source_,
+    , candidate_chooser_(gain_finder_, annealing_store_, weighted_chooser_)
+    , random_cut_maker_(syntax_store_, syntax_store_, syntax_store_, syntax_store_, node_walker_, weighted_chooser_,
                         settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
                         settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
                         settings.richter.cut_max_depth)
     , flat_heat_store_()
-    , uniform_cut_maker_(syntax_store_, syntax_store_, flat_heat_store_, syntax_store_, node_walker_, weighted_chooser_, random_source_,
+    , uniform_cut_maker_(syntax_store_, syntax_store_, flat_heat_store_, syntax_store_, node_walker_, weighted_chooser_,
                          settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
                          settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
                          settings.richter.cut_max_depth)
