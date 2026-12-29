@@ -55,7 +55,9 @@
 #include "infrastructure/dag_node_walker.hpp"
 #include "infrastructure/dag_node_writer.hpp"
 #include "infrastructure/dag_partner_finder.hpp"
+#include "infrastructure/dag_cut_grower.hpp"
 #include "infrastructure/dag_random_cut_maker.hpp"
+#include "infrastructure/dag_root_chooser.hpp"
 #include "infrastructure/odds_chooser.hpp"
 #include "infrastructure/dag_record_dropper.hpp"
 #include "infrastructure/dag_record_replacer.hpp"
@@ -227,17 +229,24 @@ struct richter_dag_manifest {
     struct candidate_chooser_t : dag_candidate_chooser<gain_finder_t, annealing_store, weighted_chooser_t> {
         using dag_candidate_chooser<gain_finder_t, annealing_store, weighted_chooser_t>::dag_candidate_chooser;
     };
-    struct random_cut_maker_t
-        : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker,
-                               odds_chooser_t> {
-        using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_syntax_store,
-                                   dag_node_walker, odds_chooser_t>::dag_random_cut_maker;
+    struct root_chooser_t
+        : dag_root_chooser<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker, odds_chooser_t> {
+        using dag_root_chooser<dag_syntax_store, dag_syntax_store, dag_syntax_store, dag_node_walker,
+                               odds_chooser_t>::dag_root_chooser;
     };
-    struct uniform_cut_maker_t
-        : dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store, dag_node_walker,
-                               odds_chooser_t> {
-        using dag_random_cut_maker<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_syntax_store,
-                                   dag_node_walker, odds_chooser_t>::dag_random_cut_maker;
+    struct uniform_root_chooser_t
+        : dag_root_chooser<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_node_walker, odds_chooser_t> {
+        using dag_root_chooser<dag_syntax_store, dag_syntax_store, flat_heat_store, dag_node_walker,
+                               odds_chooser_t>::dag_root_chooser;
+    };
+    struct cut_grower_t : dag_cut_grower<dag_syntax_store, odds_chooser_t> {
+        using dag_cut_grower<dag_syntax_store, odds_chooser_t>::dag_cut_grower;
+    };
+    struct random_cut_maker_t : dag_random_cut_maker<root_chooser_t, cut_grower_t> {
+        using dag_random_cut_maker<root_chooser_t, cut_grower_t>::dag_random_cut_maker;
+    };
+    struct uniform_cut_maker_t : dag_random_cut_maker<uniform_root_chooser_t, cut_grower_t> {
+        using dag_random_cut_maker<uniform_root_chooser_t, cut_grower_t>::dag_random_cut_maker;
     };
     struct size_counter_t : size_counter<expression_finder> {
         using size_counter<expression_finder>::size_counter;
@@ -466,8 +475,11 @@ struct richter_dag_manifest {
     model_synthesizer_t model_synthesizer_;
     annealing_store annealing_store_;
     candidate_chooser_t candidate_chooser_;
+    root_chooser_t root_chooser_;
+    cut_grower_t cut_grower_;
     random_cut_maker_t random_cut_maker_;
     flat_heat_store flat_heat_store_;
+    uniform_root_chooser_t uniform_root_chooser_;
     uniform_cut_maker_t uniform_cut_maker_;
     synthesis_perturber_t synthesis_perturber_;
     cut_copier_t cut_copier_;

@@ -94,15 +94,16 @@ richter_dag_manifest::richter_dag_manifest(const richter_dag_settings& settings)
                          size_counter_, term_reader_, term_writer_, definition_maker_)
     , annealing_store_(settings.richter.temperature, settings.richter.growing_law_permille)
     , candidate_chooser_(gain_finder_, annealing_store_, weighted_chooser_)
-    , random_cut_maker_(syntax_store_, syntax_store_, syntax_store_, syntax_store_, node_walker_, odds_chooser_,
-                        settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
-                        settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
-                        settings.richter.cut_max_depth)
+    , root_chooser_(syntax_store_, syntax_store_, syntax_store_, node_walker_, odds_chooser_,
+                    settings.richter.cut_max_root_weight)
+    , cut_grower_(syntax_store_, odds_chooser_, settings.richter.cut_whole_subtree_permille,
+                  settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
+                  settings.richter.cut_max_depth)
+    , random_cut_maker_(root_chooser_, cut_grower_)
     , flat_heat_store_()
-    , uniform_cut_maker_(syntax_store_, syntax_store_, flat_heat_store_, syntax_store_, node_walker_, odds_chooser_,
-                         settings.richter.cut_max_root_weight, settings.richter.cut_whole_subtree_permille,
-                         settings.richter.cut_stop_permille, settings.richter.cut_child_mean_permille,
-                         settings.richter.cut_max_depth)
+    , uniform_root_chooser_(syntax_store_, syntax_store_, flat_heat_store_, node_walker_, odds_chooser_,
+                            settings.richter.cut_max_root_weight)
+    , uniform_cut_maker_(uniform_root_chooser_, cut_grower_)
     , synthesis_perturber_(random_cut_maker_, cut_reader_, cut_row_deduplicator_, candidate_collector_,
                            candidate_chooser_, candidate_writer_, node_cooler_)
     , cut_copier_(id_maker_, definition_maker_)
