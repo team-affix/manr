@@ -20,6 +20,7 @@
 #include "runtime/richter_lehmann_runtime.hpp"
 #include "runtime/richter_mallet_runtime.hpp"
 #include "runtime/richter_aki_runtime.hpp"
+#include "runtime/richter_benioff_runtime.hpp"
 #include "runtime/richter_oldham_runtime.hpp"
 #include "runtime/richter_milne_runtime.hpp"
 #include "runtime/richter_omori_runtime.hpp"
@@ -471,6 +472,18 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
         richter_oldham_runtime runtime(shown, oldham_settings);
         run(runtime, held, "oldham", rows, seed, seconds);
         std::printf("REWIRED %zu WRITTEN %zu\n", runtime.rewired(), runtime.rewired_written());
+        return;
+    }
+    if (solver == "benioff") {
+        const richter_benioff_settings benioff_settings{
+            .dag = dag_settings,
+            .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
+            .checkpoint_interval = static_cast<size_t>(read_setting("MANR_CHECKPOINT_INTERVAL", 100)),
+            .checkpoint_capacity =
+                static_cast<size_t>(read_setting("MANR_CHECKPOINT_CAPACITY", k_core_default_checkpoint_capacity)),
+            .backtrack_tolerance_permille = static_cast<size_t>(read_setting("MANR_BACKTRACK_TOLERANCE", 50))};
+        richter_benioff_runtime runtime(shown, benioff_settings);
+        run(runtime, held, "benioff", rows, seed, seconds);
         return;
     }
     if (solver == "aki") {
