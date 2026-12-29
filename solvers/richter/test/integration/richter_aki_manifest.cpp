@@ -17,54 +17,40 @@
 namespace {
 
 // Aki's search on adders, episode by episode, every kind of move chosen by the tree search: after every episode,
-// everything the writes keep is rebuilt from scratch and compared, as for Oldham; two searches of the same settings
+// everything the writes keep is rebuilt from scratch and compared; two searches of the same settings
 // search alike, though every episode starts again from the start model; and the best model kept is the smallest seen.
 struct RichterAkiManifestIntegrationTest : public ::testing::Test {
-    static richter_mallet_settings make_mallet_settings(uint64_t seed) {
-        return richter_mallet_settings{.gutenberg = richter_gutenberg_settings{.dag = {.richter = {.seed = seed,
-                                                          .law_permille = 0,
-                                                          .growing_law_permille = 200,
-                                                          .helper_permille = 0,
-                                                          .temperature = 2.0,
-                                                          .max_enumerated = k_boolean_default_max_candidates,
-                                                          .max_enumerated_size = k_boolean_default_max_size,
-                                                          .max_fits = k_boolean_default_max_fits,
-                                                          .max_wirings = k_boolean_default_max_wirings,
-                                                          .random_terms = k_boolean_default_random_terms,
-                                                          .random_term_children_permille = 500,
-                                                          .cut_max_root_weight = 16,
-                                                          .cut_whole_subtree_permille = 50,
-                                                          .cut_stop_permille = 500,
-                                                          .cut_child_mean_permille = 1500,
-                                                          .cut_max_depth = 6,
-                                                          .budget = k_core_default_budget},
-                                              .merge_permille = 0},
-                                      .wire_temperature = 2.0,
-                                      .max_drawn_wires = k_core_default_max_drawn_wires,
-                                      .added_wires = k_core_default_added_wires},
-                                         .deliberate_cuts = 8};
-    }
-
     static richter_aki_settings make_settings(uint64_t seed, size_t first_moves) {
-        richter_mallet_settings mallet = make_mallet_settings(seed);
-        mallet.gutenberg.dag.richter.law_permille = 150;
-        mallet.gutenberg.dag.richter.helper_permille = 100;
-        mallet.gutenberg.dag.merge_permille = 100;
-        return richter_aki_settings{.oldham = {.mallet = mallet,
-                                               .max_wire_set_size = k_core_default_max_wire_set_size,
-                                               .wire_pool_size = k_core_default_wire_pool_size,
-                                               .max_wire_set_tries = k_core_default_max_wire_set_tries},
-                                    .monte_carlo = richter_monte_carlo_settings{.seed = seed + 1,
-                                                                                .exploration_constant = 1.0,
-                                                                                .best_weight = 0.5,
-                                                                                .widening_constant = 1.0,
-                                                                                .widening_exponent = 0.5,
-                                                                                .commit_visits = 8},
-                                    .move_increment = first_moves,
-                                    .episodes_per_increment = 8};
+        return richter_aki_settings{
+            .dag = {.richter = {.seed = seed,
+                                .law_permille = 150,
+                                .growing_law_permille = 200,
+                                .helper_permille = 100,
+                                .temperature = 2.0,
+                                .max_enumerated = k_boolean_default_max_candidates,
+                                .max_enumerated_size = k_boolean_default_max_size,
+                                .max_fits = k_boolean_default_max_fits,
+                                .max_wirings = k_boolean_default_max_wirings,
+                                .random_terms = k_boolean_default_random_terms,
+                                .random_term_children_permille = 500,
+                                .cut_max_root_weight = 16,
+                                .cut_whole_subtree_permille = 50,
+                                .cut_stop_permille = 500,
+                                .cut_child_mean_permille = 1500,
+                                .cut_max_depth = 6,
+                                .budget = k_core_default_budget},
+                    .merge_permille = 100},
+            .wire_temperature = 2.0,
+            .monte_carlo = richter_monte_carlo_settings{.seed = seed + 1,
+                                                        .exploration_constant = 1.0,
+                                                        .best_weight = 0.5,
+                                                        .widening_constant = 1.0,
+                                                        .widening_exponent = 0.5,
+                                                        .commit_visits = 8},
+            .move_increment = first_moves,
+            .episodes_per_increment = 8};
     }
 
-    // Registers the minimum, random and extending proposers, as the runtime does.
     static std::vector<bool> make_inputs(uint64_t bits, size_t input_count) {
         std::vector<bool> inputs;
         for (size_t index = 0; index < input_count; ++index)
@@ -236,7 +222,7 @@ struct RichterAkiManifestIntegrationTest : public ::testing::Test {
     // Starts a model on the manifest, saved as the root with the node ID made next.
     static std::shared_ptr<const function_definition> start(richter_aki_manifest& manifest,
                                                             const std::vector<sample>& samples) {
-        richter_dag_manifest& dag = manifest.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+        richter_dag_manifest& dag = manifest.dag_;
         const std::shared_ptr<const function_definition> model =
             dag.model_synthesizer_.synthesize_model(samples, k_core_default_budget);
         EXPECT_NE(model, nullptr);
@@ -255,7 +241,7 @@ TEST_F(RichterAkiManifestIntegrationTest, KeepsEverythingFreshThroughEveryEpisod
     richter_aki_manifest manifest(make_settings(7, 4), samples);
     const std::shared_ptr<const function_definition> model = start(manifest, samples);
     ASSERT_NE(model, nullptr);
-    richter_dag_manifest& dag = manifest.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+    richter_dag_manifest& dag = manifest.dag_;
     for (size_t episode = 0; episode < 40; ++episode) {
         manifest.episode_runner_.run_episode(*model);
         expect_store_is_fresh(dag, *model->expression);
@@ -276,7 +262,7 @@ TEST_F(RichterAkiManifestIntegrationTest, EveryEpisodeStartsAgainFromTheStartMod
     const expression root = *model->expression;
     for (size_t episode = 0; episode < 5; ++episode)
         manifest.episode_runner_.run_episode(*model);
-    richter_dag_manifest& dag = manifest.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+    richter_dag_manifest& dag = manifest.dag_;
     manifest.model_restorer_.restore_model(*model);
     EXPECT_EQ(*model->expression, root);
     expect_store_is_fresh(dag, *model->expression);
@@ -291,8 +277,8 @@ TEST_F(RichterAkiManifestIntegrationTest, TwoSearchesOfTheSameSettingsSearchAlik
     const std::shared_ptr<const function_definition> second_model = start(second, samples);
     ASSERT_NE(first_model, nullptr);
     ASSERT_NE(second_model, nullptr);
-    richter_dag_manifest& first_dag = first.oldham_.mallet_.kanamori_.gutenberg_.dag_;
-    richter_dag_manifest& second_dag = second.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+    richter_dag_manifest& first_dag = first.dag_;
+    richter_dag_manifest& second_dag = second.dag_;
     for (size_t episode = 0; episode < 20; ++episode) {
         first.episode_runner_.run_episode(*first_model);
         second.episode_runner_.run_episode(*second_model);
@@ -307,7 +293,7 @@ TEST_F(RichterAkiManifestIntegrationTest, TheBestModelKeptIsTheSmallestSeenAndFi
     richter_aki_manifest manifest(make_settings(3, 6), samples);
     const std::shared_ptr<const function_definition> model = start(manifest, samples);
     ASSERT_NE(model, nullptr);
-    richter_dag_manifest& dag = manifest.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+    richter_dag_manifest& dag = manifest.dag_;
     const size_t start_size = dag.size_counter_.count_size(*model->expression);
     for (size_t episode = 0; episode < 30; ++episode)
         manifest.episode_runner_.run_episode(*model);
@@ -323,15 +309,15 @@ TEST_F(RichterAkiManifestIntegrationTest, NothingButTheTreeSearchsChoicesSteersT
     // Another seed for everything but the tree search: from the same start model, the same models are made.
     const std::vector<sample> samples = make_arithmetic(3, 64, false);
     richter_aki_settings reseeded = make_settings(5, 3);
-    reseeded.oldham.mallet.gutenberg.dag.richter.seed = 99;
+    reseeded.dag.richter.seed = 99;
     richter_aki_manifest first(make_settings(5, 3), samples);
     richter_aki_manifest second(reseeded, samples);
     const std::shared_ptr<const function_definition> first_model = start(first, samples);
     const std::shared_ptr<const function_definition> second_model = start(second, samples);
     ASSERT_NE(first_model, nullptr);
     ASSERT_NE(second_model, nullptr);
-    richter_dag_manifest& first_dag = first.oldham_.mallet_.kanamori_.gutenberg_.dag_;
-    richter_dag_manifest& second_dag = second.oldham_.mallet_.kanamori_.gutenberg_.dag_;
+    richter_dag_manifest& first_dag = first.dag_;
+    richter_dag_manifest& second_dag = second.dag_;
     ASSERT_EQ(first_dag.model_printer_.print_model(*first_model), second_dag.model_printer_.print_model(*second_model));
     for (size_t episode = 0; episode < 20; ++episode) {
         first.episode_runner_.run_episode(*first_model);

@@ -1,12 +1,19 @@
 #ifndef RICHTER_AKI_MANIFEST_HPP
 #define RICHTER_AKI_MANIFEST_HPP
 
+#include <memory>
 #include <vector>
 #include "infrastructure/annealing_store.hpp"
 #include "infrastructure/best_model_recorder.hpp"
 #include "infrastructure/best_model_store.hpp"
+#include "infrastructure/bit_reader.hpp"
+#include "infrastructure/boolean_choice_callable.hpp"
+#include "infrastructure/boolean_majority_callable.hpp"
+#include "infrastructure/boolean_triple_xor_callable.hpp"
+#include "infrastructure/column_joiner.hpp"
 #include "infrastructure/cut_index.hpp"
 #include "infrastructure/candidate_collector.hpp"
+#include "infrastructure/cut_rewirer.hpp"
 #include "infrastructure/dag_candidate_chooser.hpp"
 #include "infrastructure/dag_column_store.hpp"
 #include "infrastructure/dag_cut_grower.hpp"
@@ -14,6 +21,7 @@
 #include "infrastructure/dag_rewrite_lister.hpp"
 #include "infrastructure/dag_root_chooser.hpp"
 #include "infrastructure/dag_synthesis_perturber.hpp"
+#include "infrastructure/dag_wire_candidate_finder.hpp"
 #include "infrastructure/dag_wired_synthesis_perturber.hpp"
 #include "infrastructure/dag_model_printer.hpp"
 #include "infrastructure/dag_node_walker.hpp"
@@ -21,6 +29,7 @@
 #include "infrastructure/episode_runner.hpp"
 #include "infrastructure/helper_call_finder.hpp"
 #include "infrastructure/id_store.hpp"
+#include "infrastructure/informative_wire_weigher.hpp"
 #include "infrastructure/model_copier.hpp"
 #include "infrastructure/model_restorer.hpp"
 #include "infrastructure/model_store.hpp"
@@ -32,8 +41,10 @@
 #include "infrastructure/placed_model_perturber.hpp"
 #include "infrastructure/placed_move_lister.hpp"
 #include "infrastructure/placed_move_maker.hpp"
+#include "infrastructure/rewiring_store.hpp"
 #include "infrastructure/root_model_store.hpp"
 #include "infrastructure/size_suffix_store.hpp"
+#include "infrastructure/sufficiency_tester.hpp"
 #include "infrastructure/synthesizer_eraser.hpp"
 #include "infrastructure/synthesizer_registry.hpp"
 #include "infrastructure/vocabulary_refresher.hpp"
@@ -43,11 +54,10 @@
 #include "infrastructure/wire_proposer_eraser.hpp"
 #include "infrastructure/wire_proposer_registry.hpp"
 #include "proposers/choosing_wire_proposer.hpp"
+#include "value_objects/function_definition.hpp"
 #include "value_objects/richter_aki_settings.hpp"
 #include "value_objects/richter_dag_manifest.hpp"
-#include "value_objects/richter_mallet_manifest.hpp"
 #include "value_objects/richter_monte_carlo_manifest.hpp"
-#include "value_objects/richter_oldham_manifest.hpp"
 #include "value_objects/sample.hpp"
 
 // Aki: a tree search over every choice a move makes. An episode starts again from the start model, its node IDs made
@@ -61,7 +71,13 @@
 // held. Constituents are declared in dependency order.
 struct richter_aki_manifest {
     using dag_t = richter_dag_manifest;
-    using gutenberg_t = richter_gutenberg_manifest;
+    using definition_t = std::shared_ptr<const function_definition>;
+    struct wire_candidate_finder_t : dag_wire_candidate_finder<dag_syntax_store> {
+        using dag_wire_candidate_finder<dag_syntax_store>::dag_wire_candidate_finder;
+    };
+    struct sufficiency_tester_t : sufficiency_tester<bit_reader> {
+        using sufficiency_tester<bit_reader>::sufficiency_tester;
+    };
     using chooser_t = richter_monte_carlo_manifest::chooser_t;
     struct odds_chooser_t : odds_chooser<chooser_t> {
         using odds_chooser<chooser_t>::odds_chooser;
@@ -103,9 +119,9 @@ struct richter_aki_manifest {
                                  name_maker>::dag_helper_creator;
     };
     struct wire_proposer_t : choosing_wire_proposer<odds_chooser_t, column_joiner, informative_wire_weigher,
-                                                    gutenberg_t::sufficiency_tester_t> {
+                                                    sufficiency_tester_t> {
         using choosing_wire_proposer<odds_chooser_t, column_joiner, informative_wire_weigher,
-                                     gutenberg_t::sufficiency_tester_t>::choosing_wire_proposer;
+                                     sufficiency_tester_t>::choosing_wire_proposer;
     };
     struct wire_proposal_collector_t : wire_proposal_collector<wire_proposer_registry> {
         using wire_proposal_collector<wire_proposer_registry>::wire_proposal_collector;
@@ -114,12 +130,12 @@ struct richter_aki_manifest {
         using wire_chooser<chooser_t>::wire_chooser;
     };
     struct synthesis_perturber_t
-        : dag_wired_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, gutenberg_t::wire_candidate_finder_t,
+        : dag_wired_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, wire_candidate_finder_t,
                                         wire_proposal_collector_t, wire_chooser_t, cut_rewirer,
                                         dag_t::cut_row_deduplicator_t, candidate_collector_t, candidate_chooser_t,
                                         dag_t::candidate_writer_t, dag_t::node_cooler_t, rewiring_store,
                                         rewiring_store> {
-        using dag_wired_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, gutenberg_t::wire_candidate_finder_t,
+        using dag_wired_synthesis_perturber<cut_maker_t, dag_t::cut_reader_t, wire_candidate_finder_t,
                                             wire_proposal_collector_t, wire_chooser_t, cut_rewirer,
                                             dag_t::cut_row_deduplicator_t, candidate_collector_t,
                                             candidate_chooser_t, dag_t::candidate_writer_t, dag_t::node_cooler_t,
@@ -175,7 +191,11 @@ struct richter_aki_manifest {
 
     richter_aki_manifest(const richter_aki_settings& settings, const std::vector<sample>& samples);
 
-    richter_oldham_manifest oldham_;
+    richter_dag_manifest dag_;
+    definition_t majority_definition_;
+    definition_t triple_xor_definition_;
+    definition_t choice_definition_;
+    std::vector<definition_t> primitives_;
     richter_monte_carlo_manifest monte_carlo_;
     odds_chooser_t odds_chooser_;
     root_chooser_t root_chooser_;
@@ -193,11 +213,17 @@ struct richter_aki_manifest {
     candidate_collector_t helper_collector_;
     helper_synthesis_perturber_t helper_synthesis_perturber_;
     helper_creator_t helper_creator_;
+    column_joiner column_joiner_;
+    informative_wire_weigher informative_wire_weigher_;
+    sufficiency_tester_t sufficiency_tester_;
     wire_proposer_t wire_proposer_;
     wire_proposer_eraser<wire_proposer_t> wire_proposer_eraser_;
     wire_proposer_registry wire_proposer_registry_;
     wire_proposal_collector_t wire_proposal_collector_;
     wire_chooser_t wire_chooser_;
+    wire_candidate_finder_t wire_candidate_finder_;
+    cut_rewirer cut_rewirer_;
+    rewiring_store rewiring_store_;
     synthesis_perturber_t synthesis_perturber_;
     helper_call_finder helper_call_finder_;
     move_lister_t move_lister_;

@@ -41,7 +41,9 @@ Not remeasured since they were written: treat every number below, and in the ope
    - `placed_model_perturber` is split: `placed_move_lister`, `placed_kind_chooser`, `placed_move_maker`.
    - `helper_call_finder` finds a helper call for `placed_move_lister` and `model_restorer`. About ten older types
      (`node_unindexer`, `gain_finder`, `dag_call_indexer`, ...) still make the same check inline.
-3. **Composition smell:** aki's manifest builds a whole Oldham manifest to borrow constituents.
+3. **Composition smell: fixed.** Aki's manifest owns the shared-syntax manifest (`dag_`) and its own few extras
+   (`maj`, `xor3`, `mux`, the wire pieces); its settings are the shared-syntax ones, the wire temperature, the tree
+   search's and the episode depth. No Oldham, Mallet, Kanamori or Gutenberg inside.
 4. **Benchmark reporting:** it reports only between episodes, so there's no minute-by-minute output for long episodes.
 
 ## Running it

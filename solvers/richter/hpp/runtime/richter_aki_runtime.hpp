@@ -13,10 +13,10 @@
 #include "value_objects/richter_aki_settings.hpp"
 #include "value_objects/sample.hpp"
 
-// Aki, Oldham's moves chosen by a tree search, as a caller drives it: start a model from the data, then search it for
-// as many episodes as wanted, as often as wanted, reading the current and the best model and how general the best is
-// on any samples. Oldham's wire proposers are registered as Oldham registers them. A synthesizer or a wire proposer
-// registered before starting is tried with the solver's own; it must stay alive while the runtime does.
+// Aki, the moves of the solver over shared syntax chosen by a tree search, as a caller drives it: start a model from
+// the data, then search it for as many episodes as wanted, as often as wanted, reading the current and the best model
+// and how general the best is on any samples. A synthesizer or a wire proposer registered before starting is tried
+// with the solver's own; it must stay alive while the runtime does.
 struct richter_aki_runtime {
     richter_aki_runtime(std::vector<sample> samples, const richter_aki_settings& settings);
     void add_synthesizer(registered_synthesizer added);

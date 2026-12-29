@@ -475,20 +475,8 @@ TEST_F(RichterDagComparison, SearchesTheAdderOnce) {
     }
     if (solver == "aki") {
         const richter_aki_settings aki_settings{
-            .oldham = {.mallet = {.gutenberg = {.dag = dag_settings,
-                                     .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
-                                     .max_drawn_wires = static_cast<size_t>(
-                                         read_setting("MANR_MAX_DRAWN_WIRES", k_core_default_max_drawn_wires)),
-                                     .added_wires = static_cast<size_t>(
-                                         read_setting("MANR_ADDED_WIRES", k_core_default_added_wires))},
-                       .deliberate_cuts = static_cast<size_t>(
-                           read_setting("MANR_DELIBERATE_CUTS", k_core_default_deliberate_cuts))},
-                       .max_wire_set_size =
-                           static_cast<size_t>(read_setting("MANR_MAX_WIRE_SET_SIZE", k_core_default_max_wire_set_size)),
-                       .wire_pool_size =
-                           static_cast<size_t>(read_setting("MANR_WIRE_POOL_SIZE", k_core_default_wire_pool_size)),
-                       .max_wire_set_tries = static_cast<size_t>(
-                           read_setting("MANR_MAX_WIRE_SET_TRIES", k_core_default_max_wire_set_tries))},
+            .dag = dag_settings,
+            .wire_temperature = read_setting("MANR_WIRE_TEMPERATURE", 2.0),
             .monte_carlo = {.seed = seed + 1000003,
                             .exploration_constant = read_setting("MANR_EXPLORATION", 1.0),
                             .best_weight = read_setting("MANR_BEST_WEIGHT", 0.5),
